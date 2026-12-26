@@ -44,7 +44,7 @@ package Synapse.Commands.Usage is
       "  config unset <KEY>         remove one setting from tha" &
       "t file" & LF &
       "  configure <claude|codex|opencode>   install Synapse's hook" &
-      "s, skills and commands for a harness" & LF &
+      "s and skills for a harness" & LF &
       "  work-dir [--root | --list | --namespace <repo>@<branch>]   " &
       "where Synapse keeps its working files" & LF &
       "  projects [list] [--format json|text]   the projects of s" &

@@ -338,7 +338,7 @@ package body Synapse.Hooks.Stop_Nudge is
                     "research finding, decision, or piece of context worth " &
                     "persisting to Synapse Vault (" & Location & ")? If so, " &
                     "write it up now (see the global CLAUDE.md """ &
-                    Vault_Note_Heading & """ section, or use /synapse-note) " &
+                    Vault_Note_Heading & """ section, or use the synapse-note skill) " &
                     "while full context is still available -- do not wait " &
                     "for a wrap-up step. If you already wrote or updated a " &
                     "note earlier this session, check whether anything " &

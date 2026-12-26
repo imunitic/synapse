@@ -118,7 +118,7 @@ package body Synapse.Commands.Configure.Tests is
       return Configure (W, Harness, Out_Text, Err_Text);
    end Configure;
 
-   procedure Claude_Gets_Skills_Commands_Hooks_And_The_Content_Root
+   procedure Claude_Gets_Skills_Hooks_And_The_Content_Root
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -133,9 +133,8 @@ package body Synapse.Commands.Configure.Tests is
          and then Read (Home (W) & "/.claude/skills/beta/SKILL.md") = "beta",
          "each skill");
       Assert
-        (Read (Home (W) & "/.claude/commands/one.md") = "one"
-         and then not Exists (Home (W) & "/.claude/commands/notes.txt"),
-         "the commands, and only the .md files");
+        (not Exists (Home (W) & "/.claude/commands"),
+         "no commands, and no folder for them");
       Assert
         (Read (Home (W) & "/.claude/skills/.synapse-managed.json") =
          "[" & LF & "  ""alpha""," & LF & "  ""beta""" & LF & "]" & LF,
@@ -157,7 +156,9 @@ package body Synapse.Commands.Configure.Tests is
             "the content root is in the env");
       end;
       Assert
-        (Has (Ada.Strings.Unbounded.To_String (Said), "installed 2 skills, 2 commands to ~/.claude")
+        (Has
+           (Ada.Strings.Unbounded.To_String (Said),
+            "installed 2 skills to ~/.claude" & LF)
          and then Has (Ada.Strings.Unbounded.To_String (Said), "restart Claude Code"),
          "it says what it did");
       Remove (W);
@@ -165,7 +166,7 @@ package body Synapse.Commands.Configure.Tests is
       when others =>
          Remove (W);
          raise;
-   end Claude_Gets_Skills_Commands_Hooks_And_The_Content_Root;
+   end Claude_Gets_Skills_Hooks_And_The_Content_Root;
 
    procedure Hooks_Are_Merged_Into_What_Is_There_And_A_Rerun_Adds_Nothing
      (T : in out Test_Cases_Class)
@@ -405,7 +406,7 @@ package body Synapse.Commands.Configure.Tests is
          raise;
    end A_Skill_No_Longer_Shipped_Is_Removed_And_Others_Stay;
 
-   procedure Codex_Gets_Hooks_And_Both_Kinds_Of_Skill
+   procedure Codex_Gets_Hooks_And_The_Skills
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -424,21 +425,17 @@ package body Synapse.Commands.Configure.Tests is
       Assert (Exists (Hooks & ".bak"), "with a copy kept");
       Assert
         (Read (Home (W) & "/.codex/skills/alpha/SKILL.md") = "alpha"
-         and then Read (Home (W) & "/.codex/skills/gamma/SKILL.md") = "gamma",
-         "the shared skills and the ones for Codex");
-      Assert
-        (Has
-           (Read (Home (W) & "/.codex/skills/.synapse-managed.json"),
-            """gamma"""),
-         "both in the manifest");
+         and then Read (Home (W) & "/.codex/skills/beta/SKILL.md") = "beta"
+         and then not Exists (Home (W) & "/.codex/skills/gamma"),
+         "the skills, and nothing from the harness's folder");
       Remove (W);
    exception
       when others =>
          Remove (W);
          raise;
-   end Codex_Gets_Hooks_And_Both_Kinds_Of_Skill;
+   end Codex_Gets_Hooks_And_The_Skills;
 
-   procedure OpenCode_Gets_A_Plugin_With_The_Hook_Path_And_Its_Folders
+   procedure OpenCode_Gets_A_Plugin_With_The_Hook_Path_And_The_Skills
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -453,16 +450,13 @@ package body Synapse.Commands.Configure.Tests is
          & Read (Folder & "/plugin/synapse.js"));
       Assert
         (Exists (Folder & "/skill/alpha/SKILL.md")
-         and then Exists (Folder & "/command/one.md"),
-         "skills in skill/ and commands in command/");
-      Assert
-        (Read (Folder & "/skill/gamma/SKILL.md") = "gamma",
-         "and the skill forms of the commands are skills too, as for Codex");
+         and then not Exists (Folder & "/skill/gamma")
+         and then not Exists (Folder & "/command"),
+         "skills in skill/, and no command folder");
       Assert
         (Read (Folder & "/skill/.synapse-managed.json") =
-         "[" & LF & "  ""alpha""," & LF & "  ""beta""," & LF & "  ""gamma""" & LF
-         & "]" & LF,
-         "all of them in the manifest, so that one no longer shipped is removed");
+         "[" & LF & "  ""alpha""," & LF & "  ""beta""" & LF & "]" & LF,
+         "a manifest, so that one no longer shipped is removed");
       Assert
         (not Exists (Home (W) & "/.claude/skills")
          and then not Exists (Home (W) & "/.claude/settings.json"),
@@ -472,7 +466,49 @@ package body Synapse.Commands.Configure.Tests is
       when others =>
          Remove (W);
          raise;
-   end OpenCode_Gets_A_Plugin_With_The_Hook_Path_And_Its_Folders;
+   end OpenCode_Gets_A_Plugin_With_The_Hook_Path_And_The_Skills;
+
+   procedure Commands_A_Manifest_Names_Are_Removed_And_Others_Stay
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W : constant World := Make_World;
+
+      procedure Check (Harness, Commands : String) is
+         Folder : constant String := Home (W) & Commands;
+      begin
+         Put (Folder & "/one.md", "installed");
+         Put (Folder & "/mine.md", "the user's own");
+         Put (Folder & "/nested/keep.md", "in a folder the manifest names");
+         Put (Home (W) & "/outside.md", "outside the folder");
+         Put
+           (Folder & "/.synapse-managed.json",
+            "[""one.md"",""absent.md"",""nested"",""" & Home (W)
+            & "/outside.md""]");
+         Assert (Configure (W, Harness) = 0, Harness & " is configured");
+         Assert
+           (not Exists (Folder & "/one.md")
+            and then not Exists (Folder & "/.synapse-managed.json"),
+            Harness & ": the named command and the manifest go");
+         Assert
+           (Read (Folder & "/mine.md") = "the user's own"
+            and then Exists (Folder & "/nested/keep.md")
+            and then Exists (Home (W) & "/outside.md"),
+            Harness & ": an unnamed file, a folder and a path elsewhere stay");
+         Put (Folder & "/one.md", "the user's own, later");
+         Assert
+           (Configure (W, Harness) = 0 and then Exists (Folder & "/one.md"),
+            Harness & ": a folder with no manifest is left as it is");
+      end Check;
+   begin
+      Check ("claude", "/.claude/commands");
+      Check ("opencode", "/.config/opencode/command");
+      Remove (W);
+   exception
+      when others =>
+         Remove (W);
+         raise;
+   end Commands_A_Manifest_Names_Are_Removed_And_Others_Stay;
 
    procedure A_Conf_Is_Made_From_Its_Template_Once
      (T : in out Test_Cases_Class)
@@ -563,8 +599,8 @@ package body Synapse.Commands.Configure.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, Claude_Gets_Skills_Commands_Hooks_And_The_Content_Root'Access,
-         "Claude gets skills, commands, hooks and the content root");
+        (T, Claude_Gets_Skills_Hooks_And_The_Content_Root'Access,
+         "Claude gets skills, hooks and the content root");
       Register_Routine
         (T,
          Hooks_Are_Merged_Into_What_Is_There_And_A_Rerun_Adds_Nothing'Access,
@@ -584,11 +620,14 @@ package body Synapse.Commands.Configure.Tests is
         (T, A_Skill_No_Longer_Shipped_Is_Removed_And_Others_Stay'Access,
          "A skill no longer shipped is removed and others stay");
       Register_Routine
-        (T, Codex_Gets_Hooks_And_Both_Kinds_Of_Skill'Access,
-         "Codex gets hooks and both kinds of skill");
+        (T, Commands_A_Manifest_Names_Are_Removed_And_Others_Stay'Access,
+         "Commands a manifest names are removed and others stay");
       Register_Routine
-        (T, OpenCode_Gets_A_Plugin_With_The_Hook_Path_And_Its_Folders'Access,
-         "OpenCode gets a plugin with the hook path and its folders");
+        (T, Codex_Gets_Hooks_And_The_Skills'Access,
+         "Codex gets hooks and the skills");
+      Register_Routine
+        (T, OpenCode_Gets_A_Plugin_With_The_Hook_Path_And_The_Skills'Access,
+         "OpenCode gets a plugin with the hook path and the skills");
       Register_Routine
         (T, A_Conf_Is_Made_From_Its_Template_Once'Access,
          "A conf is made from its template once");

@@ -168,6 +168,11 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
                "persisting to Synapse Vault (the vault)?"),
             "no path to lie about");
          Assert
+           (Has (To_String (A.Nudge), "use the synapse-note skill)")
+            and then not Has (To_String (A.Nudge), "/synapse-note"),
+            "the skill is named, not a slash command: "
+            & To_String (A.Nudge));
+         Assert
            (not Tick (Env (F), Path (Dir, "home"), "two").Due
             and then Tick (Env (F), Path (Dir, "home"), "two").Total = 2,
             "two has just begun");

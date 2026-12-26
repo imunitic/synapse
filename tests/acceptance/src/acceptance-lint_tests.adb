@@ -281,16 +281,8 @@ package body Acceptance.Lint_Tests is
    end No_Instruction_Names_A_Deleted_Entry_Point;
 
    ---------------------------------------------------------------------------
-   --  Codex mirrors
+   --  Layering
    ---------------------------------------------------------------------------
-
-   type Template_Item is record
-      Schema : Unbounded_String;
-      Item   : Unbounded_String;
-   end record;
-
-   package Item_Vectors is new Ada.Containers.Vectors
-     (Positive, Template_Item);
 
    package Text_Vectors is new Ada.Containers.Vectors
      (Positive, Unbounded_String);
@@ -303,155 +295,6 @@ package body Acceptance.Lint_Tests is
       end loop;
       return Text (First .. Text'Last);
    end Left_Trim;
-
-   --  Every fenced block holding a `schema: vault-*` line, as one
-   --  `field:<name>` or `heading:<text>` entry per frontmatter field or
-   --  Markdown heading in it. Indentation is stripped first, since a
-   --  template inside a numbered step is indented. Keyed by schema and not by
-   --  position, so a file with more than one template compares each against
-   --  its own counterpart.
-   function Template_Fields_And_Headings
-     (Text : String) return Item_Vectors.Vector
-   is
-      Result   : Item_Vectors.Vector;
-      In_Fence : Boolean := False;
-      In_Front : Boolean := False;
-      Schema   : Unbounded_String;
-      Items    : Text_Vectors.Vector;
-   begin
-      for Raw of Lines (Text) loop
-         declare
-            Line : constant String := Left_Trim (To_String (Raw));
-         begin
-            if Starts_With (Line, "```") then
-               if In_Fence then
-                  if Length (Schema) > 0 then
-                     for It of Items loop
-                        Result.Append (Template_Item'(Schema, It));
-                     end loop;
-                  end if;
-                  Items.Clear;
-                  In_Fence := False;
-               else
-                  In_Fence := True;
-                  Schema   := Null_Unbounded_String;
-                  In_Front := False;
-               end if;
-            elsif In_Fence then
-               if Line = "---" then
-                  In_Front := not In_Front;
-               elsif In_Front and then Starts_With (Line, "schema: ") then
-                  Schema :=
-                    To_Unbounded_String (Line (Line'First + 8 .. Line'Last));
-               else
-                  declare
-                     Handled : Boolean := False;
-                  begin
-                     if In_Front then
-                        declare
-                           Colon : constant Natural :=
-                             Ada.Strings.Fixed.Index (Line, ":");
-                        begin
-                           if Colon > Line'First then
-                              declare
-                                 Key       : constant String :=
-                                   Line (Line'First .. Colon - 1);
-                                 Field_Key : Boolean         := True;
-                              begin
-                                 for C of Key loop
-                                    if not (Is_Lower (C) or else C = '_') then
-                                       Field_Key := False;
-                                    end if;
-                                 end loop;
-                                 if Field_Key then
-                                    Items.Append
-                                      (To_Unbounded_String ("field:" & Key));
-                                    Handled := True;
-                                 end if;
-                              end;
-                           end if;
-                        end;
-                     end if;
-                     if not Handled and then Line'Length > 0
-                       and then Line (Line'First) = '#'
-                     then
-                        declare
-                           I : Natural := Line'First;
-                        begin
-                           while I <= Line'Last and then Line (I) = '#' loop
-                              I := I + 1;
-                           end loop;
-                           if I <= Line'Last and then Line (I) = ' ' then
-                              Items.Append
-                                (To_Unbounded_String ("heading:" & Line));
-                           end if;
-                        end;
-                     end if;
-                  end;
-               end if;
-            end if;
-         end;
-      end loop;
-      return Result;
-   end Template_Fields_And_Headings;
-
-   --  A Codex skill that silently drops a step its canonical command has is
-   --  caught here and not by inspection. Scoped to what can safely be
-   --  compared structurally, the note template each command produces, and not
-   --  the prose around it, which differs between a slash command's positional
-   --  arguments and Codex's own way of being invoked.
-   procedure Every_Codex_Mirror_Keeps_The_Template_Of_Its_Command
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Commands : constant String := Checkout & "/packages/synapse/commands";
-      Bad      : Unbounded_String;
-   begin
-      for File of Files_In (Commands, ".md") loop
-         declare
-            Name   : constant String :=
-              To_String (File) (1 .. Length (File) - 3);
-            Mirror : constant String :=
-              "packages/synapse/harness/codex/skills/" & Name & "/SKILL.md";
-         begin
-            if Exists (Checkout & "/" & Mirror) then
-               declare
-                  Canon    : constant Item_Vectors.Vector :=
-                    Template_Fields_And_Headings
-                      (Read_File (Commands & "/" & To_String (File)));
-                  Mirrored : constant Item_Vectors.Vector :=
-                    Template_Fields_And_Headings
-                      (Read_File (Checkout & "/" & Mirror));
-               begin
-                  for C of Canon loop
-                     declare
-                        Found : Boolean := False;
-                     begin
-                        for M of Mirrored loop
-                           if M.Schema = C.Schema and then M.Item = C.Item then
-                              Found := True;
-                           end if;
-                        end loop;
-                        if not Found then
-                           Append
-                             (Bad,
-                              "  " & Name & ": " & Mirror & " missing " &
-                              To_String (C.Schema) & ASCII.HT &
-                              To_String (C.Item) & LF);
-                        end if;
-                     end;
-                  end loop;
-               end;
-            end if;
-         end;
-      end loop;
-      Assert_Equal
-        (To_String (Bad), "", "a Codex mirror dropped template parts");
-   end Every_Codex_Mirror_Keeps_The_Template_Of_Its_Command;
-
-   ---------------------------------------------------------------------------
-   --  Layering
-   ---------------------------------------------------------------------------
 
    --  The units a source file names in its context clauses.
    function Withed_Units (Text : String) return Text_Vectors.Vector is
@@ -678,9 +521,6 @@ package body Acceptance.Lint_Tests is
       Register_Routine
         (T, The_Light_Sleep_Uses_No_Source_And_No_Agents'Access,
          "the light sleep uses neither the source nor the agents");
-      Register_Routine
-        (T, Every_Codex_Mirror_Keeps_The_Template_Of_Its_Command'Access,
-         "every command's note template is in its Codex mirror");
    end Register_Tests;
 
 end Acceptance.Lint_Tests;

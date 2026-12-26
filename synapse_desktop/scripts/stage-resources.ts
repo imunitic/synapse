@@ -1,6 +1,6 @@
 // Copies what the desktop app brings with it into `src-tauri/resources`, from where Tauri bundles it:
 // the native programs, which the harnesses and the app run by their plain names, and the folders with
-// the skills, commands and harness files of the two packages. The programs are the ones built in
+// the skills and harness files of the two packages. The programs are the ones built in
 // this checkout (`just build`); a release builds them for the target and stages them the same way.
 // `synapse-open` and `synapse-wrap` belong to the app, so they are built here, with `--release` as a
 // release build.
@@ -61,7 +61,7 @@ for (const program of programs) {
   chmodSync(target, 0o755)
 }
 
-// What a package holds that is not its Node launcher: its skills, commands, harness files and templates.
+// What a package holds that is not its Node launcher: its skills, harness files and templates.
 const launcher = new Set(['bin', 'lib', 'platforms', 'package.json'])
 for (const name of ['synapse', 'synapse-pipeline']) {
   const from = join(repo, 'packages', name)

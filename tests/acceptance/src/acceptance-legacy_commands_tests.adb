@@ -57,18 +57,6 @@ package body Acceptance.Legacy_Commands_Tests is
       return Help_Names (To_String (R.Output) & LF & To_String (R.Errors));
    end Names_From_Help;
 
-   --  Every `.md` basename, without its extension, under
-   --  `packages/synapse/commands/`.
-   function Shipped_Command_Names return Sets.Set is
-      Result : Sets.Set;
-   begin
-      for Name of Files_In (Checkout & "/packages/synapse/commands", ".md")
-      loop
-         Result.Include (To_String (Name) (1 .. Length (Name) - 3));
-      end loop;
-      return Result;
-   end Shipped_Command_Names;
-
    --  The word after Prefix, where Prefix follows a backtick, in each span
    --  that starts `Prefix: `synapse ` gives `callers` from
    --  `` `synapse callers` ``. Only a run of `[a-z-]` counts, and the first
@@ -107,11 +95,11 @@ package body Acceptance.Legacy_Commands_Tests is
       end loop;
    end Extract_After;
 
-   --  Every `synapse <sub>` and `/synapse-<command>` in Text that does not
-   --  exist. Empty means clean.
+   --  Every `synapse <sub>` in Text that does not exist, and every
+   --  `/synapse-<name>`: a capability is a skill, named without a slash.
+   --  Empty means clean.
    function Unknown_Commands (F : Fixture; Text : String) return String is
       Subs : constant Sets.Set := Names_From_Help (F, "");
-      Commands : constant Sets.Set := Shipped_Command_Names;
       Words, Slash_Words : Sets.Set;
       Result             : Unbounded_String;
    begin
@@ -123,9 +111,7 @@ package body Acceptance.Legacy_Commands_Tests is
       end loop;
       Extract_After (Text, "/synapse-", Slash_Words);
       for W of Slash_Words loop
-         if not Commands.Contains ("synapse-" & W) then
-            Append (Result, "  /synapse-" & W & LF);
-         end if;
+         Append (Result, "  /synapse-" & W & LF);
       end loop;
       return To_String (Result);
    end Unknown_Commands;
@@ -221,7 +207,7 @@ package body Acceptance.Legacy_Commands_Tests is
          "every 'synapse <sub>' a shipped instruction names is real");
       Register_Routine
         (T, Injected_Context_Names_Real_Commands'Access,
-         "no context a hook injects names a command that does not exist");
+         "no context a hook injects names a slash command or unknown one");
    end Register_Tests;
 
 end Acceptance.Legacy_Commands_Tests;

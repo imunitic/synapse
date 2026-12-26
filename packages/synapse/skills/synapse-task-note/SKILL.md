@@ -1,28 +1,25 @@
 ---
-description: Compile a Ready design note into one tracked task note in Synapse Vault.
+name: synapse-task-note
+description: Compile a Ready design note into one tracked task note in Synapse Vault. Use when the user wants to turn a settled design into a tracked task.
 ---
 
 # Synapse Task Note: Compile a Design into a Task Note
 
-This command turns a `Ready` design note into one task note. A design note (`schema: vault-design-note/v1`, under `designs/{project}/`) records a discussed approach; its `## Status` line is `Discussing`, `Ready` or `Reference`. A task note tracks the work as a checklist. The `synapse-task` skill owns the task note's template, id, Notes format and status rules. This command only compiles the design into a checklist and creates the note by that skill's procedure.
+This skill turns a `Ready` design note into one task note. A design note (`schema: vault-design-note/v1`, under `designs/{project}/`) records a discussed approach; its `## Status` line is `Discussing`, `Ready` or `Reference`. A task note tracks the work as a checklist. The `synapse-task` skill owns the task note's template, id, Notes format and status rules. This skill only compiles the design into a checklist and creates the note by that skill's procedure.
 
 One design note compiles into exactly one task note with one `task_id`. The checklist items are the steps.
 
-## Usage
+## When this runs
 
-```
-/synapse-task-note "topic"    # Compile the task note for a Ready design note
-```
-
-`$ARGUMENTS` is the topic. To see progress later, use `/synapse-note --list` or read the task note.
+Use this skill when the user wants to turn a settled design into a tracked task ("let's compile a task note", "make this a task now"). The topic is the design the user is discussing or names. To see progress later, ask the `synapse-note` skill to list the tracked tasks, or read the task note.
 
 ## Prerequisites
 
 Find the design note with `synapse vault-search-text "{topic}"` and keep only results under `designs/`.
 
-- No matching design note: reply "No Ready design note found for '{topic}'. Run `/synapse-design-note "{topic}"` first." Never write a checklist without a design.
+- No matching design note: reply "No Ready design note found for '{topic}'. Start or continue that design note first." Never write a checklist without a design.
 - Status `Discussing`: reply "Design note for '{topic}' is still in Discussing. Finish it first."
-- Status `Reference`: reply "Design note for '{topic}' concluded as Reference, so there is nothing to compile. Reopen it with `/synapse-design-note "{topic}"` and mark it Ready if that has changed."
+- Status `Reference`: reply "Design note for '{topic}' concluded as Reference, so there is nothing to compile. Reopen the design discussion and mark it Ready if that has changed."
 - A task note already exists for this design: the design note has a `> Compiled task:` line, or `synapse vault-backlinks "{design note path}"` lists a `tasks/` note. Show its title, `status` and checked/total items, and ask: view it, or recompile. Recompile only after the user confirms.
 
 ### Recompiling
@@ -72,9 +69,9 @@ Report the path, title and `task_id` of the task note, the `task_id` with its li
 ## Example
 
 ```
-User: /synapse-task-note "rollup direct storage"
+User: let's compile a task note for "rollup direct storage"
 
-Claude: [reads designs/{project}/Rollup direct storage.md, Status: Ready]
+Agent:  [reads designs/{project}/Rollup direct storage.md, Status: Ready]
         [no linked task note]
 
         Compiled checklist:

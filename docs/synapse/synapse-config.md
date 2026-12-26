@@ -221,9 +221,9 @@ tier 1/2 either — a from-source checkout with nothing configured, or a hermeti
 ## Machine-local project registry
 
 - **`synapse-projects.conf`** — `project-name=prefix` pairs (e.g. `my-app=myapp`) resolving a
-  repo to its task-note ID prefix for `/synapse-note --task` and friends. Deliberately outside the
+  repo to its task-note ID prefix for the `synapse-note` skill's task mode and the other authoring skills. Deliberately outside the
   portable `packages/synapse/` package and never copied between machines, so contexts that shouldn't mix
-  (personal vs. work projects) never land in the same file. Self-managed by `/synapse-note`, which
+  (personal vs. work projects) never land in the same file. Self-managed by the `synapse-note` skill, which
   adds a newly resolved pair with `synapse projects add` the first time it has to ask (`synapse projects list`
   prints the pairs), and safe to hand-edit any time. The
   authoring workflow reads it to resolve IDs and folders; `SchemaValidationStore` reads the values

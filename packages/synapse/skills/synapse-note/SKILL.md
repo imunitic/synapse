@@ -1,6 +1,6 @@
 ---
 name: synapse-note
-description: Create a plain or task note in Synapse Vault, list tracked tasks, or search existing notes.
+description: Create a plain or task note in Synapse Vault, list tracked tasks, or search existing notes. Use when the user asks to make or save a note, to track something as a task, to list the tasks, or whether a note already exists.
 ---
 
 # Synapse Note

@@ -24,7 +24,7 @@ enough that you can use one without the others:
   Cache** — tags, refs and callers, no vault involved (`synapse callers` needs nothing else). See
   [`docs/synapse/synapse-graph.md`](docs/synapse/synapse-graph.md) and
   [`docs/synapse/synapse-code-cache.md`](docs/synapse/synapse-code-cache.md).
-- **Synapse Tools** — the scripts, commands, skills and hooks that build and maintain both.
+- **Synapse Tools** — the scripts, skills and hooks that build and maintain both.
 
 Separately, **Synapse Pipeline** (`npm install -g @imunitic/synapse-pipeline`) is a program that
 runs declarative agent pipelines — one non-interactive Claude Code, Codex CLI or OpenCode session
@@ -115,12 +115,9 @@ synapse-setup configure codex       # or: opencode
   and `SessionEnd`, as far as the harness has them, registered in each harness's own hook
   mechanism (Codex: the global `~/.codex/hooks.json`; OpenCode: a plugin file copied to
   `~/.config/opencode/plugin/`). Merges into anything already there rather than overwriting it.
-- **Skills and commands** — the shared `packages/synapse/skills/` copied into each harness's own skill
-  directory (`~/.codex/skills/`, `~/.config/opencode/skill/`), plus, for OpenCode only, the shared
-  `packages/synapse/commands/` copied into `~/.config/opencode/command/` (its command format already matches
-  this repo's own argument convention verbatim). Codex has no equivalent positional-argument
-  mechanism, so its 5 command-equivalents are separately hand-authored under
-  `packages/synapse/harness/codex/skills/` and copied in alongside the shared skills instead.
+- **Skills** — the shared `packages/synapse/skills/` copied into each harness's own skill directory
+  (`~/.codex/skills/`, `~/.config/opencode/skill/`), the same files Claude Code gets. A skill reads
+  the request in plain words, so it takes no arguments or flags.
 
 No manual step for either harness — both resolve the installed binary's path directly. Codex
 additionally prompts to trust the newly-written hooks on its next session, approve that
@@ -142,10 +139,12 @@ broken install; it's idempotent and safe to run repeatedly.
   pinned fragments instead, and, in a repository, refreshes the code index and injects its cluster map.
 - `synapse-hook stop-nudge` — a turn-count-based `Stop` hook that nudges a "worth
   capturing?" check-in every 25 turns.
-- `packages/synapse/commands/synapse-note.md` — note creation (bare / `--task` / `--list` / `--search`).
-- `packages/synapse/commands/synapse-design-note.md`, `packages/synapse/commands/synapse-task-note.md` — a design-discussion →
-  compiled-checklist pipeline, cross-project by default (lives in the Vault, not a repo's gitignored
-  `docs/notes/`).
+- `packages/synapse/skills/synapse-note/` — creates a plain or task note, lists tracked tasks and
+  searches notes.
+- `packages/synapse/skills/synapse-design-note/`, `packages/synapse/skills/synapse-task-note/` — a
+  design-discussion → compiled-checklist pipeline, cross-project by default (lives in the Vault, not
+  a repo's gitignored `docs/notes/`).
+- `packages/synapse/skills/synapse-vault-tidy/` — one on-demand tidy pass over the Vault.
 - `packages/synapse/skills/synapse-task/` — proactive task-status tracking.
 - `packages/synapse/skills/synapse-vault/` — loadable knowledge rather than procedure: the
   vault-editing rules (pull-only apart from `Index.md`).
@@ -233,13 +232,17 @@ The generated artefacts (each project's `cli.md`, the Mermaid diagrams under `do
 are each verified by running their generator's `--check` mode, so an edit that was never regenerated fails a
 test instead of shipping something confidently wrong.
 
-`packages/synapse/commands/*.md` and `packages/synapse/skills/*/SKILL.md` are natural-language procedures, so no test
+`packages/synapse/skills/*/SKILL.md` files are natural-language procedures, so no test
 executes them — but `Acceptance.Legacy_Commands_Tests` does check the one thing about them
 that is mechanically true or false: **every command they tell Claude to run has to exist.** It
 cross-checks each `` `synapse <sub>` `` against the binary's own `--help`, and applies the same rule
 to the text the hooks inject. That guard exists because an earlier rewrite left three deleted
 wrappers in the per-turn nudge and a never-existing command in a skill's table, with the whole suite
 green.
+
+The shape of every shipped skill is checked by `just npm-check`, which runs the
+[Agent Skills](https://agentskills.io/specification) reference validator
+(`ci/validate-skills.sh`) and a check that the frontmatter values are valid YAML.
 
 ## Dependencies
 
@@ -255,8 +258,10 @@ install by hand — see "New machine setup".
 
 For contributing to Synapse itself: [Alire](https://alire.ada.dev) (`alr`), which fetches GNAT,
 gprbuild, AUnit and GNATprove on first use; [just](https://just.systems) as the task runner; a C compiler for the
-code index's tree-sitter acceleration (grammars are native libraries, built on first use); and Node (for
-`npx`) to re-render the diagrams. Everything except Alire and just degrades gracefully if missing.
+code index's tree-sitter acceleration (grammars are native libraries, built on first use); Node (for
+`npx`) to re-render the diagrams; and Python 3.11 or later for the skill validator, which
+`just npm-check` downloads on its first run. Everything except Alire and just degrades gracefully if
+missing, apart from the checks that run on it.
 
 The `tree-sitter` CLI is not needed: libtree-sitter is vendored and linked into the binary, and the
 grammar's own `queries/tags.scm` is run in-process.

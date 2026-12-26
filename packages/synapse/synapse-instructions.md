@@ -28,7 +28,7 @@ The vault is the user's main long-term memory, so using it is part of the work, 
 
 When you are unsure whether one of these applies, decide it as a real question; do not skip it silently. Before writing, search the vault and link to related notes instead of repeating them; a note with nothing to link to links back to `Index.md`. When one note starts collecting separate topics, put the new topic in its own linked note.
 
-Task notes are created only by `synapse-note` in task mode or by `synapse-task-note`, and changed only through the `synapse-task` skill. An agent never sets a task to `DONE`. In Claude Code and OpenCode, `synapse-note` and `synapse-task-note` are slash commands (`/synapse-note --task`); in Codex they are skills you start by asking for what they do.
+Task notes are created only by `synapse-note` in task mode or by `synapse-task-note`, and changed only through the `synapse-task` skill. An agent never sets a task to `DONE`. `synapse-note` and `synapse-task-note` are skills you start by asking for what they do.
 
 # Git commits
 

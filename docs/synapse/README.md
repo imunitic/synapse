@@ -31,7 +31,7 @@ matches what you're trying to understand.
   `synapse-pipeline` reads: pipelines, systems and agents, the attributes, the result shape, guards,
   failures, and what is checked before anything runs.
 - **[design-task-workflow.md](design-task-workflow.md)** — the design-note → task-note pipeline that
-  runs on top of the Vault: `/synapse-design-note`, `/synapse-task-note`, the `synapse-task` status-tracking skill,
+  runs on top of the Vault: the `synapse-design-note` and `synapse-task-note` skills, the `synapse-task` status-tracking skill,
   and the optional GitHub-issue mirror.
 - **[synapse-note-schema.md](synapse-note-schema.md)** — the versioned `v1` note-schema contract: the
   `.synapse` schema language (frontmatter fields, body structure, cross-field checks), vault
@@ -122,7 +122,7 @@ Codex CLI and OpenCode:
 - **The code index** is a per-checkout map of a repository: its areas, what each does and which files
   belong to it. Instead of re-exploring a codebase from scratch every session, an agent gets the map
   at session start. It is a data file in the work directory, not notes in the vault.
-- **Synapse Tools** are the scripts, commands, skills and hooks that build and maintain both — and the
+- **Synapse Tools** are the scripts, skills and hooks that build and maintain both — and the
   only part this repository actually ships.
 
 The Vault and the code index do not require each other. The index is built in any repository with no

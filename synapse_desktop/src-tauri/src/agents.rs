@@ -659,8 +659,10 @@ pub async fn generate_text(
 
 fn kind_instructions(kind: NoteKind) -> &'static str {
     match kind {
-        NoteKind::Note => "a plain note: use the synapse-note skill in bare mode",
-        NoteKind::Task => "a tracked task note: use the synapse-note skill with --task",
+        NoteKind::Note => {
+            "a plain note: use the synapse-note skill to make a note, not a tracked task"
+        }
+        NoteKind::Task => "a tracked task note: use the synapse-note skill to track this as a task",
         NoteKind::Design => "a design note: use the synapse-design-note skill",
     }
 }

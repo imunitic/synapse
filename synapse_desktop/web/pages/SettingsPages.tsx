@@ -1009,7 +1009,7 @@ function IntegrationsPage({
           </p>
         )}
         {!ready && bundled.hook !== null && (
-          <p role="alert">Its skills, commands and hook templates were not found.</p>
+          <p role="alert">Its skills and hook templates were not found.</p>
         )}
       </section>
       {offer !== null && (

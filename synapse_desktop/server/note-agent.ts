@@ -27,8 +27,8 @@ export class NoteFailed extends HostError {
 }
 
 const KIND_INSTRUCTIONS: Record<NoteKind, string> = {
-  note: 'a plain note: use the synapse-note skill in bare mode',
-  task: 'a tracked task note: use the synapse-note skill with --task',
+  note: 'a plain note: use the synapse-note skill to make a note, not a tracked task',
+  task: 'a tracked task note: use the synapse-note skill to track this as a task',
   design: 'a design note: use the synapse-design-note skill',
 }
 

@@ -31,8 +31,8 @@ flowchart TB
 
     subgraph WORK["Design → task workflow"]
         direction TB
-        W1["/synapse-design-note<br/>free-form discussion,<br/>Status: Discussing → Ready"]
-        W2["/synapse-task-note<br/>compiles Ready into one<br/>checklist, one task_id"]
+        W1["synapse-design-note<br/>free-form discussion,<br/>Status: Discussing → Ready"]
+        W2["synapse-task-note<br/>compiles Ready into one<br/>checklist, one task_id"]
         W3["synapse-task skill<br/>TODO → IN-PROGRESS → REVIEW<br/>(never DONE on its own)"]
         W4["gh issue mirror<br/>optional, on request"]
         W1 --> W2 --> W3 -.-> W4

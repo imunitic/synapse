@@ -13,8 +13,8 @@ Three schemas ship in the `@imunitic/synapse` package, under `$SYNAPSE_CONTENT_R
 | Schema id | Note kind | Shipped file |
 |---|---|---|
 | `vault-note/v1` | a general research or decision note | `schema/vault-note/v1.synapse` |
-| `vault-design-note/v1` | a design note (`/synapse-design-note`) | `schema/vault-design-note/v1.synapse` |
-| `vault-task-note/v1` | a task note (`/synapse-task-note`) | `schema/vault-task-note/v1.synapse` |
+| `vault-design-note/v1` | a design note (`synapse-design-note`) | `schema/vault-design-note/v1.synapse` |
+| `vault-task-note/v1` | a task note (`synapse-task-note`) | `schema/vault-task-note/v1.synapse` |
 
 A schema is written in the `.synapse` language, the same language as pipelines, views and reports. A vault can change a shipped schema with an override file (see [Schema overrides](#schema-overrides)), and it can have schemas of its own for kinds of note that Synapse does not ship, such as meeting notes (see [Where schema files live](#where-schema-files-live)). The [`synapse schema` commands](#the-synapse-schema-commands) list, show, check and start schemas.
 
