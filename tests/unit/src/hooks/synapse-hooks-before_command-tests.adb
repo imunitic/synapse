@@ -7,6 +7,8 @@ with AUnit.Assertions;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Intentions;
+with Synapse.Brain.Store;
 with Synapse.Core.Text_Lists;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
@@ -338,6 +340,129 @@ package body Synapse.Hooks.Before_Command.Tests is
          raise;
    end Errors_Are_Silent;
 
+   --  Keeps the intention "Text of <Matter>" of Topic, made on 2026-09-01, to
+   --  be done before Command.
+   procedure Intend
+     (Dir       : Scratch;
+      Matter    : String;
+      Command   : String;
+      Topic     : String := "";
+      First_Day : String := "")
+   is
+      N       : Synapse.Brain.Intentions.Intention;
+      Id, Why : Unbounded_String;
+   begin
+      N.What.Title := To_Unbounded_String (Matter);
+      N.What.Text := To_Unbounded_String ("Text of " & Matter);
+      N.What.Topic := To_Unbounded_String (Topic);
+      N.Made := To_Unbounded_String ("2026-09-01T10:00:00+02:00");
+      N.When_Due.First_Day := To_Unbounded_String (First_Day);
+      N.When_Due.Command := To_Unbounded_String (Command);
+      Synapse.Brain.Store.Remember_Intention
+        (Path (Dir, "wroot"), N, (others => <>), Id, Why);
+      Assert (Length (Why) = 0, "the intention: " & To_String (Why));
+   end Intend;
+
+   function Has (Text, Part : String) return Boolean is
+     (Ada.Strings.Fixed.Index (Text, Part) > 0);
+
+   --  Today is 2026-09-07 by the clock of the hook.
+   procedure A_Due_Intention_Stops_Its_Command_Once
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make_Outside_Git;
+      F   : aliased Fixture;
+   begin
+      Use_Brain (F, Dir);
+      F.Clock.Now := To_Unbounded_String ("2026-09-07T14:32:05+02:00");
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      Intend (Dir, "wrappers", "git merge");
+      Intend (Dir, "notes", "git merge");
+      Intend (Dir, "later", "git merge", First_Day => "2026-09-08");
+      Intend (Dir, "elsewhere", "git merge", Topic => "other");
+      Assert (Asked (F, "git log merge") = "", "another command");
+      declare
+         Text : constant String := Asked (F, "cd x && git merge main");
+      begin
+         Assert (Is_Denial (Text), "it stops: " & Text);
+         Assert
+           (Has (Text, "(an intention of 2026-09-01): wrappers: Text of "
+                       & "wrappers (before git merge) [i-")
+            and then Has (Text, "Text of notes"),
+            "both, with the day they were made: " & Text);
+         Assert
+           (not Has (Text, "Text of later")
+            and then not Has (Text, "Text of elsewhere"),
+            "only the due ones of its topic: " & Text);
+         Assert (Has (Text, "changed or as it is."), "what to do: " & Text);
+      end;
+      Assert (Recorded (Dir, Entries.Stopped).Length = 2, "one entry each");
+      Assert (Asked (F, "git merge main") = "", "the second time it runs");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Due_Intention_Stops_Its_Command_Once;
+
+   procedure A_Fragment_And_An_Intention_Stop_Together
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make_Outside_Git;
+      F   : aliased Fixture;
+   begin
+      Use_Brain (F, Dir);
+      F.Clock.Now := To_Unbounded_String ("2026-09-07T14:32:05+02:00");
+      Learn (Dir, "1", "deploy");
+      Pin (Dir, "1", Synapse.Brain.Ask);
+      Intend (Dir, "wrappers", "make deploy");
+      declare
+         Text : constant String := Asked (F, "make deploy");
+      begin
+         Assert
+           (Has (Text, "Text of 1 [f-1")
+            and then Has (Text, "Text of wrappers")
+            and then Has (Text, "This is a rule and no refusal."),
+            "one reason for both: " & Text);
+      end;
+      Assert (Asked (F, "make deploy") = "", "sent again it runs");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Fragment_And_An_Intention_Stop_Together;
+
+   procedure An_Intention_That_Should_Not_Stop
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make_Outside_Git;
+      F   : aliased Fixture;
+   begin
+      Use_Brain (F, Dir);
+      F.Clock.Now := To_Unbounded_String ("2026-09-07T14:32:05+02:00");
+      Intend (Dir, "wrappers", "make deploy");
+      F.Vars.Set ("SYNAPSE_BRAIN_STOP", "off");
+      Assert (Asked (F, "make deploy") = "", "stopping is switched off");
+      F.Vars.Set ("SYNAPSE_BRAIN_STOP", "on");
+      Lock_Record (Dir);
+      declare
+         Said : constant String := Asked (F, "make deploy");
+      begin
+         Unlock_Record (Dir);
+         Assert (Said = "", "what cannot be recorded: " & Said);
+      end;
+      Assert (Is_Denial (Asked (F, "make deploy")), "later it stops");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end An_Intention_That_Should_Not_Stop;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -376,6 +501,15 @@ package body Synapse.Hooks.Before_Command.Tests is
       Register_Routine
         (T, What_Cannot_Be_Recorded_Does_Not_Stop'Access,
          "What cannot be recorded does not stop");
+      Register_Routine
+        (T, A_Due_Intention_Stops_Its_Command_Once'Access,
+         "A due intention stops its command once");
+      Register_Routine
+        (T, A_Fragment_And_An_Intention_Stop_Together'Access,
+         "A fragment and an intention stop together");
+      Register_Routine
+        (T, An_Intention_That_Should_Not_Stop'Access,
+         "An intention that should not stop");
       Register_Routine
         (T, Errors_Are_Silent'Access,
          "Errors are silent");

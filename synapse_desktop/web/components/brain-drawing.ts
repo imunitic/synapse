@@ -1,13 +1,14 @@
 // Draws the map of the brain on a canvas: what stands still once, and the light over it. The canvas
 // counts in pixels of the page; `view` says where the map is in it.
 
-import { isStand, lineOf, tabTitleOf } from '../domain/brain.ts'
+import { isStand, lineOf, tabTitleOf, type BrainEntry } from '../domain/brain.ts'
 import {
   MAP,
   MAX_NAMED_ROOTS,
   onPlate,
   PLATE,
   THIN,
+  typeOfAddress,
   type BrainLayout,
   type Layer,
   type MapPoint,
@@ -71,17 +72,28 @@ function circle(ctx: CanvasRenderingContext2D, { x, y }: Place, r: number): void
   ctx.arc(x, y, r, 0, FULL_TURN)
 }
 
-function shape(ctx: CanvasRenderingContext2D, spot: Place, r: number, isExperience: boolean): void {
-  if (!isExperience) {
+// Round for a fragment, a triangle for an intention and a diamond for an experience.
+function shape(
+  ctx: CanvasRenderingContext2D,
+  spot: Place,
+  r: number,
+  type: BrainEntry['type'],
+): void {
+  if (type === 'fragment') {
     circle(ctx, spot, r)
     return
   }
   const { x, y } = spot
   ctx.beginPath()
   ctx.moveTo(x, y - r)
-  ctx.lineTo(x + r, y)
-  ctx.lineTo(x, y + r)
-  ctx.lineTo(x - r, y)
+  if (type === 'intention') {
+    ctx.lineTo(x + r, y + 0.8 * r)
+    ctx.lineTo(x - r, y + 0.8 * r)
+  } else {
+    ctx.lineTo(x + r, y)
+    ctx.lineTo(x, y + r)
+    ctx.lineTo(x - r, y)
+  }
   ctx.closePath()
 }
 
@@ -273,7 +285,7 @@ export function drawStill(
 
     ctx.globalAlpha = 1
     for (const point of layout.points) {
-      shape(ctx, point, point.r, point.entry.type === 'experience')
+      shape(ctx, point, point.r, point.entry.type)
       ctx.fillStyle = regionColours.get(point.region) ?? colours.outline
       ctx.fill()
       if (point.entry.pinned) drawPin(ctx, point, colours)
@@ -487,7 +499,6 @@ export function drawLight(
   const colourOfTopic = (topic: string) =>
     regionColours.get(regionOfTopic(places, topic)) ?? colours.outline
   const experiences = layout.layers.find(({ key }) => key === 'experiences')
-  const isExperience = ({ address }: Subject) => /^(e-|stand:)/.test(address)
 
   const drawLinks = () => {
     ctx.strokeStyle = colours.glow
@@ -542,7 +553,7 @@ export function drawLight(
       const point = points.get(address)
       if (point === undefined) continue
       drawLit(point, point.r, light)
-      shape(ctx, point, point.r, point.entry.type === 'experience')
+      shape(ctx, point, point.r, point.entry.type)
       ctx.globalAlpha = 1
       ctx.fillStyle = regionColours.get(point.region) ?? colours.outline
       ctx.fill()
@@ -560,7 +571,7 @@ export function drawLight(
       const spot = extra.placeOf(subject)
       const light = scene.points.get(subject.address)
       if (light !== undefined) drawLit(spot, GONE_RADIUS, light)
-      shape(ctx, spot, GONE_RADIUS, isExperience(subject))
+      shape(ctx, spot, GONE_RADIUS, typeOfAddress(subject.address))
       ctx.globalAlpha = 1
       ctx.strokeStyle = colours.text
       ctx.lineWidth = 1.5
@@ -575,7 +586,7 @@ export function drawLight(
         x: from.x + (to.x - from.x) * progress,
         y: from.y + (to.y - from.y) * progress,
       }
-      shape(ctx, spot, GONE_RADIUS, isExperience(subject))
+      shape(ctx, spot, GONE_RADIUS, typeOfAddress(subject.address))
       ctx.globalAlpha = 1 - progress
       ctx.fillStyle = colourOfTopic(subject.topic)
       ctx.fill()

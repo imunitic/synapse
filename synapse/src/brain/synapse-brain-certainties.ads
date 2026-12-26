@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Brain.Base;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
 
 --  How far a memory can be trusted. It is worked out from what the base
 --  holds each time it is asked for. Nobody states it, and it is never stored.
@@ -54,6 +55,11 @@ package Synapse.Brain.Certainties is
    --  An experience is never Sure. Why says what it is and of which day.
    function Of_Experience
      (E : Experiences.Experience; State : Situation) return Certainty;
+
+   --  As an experience, an intention is never Sure. Why names the day it was
+   --  made.
+   function Of_Intention
+     (I : Intentions.Intention; State : Situation) return Certainty;
 
    --  What stands before the text: "", "Check first (<why>): " or
    --  "A guess (<why>): ". For a rule "Take care: " with Warn and "A rule,

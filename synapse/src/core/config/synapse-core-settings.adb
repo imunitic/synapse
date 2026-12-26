@@ -36,6 +36,8 @@ package body Synapse.Core.Settings is
      "SYNAPSE_BRAIN_EXPERIENCE_DAYS";
    Small_Days_Name        : aliased constant String :=
      "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS";
+   Intentions_Name        : aliased constant String :=
+     "SYNAPSE_BRAIN_INTENTION_SIZE";
    Personality_Name       : aliased constant String := "SYNAPSE_PERSONALITY";
    Personality_Evict_Name : aliased constant String :=
      "SYNAPSE_PERSONALITY_EVICT";
@@ -74,7 +76,8 @@ package body Synapse.Core.Settings is
      "command.";
    Brain_Stop_Text        : aliased constant String :=
      "Let a pinned fragment stop a command once, and any other one a " &
-     "command that can't be taken back.";
+     "command that can't be taken back. A due intention that names a " &
+     "command stops it too.";
    Irreversible_Text      : aliased constant String :=
      "Commands that can't be taken back, beside those Synapse knows, such " &
      "as docker push, terraform apply.";
@@ -111,6 +114,9 @@ package body Synapse.Core.Settings is
    Small_Days_Text        : aliased constant String :=
      "Days until a small thing or an open point that was closed is " &
      "forgotten.";
+   Intentions_Text        : aliased constant String :=
+     "The most open intentions of one topic, those without a topic counting " &
+     "together.";
    Personality_Text       : aliased constant String :=
      "The character of the agent, which grows from a seed. off neither " &
      "loads it nor lets it change.";
@@ -135,6 +141,7 @@ package body Synapse.Core.Settings is
    Experiences_Default    : aliased constant String := "100";
    Days_Default           : aliased constant String := "30";
    Small_Days_Default     : aliased constant String := "7";
+   Intentions_Default     : aliased constant String := "10";
 
    No_Choices             : aliased constant String := "";
    Sleep_Choices          : aliased constant String := "off,light,deep";
@@ -196,6 +203,9 @@ package body Synapse.Core.Settings is
        Number_Kind, False, True, No_Choices'Access),
       (Small_Days_Name'Access, Small_Days_Text'Access,
        Small_Days_Default'Access, Number_Kind, False, True,
+       No_Choices'Access),
+      (Intentions_Name'Access, Intentions_Text'Access,
+       Intentions_Default'Access, Number_Kind, False, True,
        No_Choices'Access),
       (Personality_Name'Access, Personality_Text'Access, On_Default'Access,
        Switch_Kind, False, True, No_Choices'Access),

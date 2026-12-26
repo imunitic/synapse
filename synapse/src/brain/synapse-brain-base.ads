@@ -9,6 +9,7 @@ with Synapse.Adapters.Brain_Settings;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Layers;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Source;
@@ -16,7 +17,7 @@ with Synapse.Core.Text_Lists;
 
 --  The base: what the brain knows at one point of the record. It holds
 --  nothing that cannot be built again from the record and the source, except
---  the experiences, which are read from their own file.
+--  the experiences and the intentions, which are read from their own files.
 --
 --  Apply says what an entry of the record does to it, and is the only place
 --  that does. A nap calls it for good, a lookup for the entries that are
@@ -27,6 +28,7 @@ package Synapse.Brain.Base is
    use Ada.Strings.Unbounded;
    use type Experiences.Experience;
    use type Fragments.Fragment;
+   use type Intentions.Intention;
    use type Source.Item;
 
    --  Something the source has, and words that name it.
@@ -134,14 +136,17 @@ package Synapse.Brain.Base is
      Ada.Containers.Vectors (Positive, Contradiction);
 
    --  What holds a word: a trigger of the fragment Id, the leftover trigger
-   --  Id, the pointer at Place, or a trigger of the experience Id.
-   type Holder_Kind is (Of_Fragment, Of_Leftover, Of_Pointer, Of_Experience);
+   --  Id, the pointer at Place, or a trigger of the experience or the
+   --  intention Id.
+   type Holder_Kind is
+     (Of_Fragment, Of_Leftover, Of_Pointer, Of_Experience, Of_Intention);
 
    --  The kind of holder for what is in the layer K.
    function Holder_Of (K : Layers.Layer_Kind) return Holder_Kind is
      (case K is
          when Layers.Facts      => Of_Fragment,
-         when Layers.Experience => Of_Experience);
+         when Layers.Experience => Of_Experience,
+         when Layers.Intentions => Of_Intention);
 
    type Holder is record
       Kind  : Holder_Kind := Of_Fragment;
@@ -187,6 +192,8 @@ package Synapse.Brain.Base is
        (String, Core.Text_Lists.Set, "=" => Core.Text_Lists.Sets."=");
    package Experience_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Experiences.Experience);
+   package Intention_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Intentions.Intention);
    package Act_Maps renames Experiences.Act_Maps;
    package Count_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Count);
@@ -265,6 +272,9 @@ package Synapse.Brain.Base is
       --  base.
       Experiences : Experience_Maps.Map;
 
+      --  As the experiences.
+      Intentions : Intention_Maps.Map;
+
       --  The uses of experiences, by id.
       Acts : Act_Maps.Map;
 
@@ -285,14 +295,16 @@ package Synapse.Brain.Base is
      (B : Base; K : Layers.Layer_Kind; Id : String) return Boolean is
      (case K is
          when Layers.Facts      => B.Fragments.Contains (Id),
-         when Layers.Experience => B.Experiences.Contains (Id));
+         when Layers.Experience => B.Experiences.Contains (Id),
+         when Layers.Intentions => B.Intentions.Contains (Id));
 
    function Get
      (B : Base; K : Layers.Layer_Kind; Id : String) return Fragments.Fragment
    is
      (case K is
          when Layers.Facts      => B.Fragments (Id),
-         when Layers.Experience => B.Experiences (Id).What)
+         when Layers.Experience => B.Experiences (Id).What,
+         when Layers.Intentions => B.Intentions (Id).What)
    with Pre => Has (B, K, Id);
 
    --  Whether Other may go into Target: both are there and neither is pinned,
@@ -318,6 +330,10 @@ package Synapse.Brain.Base is
    --  Takes Items as the experiences of B, in place of those it has.
    procedure Set_Experiences
      (B : in out Base; Items : Experiences.Experience_Vectors.Vector);
+
+   --  Takes Items as the intentions of B, in place of those it has.
+   procedure Set_Intentions
+     (B : in out Base; Items : Intentions.Intention_Vectors.Vector);
 
    --  The id for a fragment with the text and the topic of F. The same text
    --  always has the same id, so a lesson that is learned twice is one

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { EntryActions, EntryCues, EntrySource } from '../components/BrainEntryParts.tsx'
 import { BrainOff } from '../components/BrainOff.tsx'
-import { certaintyText, factsOf, wokenText } from '../domain/brain-entry.ts'
+import { certaintyText, dueText, factsOf, wokenText } from '../domain/brain-entry.ts'
 import {
   addressOf,
   dayOf,
@@ -29,11 +29,12 @@ function Entry({
 }) {
   const facts = factsOf(entry)
   const day = dayOf(entry)
+  const due = dueText(entry)
 
   return (
     <div className="page">
       <p className="eyebrow">Brain</p>
-      <h1 className="page-title">{entry.type === 'experience' ? tabTitleOf(entry) : 'Fragment'}</h1>
+      <h1 className="page-title">{entry.type === 'fragment' ? 'Fragment' : tabTitleOf(entry)}</h1>
       <section className="card" aria-label="Text">
         <p className="brain-text">{entry.text}</p>
       </section>
@@ -47,6 +48,12 @@ function Entry({
             <>
               <dt>Day</dt>
               <dd>{day}</dd>
+            </>
+          )}
+          {due !== null && (
+            <>
+              <dt>Due</dt>
+              <dd>{due}</dd>
             </>
           )}
           {facts.length > 0 && (

@@ -13,6 +13,7 @@ with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Record_File;
 with Synapse.Brain.Store;
 with Synapse.Core.JSON;
@@ -161,6 +162,9 @@ package body Synapse.Commands.Brain.Tests is
    begin
       Do_It (F, Args ("--help"));
       Assert (Has (F.Console.Err_Text, "usage: synapse brain ask"), "usage");
+      Assert
+        (not Has (F.Console.Err_Text, LF & "["),
+         "every continued line of the usage is indented");
       Do_It (F, Args ("learn", "--help"));
       Assert (Run (Env (F), Lists.Vectors.Empty_Vector) = 2, "no form");
       Do_It (F, Args ("dream"), 2);
@@ -747,7 +751,7 @@ package body Synapse.Commands.Brain.Tests is
             Late : constant String :=
               Remember
                 (F, "Waits for a release.",
-                 With_More (On ("gradle"), "--open"));
+                 With_More (On ("gradle"), "--closed"));
             Kept : constant String :=
               Remember (F, "Gradle comes next.", A_Stand);
          begin
@@ -1970,6 +1974,515 @@ package body Synapse.Commands.Brain.Tests is
          raise;
    end Reports_Of_Sleep_Runs;
 
+   --  The options that make an intention on Matter.
+   function Open_On (Matter : String) return Lists.Vector is
+     (With_More (On (Matter), "--open"));
+
+   --  Makes an intention with the options of List and returns its id.
+   function Intend
+     (F : aliased in out Fixture; Text : String; List : Lists.Vector)
+      return String is
+   begin
+      Do_It (F, List, Input => Text & LF);
+      declare
+         Id : constant String := F.Console.Out_Text;
+      begin
+         Assert
+           (Id'Length = 11 and then Id (Id'First .. Id'First + 1) = "i-",
+            "an id: " & Id);
+         return Id (Id'First .. Id'Last - 1);
+      end;
+   end Intend;
+
+   function Intentions_Of
+     (F : Fixture) return Synapse.Brain.Intentions.Intention_Vectors.Vector
+   is
+      Items : Synapse.Brain.Intentions.Intention_Vectors.Vector;
+      Fine  : Boolean;
+   begin
+      Store.Read_Intentions (Root (F), Items, Fine);
+      Assert (Fine, "the intentions can be read");
+      return Items;
+   end Intentions_Of;
+
+   --  The entry of Kind in the record that is about Id.
+   function Entry_About
+     (F : Fixture; Kind : Entries.Entry_Kind; Id : String)
+      return Entries.Item
+   is
+      Items : Entries.Entry_Vectors.Vector;
+      Next  : Natural;
+   begin
+      Synapse.Brain.Record_File.Read_From
+        (Store.Record_Path (Root (F)), 0, Items, Next);
+      for E of Items loop
+         if E.Kind = Kind and then E.Target = Id then
+            return E;
+         end if;
+      end loop;
+      Assert (False, "no " & Kind'Image & " about " & Id);
+      return Items.First_Element;
+   end Entry_About;
+
+   procedure An_Intention_Is_Made (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      declare
+         Id : constant String :=
+           Intend
+             (F, "Check the wrappers.",
+              With_More
+                (With_More
+                   (With_More
+                      (With_More (Open_On ("windows wrappers"), "--before",
+                                  "gh release"),
+                       "--from", "2026-01-06"),
+                    "--until", "2028-02-29"),
+                 "--cue", "scoop bucket"));
+         N  : constant Synapse.Brain.Intentions.Intention :=
+           Intentions_Of (F).First_Element;
+      begin
+         Assert
+           (N.What.Id = Id and then N.What.Title = "windows wrappers"
+            and then N.What.Text = "Check the wrappers."
+            and then N.When_Due.Command = "gh release"
+            and then N.When_Due.First_Day = "2026-01-06"
+            and then N.When_Due.Last_Day = "2028-02-29"
+            and then N.What.Source = "episode claude:s1"
+            and then Natural (N.What.Triggers.Length) = 2,
+            "what it holds");
+         Assert (Base_Of (F).Experiences.Is_Empty, "no experience");
+         Assert
+           (Entry_About (F, Entries.Intention_Made, Id).Episode = "s1",
+            "recorded");
+         Assert
+           (Intend (F, "Check both.", Open_On ("windows wrappers")) = Id
+            and then Natural (Intentions_Of (F).Length) = 1,
+            "a later one on the matter replaces it");
+      end;
+
+      --  A topic that only an intention has is a known one.
+      declare
+         Id : constant String :=
+           Intend
+             (F, "File it.",
+              With_More
+                (With_More (Open_On ("the forms"), "--topic", "tax return"),
+                 "--new-topic"));
+      begin
+         Do_It
+           (F,
+            With_More (Open_On ("the fee"), "--topic", "tax returns"),
+            1, "Pay it.");
+         Assert
+           (Has (F.Console.Err_Text, "but there is tax return"),
+            F.Console.Err_Text);
+         Assert
+           (Intend
+              (F, "Send it.",
+               With_More (Open_On ("the forms"), "--topic", "Tax Return"))
+            = Id,
+            "in its own spelling");
+      end;
+      Remove (Dir);
+   end An_Intention_Is_Made;
+
+   procedure What_An_Intention_Refuses (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Refused (List : Lists.Vector; Why : String) is
+      begin
+         Do_It (F, List, 1, "Later.");
+         Assert (Has (F.Console.Err_Text, Why), F.Console.Err_Text);
+      end Refused;
+   begin
+      Set_Up (F, Dir);
+      for Flag of Lists.Vector'[+"--before", +"--from", +"--until"] loop
+         Do_It (F, With_More (On ("hook"), To_String (Flag), "2026-01-31"), 2);
+         Do_It
+           (F,
+            With_More
+              (With_More (On ("hook"), "--closed"), To_String (Flag),
+               "2026-01-31"),
+            2);
+      end loop;
+      for Kind of Lists.Vector'[+"--open", +"--closed", +"--small"] loop
+         Do_It
+           (F, With_More (On ("hook"), "--dropped", To_String (Kind)), 2);
+         Do_It
+           (F, With_More (On ("hook"), To_String (Kind), "--dropped"), 2);
+      end loop;
+      Do_It (F, With_More (A_Stand, "--dropped"), 2);
+      Do_It (F, With_More (On ("hook"), "--dropped", "--private"), 2);
+      Do_It
+        (F,
+         With_More
+           (With_More (On ("hook"), "--dropped"), "--cue", "session hook"),
+         2);
+
+      for Day of
+        Lists.Vector'[+"soon", +"2026-1-31", +"2026-13-01", +"2026-02-29",
+                      +"2026-04-31", +"2026-01-00", +"2100-02-29"]
+      loop
+         Refused
+           (With_More (Open_On ("hook"), "--from", To_String (Day)),
+            "--from takes a day");
+         Refused
+           (With_More (Open_On ("hook"), "--until", To_String (Day)),
+            "--until takes a day");
+      end loop;
+      Refused
+        (With_More
+           (With_More (Open_On ("hook"), "--from", "2026-02-02"), "--until",
+            "2026-02-01"),
+         "it would never be due");
+      Refused
+        (With_More (Open_On ("hook"), "--until", "2026-01-04"),
+         "--until is before today, 2026-01-05");
+      Refused
+        (With_More (Open_On ("hook"), "--before", "   "),
+         "--before takes a command");
+      Refused
+        (With_More (Open_On ("hook"), "--before", "git" & LF & "push"),
+         "--before takes a command");
+      Refused (Open_On ("about which"), "the matter ""about which"" has");
+      Do_It (F, Open_On ("hook"), 1, "");
+      Assert (Intentions_Of (F).Is_Empty, "nothing was made");
+
+      F.Vars.Set ("SYNAPSE_BRAIN_INTENTION_SIZE", "1");
+      declare
+         Id : constant String := Intend (F, "One.", Open_On ("first matter"));
+      begin
+         Refused (Open_On ("second matter"), "first matter");
+         Refused
+           (With_More (Open_On ("first matter"), "--until", "2000-01-01"),
+            "--until is before today");
+         Refused
+           (With_More (Open_On ("second matter"), "--until", "2000-01-01"),
+            "--until is before today");
+         Assert
+           (Natural (Intentions_Of (F).Length) = 1
+            and then Intentions_Of (F).First_Element.What.Id = Id
+            and then Intentions_Of (F).First_Element.What.Text = "One.",
+            "only the first, as it was");
+      end;
+      Remove (Dir);
+   end What_An_Intention_Refuses;
+
+   procedure A_Done_Intention (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE_SESSION", "1");
+      declare
+         Kept : constant String := Remember (F, "Full.", On ("other work"));
+         Id   : constant String :=
+           Intend
+             (F, "Check it.",
+              With_More (Open_On ("windows wrappers"), "--private"));
+      begin
+         --  Another topic has no such intention, so this is a closed point,
+         --  which the session has no room for.
+         Do_It
+           (F,
+            With_More
+              (With_More
+                 (With_More (On ("windows wrappers"), "--closed"), "--topic",
+                  "elsewhere"),
+               "--new-topic"),
+            1, "Checked.");
+         Assert (Natural (Intentions_Of (F).Length) = 1, "still open");
+
+         declare
+            Done : constant String :=
+              Remember
+                (F, "Checked the wrappers.",
+                 With_More (On ("Windows, Wrappers"), "--closed"));
+            E    : constant Synapse.Brain.Experiences.Experience :=
+              Base_Of (F).Experiences (Done);
+         begin
+            Assert (Intentions_Of (F).Is_Empty, "it is gone");
+            Assert
+              (E.Kind = Synapse.Brain.Experiences.Closed_Point
+               and then E.What.Text = "Checked the wrappers."
+               and then E.What.Is_Private,
+               "a private closed experience");
+            Assert
+              (Entry_About (F, Entries.Intention_Done, Id).Other = Done,
+               "recorded with the experience");
+            Assert (Base_Of (F).Experiences.Contains (Kept), "beside it");
+         end;
+      end;
+
+      --  A missed one is not open.
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE_SESSION", "5");
+      declare
+         Late : constant String :=
+           Intend
+             (F, "Too late.",
+              With_More (Open_On ("old matter"), "--until", "2026-01-05"));
+      begin
+         F.Clock.Now := +"2026-01-06T10:00:00Z";
+         Do_It (F, With_More (On ("old matter"), "--dropped"), 1);
+         Do_It
+           (F, With_More (On ("old matter"), "--closed"), Input => "Did it.");
+         Assert
+           (Natural (Intentions_Of (F).Length) = 1
+            and then Intentions_Of (F).First_Element.What.Id = Late,
+            "it stays to be named as missed");
+      end;
+      Remove (Dir);
+   end A_Done_Intention;
+
+   procedure A_Dropped_Intention (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      declare
+         First  : constant String := Intend (F, "One.", Open_On ("first one"));
+         Second : constant String :=
+           Intend (F, "Two.", Open_On ("second one"));
+      begin
+         Do_It
+           (F, With_More (On ("first one"), "--dropped"), Input => "Unread.");
+         Assert (F.Console.Out_Text = "", F.Console.Out_Text);
+         Assert
+           (Natural (Intentions_Of (F).Length) = 1
+            and then Base_Of (F).Experiences.Is_Empty,
+            "it leaves nothing");
+         Assert
+           (Entry_About (F, Entries.Intention_Dropped, First).Target = First,
+            "recorded");
+         Do_It (F, With_More (On ("first one"), "--dropped"), 1);
+         Assert
+           (Has
+              (F.Console.Err_Text, "there is no open intention on first one"),
+            F.Console.Err_Text);
+
+         Do_It (F, Args ("forget", Second));
+         Assert (Intentions_Of (F).Is_Empty, "forgotten");
+         Assert
+           (Entry_About (F, Entries.Intention_Dropped, Second).Target = Second,
+            "as dropped");
+         Do_It (F, Args ("forget", Second), 1);
+         Assert
+           (Has (F.Console.Err_Text, "there is no intention " & Second),
+            F.Console.Err_Text);
+      end;
+      Remove (Dir);
+   end A_Dropped_Intention;
+
+   procedure Intentions_Without_Experience (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      declare
+         Done    : constant String :=
+           Intend (F, "One.", Open_On ("first one"));
+         Dropped : constant String :=
+           Intend (F, "Two.", Open_On ("second one"));
+         Gone    : constant String :=
+           Intend (F, "Three.", Open_On ("third one"));
+      begin
+         Do_It
+           (F, With_More (On ("first one"), "--closed"), Input => "Did it.");
+         Assert (F.Console.Out_Text = "", F.Console.Out_Text);
+         Assert
+           (Entry_About (F, Entries.Intention_Done, Done).Other = "",
+            "done without an experience");
+         Do_It (F, With_More (On ("second one"), "--dropped"));
+         Do_It (F, Args ("forget", Gone));
+         Assert (Intentions_Of (F).Is_Empty, "all three are gone");
+         Assert
+           (not Ada.Directories.Exists (Store.Experience_Path (Root (F))),
+            "no experience");
+         Assert
+           (Entry_About (F, Entries.Intention_Dropped, Dropped).Target
+            = Dropped,
+            "recorded");
+
+         Do_It
+           (F, With_More (On ("first one"), "--closed"), 1, "Did it again.");
+         Assert
+           (Has (F.Console.Err_Text, "SYNAPSE_BRAIN_EXPERIENCE"),
+            F.Console.Err_Text);
+      end;
+      Remove (Dir);
+   end Intentions_Without_Experience;
+
+   procedure List_The_Intentions (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      declare
+         Here  : constant String :=
+           Synapse.Adapters.Projects.Project_At (F.Vars, ".");
+         Of_It : constant String :=
+           (if Here = "" then "" else ", about " & Here);
+         Old   : constant String :=
+           Intend (F, "Old one.", Open_On ("first thing"));
+         Over  : constant String :=
+           Intend
+             (F, "Too late.",
+              With_More
+                (With_More (Open_On ("late thing"), "--until"),
+                 "2026-01-05"));
+      begin
+         F.Clock.Now := +"2026-01-06T10:00:00Z";
+         declare
+            Full : constant String :=
+              Intend
+                (F, "Check the wrappers.",
+                 With_More
+                   (With_More
+                      (With_More
+                         (With_More (Open_On ("windows wrappers"), "--before",
+                                     "gh release"),
+                          "--from", "2026-02-01"),
+                       "--until", "2026-02-28"),
+                    "--cue", "scoop bucket"));
+         begin
+            Do_It (F, Args ("list"));
+            declare
+               Text : constant String := F.Console.Out_Text;
+            begin
+               Assert
+                 (Has
+                    (Text,
+                     "intentions:" & LF & "  " & Full & " 2026-01-06" & Of_It
+                     & ", from 2026-02-01, until 2026-02-28, before gh release"
+                     & ": windows wrappers: Check the wrappers. "
+                     & "[episode claude:s1]" & LF)
+                  and then Has (Text, " scoop bucket" & LF),
+                  "all of one, also before it is due: " & Text);
+               Assert
+                 (Place (Text, Full) < Place (Text, Old)
+                  and then Has
+                    (Text,
+                     Old & " 2026-01-05" & Of_It
+                     & ": first thing: Old one. [episode claude:s1]"),
+                  "the last made first: " & Text);
+               Assert (not Has (Text, Over), "a missed one: " & Text);
+            end;
+            Do_It (F, Args ("list", "--format", "json"));
+            declare
+               Text : constant String := F.Console.Out_Text;
+            begin
+               Assert (Synapse.Core.JSON.Parse (Text).Ok, "JSON: " & Text);
+               Assert
+                 (Has
+                    (Text,
+                     """intentions"":[{""id"":""" & Full
+                     & """,""matter"":""windows wrappers"","
+                     & """text"":""Check the wrappers.""")
+                  and then not Has (Text, Over),
+                  "the open ones: " & Text);
+               declare
+                  Object : constant String := Object_Of (Text, Full);
+               begin
+                  for Member of
+                    Lists.Vector'
+                      [+"""private"":false",
+                       +"""source"":""episode claude:s1""",
+                       +"""made"":""2026-01-06T10:00:00Z""",
+                       +"""first_day"":""2026-02-01""",
+                       +"""last_day"":""2026-02-28""",
+                       +"""command"":""gh release""",
+                       +"""triggers"":[{""id"":",
+                       +"""uses"":0",
+                       +"""last_used"":""""",
+                       +"""last_woken"":null",
+                       +("""certainty"":{""level"":""check_first"","
+                         & """why"":""an intention of 2026-01-06""}")]
+                  loop
+                     Assert
+                       (Has (Object, To_String (Member)),
+                        To_String (Member) & " in " & Object);
+                  end loop;
+               end;
+            end;
+         end;
+         Do_It (F, Args ("list", "--topic", "elsewhere"));
+         Assert
+           (F.Console.Out_Text = "the brain is empty" & LF,
+            "none of another topic: " & F.Console.Out_Text);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_The_Intentions;
+
+   procedure Ask_Finds_Intentions (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      declare
+         Id     : constant String :=
+           Intend
+             (F, "Check the wrappers.",
+              With_More
+                (With_More (Open_On ("windows wrappers"), "--before"),
+                 "gh release"));
+         Over   : constant String :=
+           Intend
+             (F, "Too late.",
+              With_More
+                (With_More (Open_On ("old wrappers"), "--until"),
+                 "2026-01-05"));
+         Secret : constant String :=
+           Intend
+             (F, "Hide the wrappers.",
+              With_More
+                (With_More
+                   (With_More (Open_On ("hidden wrappers"), "--private"),
+                    "--topic", "elsewhere"),
+                 "--new-topic"));
+      begin
+         F.Clock.Now := +"2026-01-06T10:00:00Z";
+         Do_It (F, Args ("ask", "wrappers"));
+         declare
+            Text : constant String := F.Console.Out_Text;
+         begin
+            Assert
+              (Has
+                 (Text,
+                  "intention " & Id & " Check first (an intention of "
+                  & "2026-01-05): windows wrappers: Check the wrappers. "
+                  & "(before gh release) [episode claude:s1]" & LF),
+               "an open one: " & Text);
+            Assert
+              (not Has (Text, Over) and then not Has (Text, Secret),
+               "neither a missed one nor a private one elsewhere: " & Text);
+            Assert (not Has (Text, "nothing found"), "it counts: " & Text);
+         end;
+         Assert (Base_Of (F).Gaps.Is_Empty, "and leaves no gap");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Ask_Finds_Intentions;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -2052,6 +2565,22 @@ package body Synapse.Commands.Brain.Tests is
       Register_Routine
         (T, A_Stand_Run_Asks_The_Harness'Access,
          "A stand run asks the harness of the session");
+      Register_Routine
+        (T, An_Intention_Is_Made'Access, "An intention is made");
+      Register_Routine
+        (T, What_An_Intention_Refuses'Access, "What an intention refuses");
+      Register_Routine
+        (T, A_Done_Intention'Access, "A done intention");
+      Register_Routine
+        (T, A_Dropped_Intention'Access, "A dropped intention");
+      Register_Routine
+        (T, Intentions_Without_Experience'Access,
+         "Intentions with experiences off");
+      Register_Routine
+        (T, List_The_Intentions'Access,
+         "List the intentions, as text and JSON");
+      Register_Routine
+        (T, Ask_Finds_Intentions'Access, "Ask finds intentions");
       Register_Routine
         (T, Reports_Of_Sleep_Runs'Access,
          "Report prints the last day or the named one");

@@ -16,11 +16,11 @@ export interface BrainCue {
 
 export interface BrainEntry {
   id: string
-  type: 'fragment' | 'experience'
+  type: 'fragment' | 'intention' | 'experience'
   text: string
   // '' for what has no topic.
   topic: string
-  // An experience's: the matter is '' for a stand, and both are '' for a fragment.
+  // The matter is '' for a fragment and for a stand. Only an experience has a kind.
   matter: string
   kind: string
   private: boolean
@@ -30,11 +30,15 @@ export interface BrainEntry {
   guess: boolean
   foreign: boolean
   source: string
-  // Of the source, '' for an experience.
+  // Of the source, '' for what is not a fragment.
   title: string
   made: string
-  // '' for a fragment.
+  // Only an experience has one.
   changed: string
+  // When an intention is due: each condition is '' when it has none, as for what is no intention.
+  firstDay: string
+  lastDay: string
+  command: string
   cues: BrainCue[]
   links: string[]
   uses: number
@@ -56,7 +60,7 @@ export type BrainSource =
   | { kind: 'session'; harness: string; id: string; day: string }
   | { kind: 'none' }
 
-// What a fragment and an experience both have.
+// What a fragment, an intention and an experience all have.
 const sharedFields = {
   id: z.string(),
   text: z.string(),
@@ -88,6 +92,14 @@ const fragmentSchema = z.object({
   severity: z.string().optional(),
 })
 
+const intentionSchema = z.object({
+  ...sharedFields,
+  matter: z.string(),
+  first_day: z.string(),
+  last_day: z.string(),
+  command: z.string(),
+})
+
 const experienceSchema = z.object({
   ...sharedFields,
   kind: z.string(),
@@ -99,13 +111,15 @@ const listSchema = z.object({
   format: z.literal('synapse-brain/v1'),
   pinned: z.array(fragmentSchema),
   fragments: z.array(fragmentSchema),
+  intentions: z.array(intentionSchema),
   experiences: z.array(experienceSchema),
 })
 
 type Fragment = z.infer<typeof fragmentSchema>
+type Intention = z.infer<typeof intentionSchema>
 type Experience = z.infer<typeof experienceSchema>
 
-function sharedOf(item: Fragment | Experience) {
+function sharedOf(item: Fragment | Intention | Experience) {
   return {
     id: item.id,
     text: item.text,
@@ -139,7 +153,29 @@ function fragmentEntry(item: Fragment, pinned: boolean): BrainEntry {
     foreign: item.foreign,
     title: item.title,
     changed: '',
+    firstDay: '',
+    lastDay: '',
+    command: '',
     links: item.links,
+  }
+}
+
+function intentionEntry(item: Intention): BrainEntry {
+  return {
+    ...sharedOf(item),
+    type: 'intention',
+    matter: item.matter,
+    kind: '',
+    pinned: false,
+    severity: null,
+    guess: false,
+    foreign: false,
+    title: '',
+    changed: '',
+    firstDay: item.first_day,
+    lastDay: item.last_day,
+    command: item.command,
+    links: [],
   }
 }
 
@@ -155,6 +191,9 @@ function experienceEntry(item: Experience): BrainEntry {
     foreign: false,
     title: '',
     changed: item.changed,
+    firstDay: '',
+    lastDay: '',
+    command: '',
     links: [],
   }
 }
@@ -180,12 +219,13 @@ export async function readBrain(transport: Transport): Promise<BrainList> {
   }
   const parsed = listSchema.safeParse(json)
   if (!parsed.success) throw new Error('brain list answered a form this app does not know')
-  const { pinned, fragments, experiences } = parsed.data
+  const { pinned, fragments, intentions, experiences } = parsed.data
   return {
     state: 'ready',
     entries: [
       ...pinned.map((item) => fragmentEntry(item, true)),
       ...fragments.map((item) => fragmentEntry(item, false)),
+      ...intentions.map(intentionEntry),
       ...experiences.map(experienceEntry),
     ],
   }
@@ -198,12 +238,13 @@ export function isStand(entry: BrainEntry): boolean {
 function rankOf(entry: BrainEntry): number {
   if (isStand(entry)) return 0
   if (entry.pinned) return 1
-  return entry.type === 'fragment' ? 2 : 3
+  if (entry.type === 'fragment') return 2
+  return entry.type === 'intention' ? 3 : 4
 }
 
 // The entries that fit the query under their topics, without the topics that have none. The command
-// gives the fragments with the last used first and the experiences with the newest first, and the
-// sort keeps that order among entries of the same rank.
+// gives the fragments with the last used first, the intentions with the one made last first and the
+// experiences with the newest first, and the sort keeps that order among entries of the same rank.
 export function topicsOf(entries: readonly BrainEntry[], query: string): BrainTopic[] {
   const byTopic = new Map<string, BrainEntry[]>()
   for (const entry of entries) {
@@ -246,12 +287,12 @@ export function tabTitleOf(entry: BrainEntry): string {
 // What the line of the entry says in the list.
 export function lineOf(entry: BrainEntry): string {
   if (isStand(entry)) return 'Where it stands'
-  return entry.type === 'experience' ? entry.matter : entry.text
+  return entry.type === 'fragment' ? entry.text : entry.matter
 }
 
-// The day a fragment was made or an experience last changed, '' when it is not known.
+// The day an experience last changed or anything else was made, '' when it is not known.
 export function dayOf(entry: BrainEntry): string {
-  return (entry.type === 'fragment' ? entry.made : entry.changed).slice(0, 10)
+  return (entry.type === 'experience' ? entry.changed : entry.made).slice(0, 10)
 }
 
 export function sourceOf(entry: BrainEntry): BrainSource {

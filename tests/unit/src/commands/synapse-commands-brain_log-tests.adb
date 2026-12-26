@@ -6,6 +6,7 @@ with AUnit.Assertions;
 with Synapse.Adapters.Work_Dirs;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Store;
 with Synapse.Commands.Brain;
 with Synapse.Core.JSON;
@@ -422,6 +423,112 @@ package body Synapse.Commands.Brain_Log.Tests is
          raise;
    end A_Record_That_Comes_Later;
 
+   procedure Intentions_In_The_Log (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      package Store renames Synapse.Brain.Store;
+      Dir    : constant Scratch := Make;
+      F      : aliased Fixture;
+      Reader : Follower;
+      Usual  : Synapse.Adapters.Brain_Settings.Settings;
+      First  : Unbounded_String;
+      Second : Unbounded_String;
+      Third  : Unbounded_String;
+      Why    : Unbounded_String;
+      Items  : Entries.Entry_Vectors.Vector;
+
+      function Make_One (Matter : String) return Unbounded_String is
+         N      : Synapse.Brain.Intentions.Intention;
+         Result : Unbounded_String;
+      begin
+         N.What.Title := +Matter;
+         N.What.Text := +("do " & Matter);
+         N.What.Topic := +"house";
+         N.What.Source := +"episode claude:s1";
+         N.Made := +"2026-01-05T09:00:00+01:00";
+         Store.Remember_Intention
+           (Synapse.Adapters.Work_Dirs.Root (F.Vars), N, Usual, Result, Why);
+         Assert (Why = "", To_String (Why));
+         return Result;
+      end Make_One;
+
+      procedure End_One
+        (Id : Unbounded_String; How : Entries.Intention_End;
+         Experience : String := "") is
+      begin
+         Store.Forget_Intention
+           (Synapse.Adapters.Work_Dirs.Root (F.Vars), To_String (Id),
+            "2026-01-05T09:30:00+01:00", How, Why, Experience);
+         Assert (Why = "", To_String (Why));
+      end End_One;
+   begin
+      Synapse.Test_Vault.Use_Vault (F, Dir);
+      F.Clock.Now := +"2026-01-05T10:00:00+01:00";
+      First := Make_One ("roof");
+      Second := Make_One ("door");
+      Items.Append
+        (Entries.Item'
+           (Kind    => Entries.Stopped,
+            At_Time => +"2026-01-05T09:15:00+01:00",
+            Origin  => +"claude",
+            Episode => +"s2",
+            Topic   => +"house",
+            Target  => First,
+            others  => <>));
+      Add (F, Items);
+      declare
+         A : constant String := To_String (First);
+         B : constant String := To_String (Second);
+      begin
+         Check
+           (Seen (F, Reader),
+            "09:00 house: remembered " & A & " [claude:s1]" & LF
+            & "09:00 house: remembered " & B & " [claude:s1]" & LF
+            & "09:15 house: " & A & " stopped a command [claude:s2]" & LF,
+            "made and stopped");
+         End_One (First, Entries.Intention_Done, "e-1");
+         End_One (Second, Entries.Intention_Dropped);
+         Check
+           (Seen (F, Reader),
+            "09:30 house: " & A & " is done, kept as e-1" & LF
+            & "09:30 house: forgot " & B & LF,
+            "followed: done and dropped");
+         Third := Make_One ("wall");
+         End_One (Third, Entries.Intention_Missed);
+         Check
+           (Seen (F, Reader),
+            "09:00 house: remembered " & To_String (Third)
+            & " [claude:s1]" & LF
+            & "09:30 house: forgot " & To_String (Third) & LF,
+            "missed");
+         declare
+            Text  : constant String :=
+              Printed
+                (F,
+                 Args
+                   ("log", "--since", "2026-01-05T09:30:00+01:00",
+                    "--format", "json"));
+            Value : constant JSON.Value :=
+              JSON.Parse
+                (Text
+                   (Text'First
+                    .. Ada.Strings.Fixed.Index (Text, [1 => LF]) - 1)).Item;
+
+            function Member (Key : String) return String is
+              (JSON.As_String (JSON.Member_Value (Value, Key)));
+         begin
+            Check (Member ("event"), "done", "the event");
+            Check (Member ("id"), A, "the intention");
+            Check (Member ("other"), "e-1", "the experience");
+            Check (Member ("topic"), "house", "its topic");
+         end;
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Intentions_In_The_Log;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -451,6 +558,8 @@ package body Synapse.Commands.Brain_Log.Tests is
       Register_Routine
         (T, A_Record_That_Comes_Later'Access,
          "A record that comes later is found");
+      Register_Routine
+        (T, Intentions_In_The_Log'Access, "What happens to intentions");
    end Register_Tests;
 
 end Synapse.Commands.Brain_Log.Tests;

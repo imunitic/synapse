@@ -1,3 +1,4 @@
+with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with GNAT.OS_Lib;
@@ -12,13 +13,14 @@ package body Synapse.Brain.Store is
 
    use type Ada.Directories.File_Size;
    use type Experiences.Experience_Vectors.Vector;
+   use type Entries.Entry_Kind;
 
    --  A nap takes seconds.
    Nap_Stale_After : constant Duration := 600.0;
 
-   --  Changing the experiences takes well under a second.
-   Experience_Stale_After : constant Duration := 60.0;
-   Experience_Tries       : constant := 10;
+   --  Changing the experiences or the intentions takes well under a second.
+   Change_Stale_After : constant Duration := 60.0;
+   Change_Tries       : constant := 10;
 
    --  So a writer that waits outlasts one that died.
    Personality_Stale_After : constant Duration := 60.0;
@@ -85,67 +87,160 @@ package body Synapse.Brain.Store is
    end Current_Base;
 
    ---------------------------------------------------------------------------
-   --  The file of the experiences
+   --  The files of the experiences and the intentions
    ---------------------------------------------------------------------------
 
-   --  Reads the experiences. A line that is none is skipped. Not Fine when
-   --  there is a file that cannot be read: it must not be written then,
-   --  because everything in it would be lost.
-   procedure Read_Experiences
-     (Root  : String;
-      Items : out Experiences.Experience_Vectors.Vector;
-      Fine  : out Boolean)
-   is
-      Path  : constant String := Experience_Path (Root);
-      Text  : constant String := Bytes_Of (Path);
-      First : Positive        := Text'First;
-      Stop  : Natural;
-   begin
-      Items.Clear;
-      Fine :=
-        Text /= ""
-        or else not Ada.Directories.Exists (Path)
-        or else Ada.Directories.Size (Path) = 0;
-      while First <= Text'Last loop
-         Stop := Ada.Strings.Fixed.Index (Text, LF, First);
-         if Stop = 0 then
-            Stop := Text'Last + 1;
-         end if;
-         declare
-            E : constant Experiences.Maybe_Experience :=
-              Experiences.From_Line (Text (First .. Stop - 1));
-         begin
-            if E.Found then
-               Items.Append (E.Value);
-            end if;
-         end;
-         First := Stop + 1;
-      end loop;
-   exception
-      when others =>
+   --  A file of one item a line, which is changed as a whole under its lock.
+   --  Plural is what it holds, for a person.
+   generic
+      with package Vectors is new Ada.Containers.Vectors (<>);
+      with function Path_Of (Root : String) return String;
+      with function Lock_Of (Root : String) return String;
+      with function To_Line (E : Vectors.Element_Type) return String;
+      --  Appends what Line holds, or nothing when it holds none.
+      with procedure Add_Line (Items : in out Vectors.Vector; Line : String);
+      Plural : String;
+   package Line_Files is
+
+      --  Reads the file. A line that is none is skipped. Not Fine when there
+      --  is a file that cannot be read: it must not be written then, because
+      --  everything in it would be lost.
+      procedure Read
+        (Root : String; Items : out Vectors.Vector; Fine : out Boolean);
+
+      --  Replaces the file. The caller holds the lock.
+      procedure Write (Root : String; Items : Vectors.Vector);
+
+      procedure Take_Lock
+        (Root : String; Lock : in out Adapters.Dir_Lock.Lock);
+
+      --  Reads the file, calls Change and writes it, all under the lock.
+      --  Nothing is written when Change gives a reason.
+      procedure Change
+        (Root : String;
+         Work : not null access procedure
+           (Items : in out Vectors.Vector; Why : out Unbounded_String);
+         Why  : out Unbounded_String);
+
+   end Line_Files;
+
+   package body Line_Files is
+
+      procedure Read
+        (Root : String; Items : out Vectors.Vector; Fine : out Boolean)
+      is
+         Path  : constant String := Path_Of (Root);
+         Text  : constant String := Bytes_Of (Path);
+         First : Positive        := Text'First;
+         Stop  : Natural;
+      begin
          Items.Clear;
-         Fine := False;
-   end Read_Experiences;
+         Fine :=
+           Text /= ""
+           or else not Ada.Directories.Exists (Path)
+           or else Ada.Directories.Size (Path) = 0;
+         while First <= Text'Last loop
+            Stop := Ada.Strings.Fixed.Index (Text, LF, First);
+            if Stop = 0 then
+               Stop := Text'Last + 1;
+            end if;
+            Add_Line (Items, Text (First .. Stop - 1));
+            First := Stop + 1;
+         end loop;
+      exception
+         when others =>
+            Items.Clear;
+            Fine := False;
+      end Read;
 
-   --  Replaces the file. The caller holds the lock.
-   procedure Write_Experiences
-     (Root : String; Items : Experiences.Experience_Vectors.Vector)
+      procedure Write (Root : String; Items : Vectors.Vector) is
+         Text : Unbounded_String;
+      begin
+         for E of Items loop
+            Append (Text, To_Line (E) & LF);
+         end loop;
+         Adapters.Atomic_File.Write (Path_Of (Root), To_String (Text));
+      end Write;
+
+      procedure Take_Lock
+        (Root : String; Lock : in out Adapters.Dir_Lock.Lock) is
+      begin
+         Adapters.Dir_Lock.Acquire_With_Retry
+           (Lock_Of (Root), Change_Stale_After, Change_Tries, Lock);
+      end Take_Lock;
+
+      procedure Change
+        (Root : String;
+         Work : not null access procedure
+           (Items : in out Vectors.Vector; Why : out Unbounded_String);
+         Why  : out Unbounded_String)
+      is
+         Lock  : Adapters.Dir_Lock.Lock;
+         Items : Vectors.Vector;
+         Fine  : Boolean;
+      begin
+         Take_Lock (Root, Lock);
+         if not Adapters.Dir_Lock.Held (Lock) then
+            Why :=
+              To_Unbounded_String
+                (if Ada.Directories.Exists (Lock_Of (Root))
+                 then "another program is writing the " & Plural
+                      & ", try again"
+                 else "the folder " & Folder (Root) & " cannot be written");
+            return;
+         end if;
+         Read (Root, Items, Fine);
+         if not Fine then
+            Why := To_Unbounded_String (Path_Of (Root) & " cannot be read");
+            return;
+         end if;
+         Work (Items, Why);
+         if Why = "" then
+            Write (Root, Items);
+         end if;
+      exception
+         when others =>
+            Why := To_Unbounded_String (Path_Of (Root) & " cannot be written");
+      end Change;
+
+   end Line_Files;
+
+   procedure Add_Experience_Line
+     (Items : in out Experiences.Experience_Vectors.Vector; Line : String)
    is
-      Text : Unbounded_String;
+      E : constant Experiences.Maybe_Experience :=
+        Experiences.From_Line (Line);
    begin
-      for E of Items loop
-         Append (Text, Experiences.To_Line (E) & LF);
-      end loop;
-      Adapters.Atomic_File.Write (Experience_Path (Root), To_String (Text));
-   end Write_Experiences;
+      if E.Found then
+         Items.Append (E.Value);
+      end if;
+   end Add_Experience_Line;
 
-   procedure Lock_Experiences
-     (Root : String; Lock : in out Adapters.Dir_Lock.Lock) is
+   procedure Add_Intention_Line
+     (Items : in out Intentions.Intention_Vectors.Vector; Line : String)
+   is
+      N : constant Intentions.Maybe_Intention := Intentions.From_Line (Line);
    begin
-      Adapters.Dir_Lock.Acquire_With_Retry
-        (Experience_Lock (Root), Experience_Stale_After, Experience_Tries,
-         Lock);
-   end Lock_Experiences;
+      if N.Found then
+         Items.Append (N.Value);
+      end if;
+   end Add_Intention_Line;
+
+   package Experience_File is new Line_Files
+     (Vectors  => Experiences.Experience_Vectors,
+      Path_Of  => Experience_Path,
+      Lock_Of  => Experience_Lock,
+      To_Line  => Experiences.To_Line,
+      Add_Line => Add_Experience_Line,
+      Plural   => "experiences");
+
+   package Intention_File is new Line_Files
+     (Vectors  => Intentions.Intention_Vectors,
+      Path_Of  => Intention_Path,
+      Lock_Of  => Intention_Lock,
+      To_Line  => Intentions.To_Line,
+      Add_Line => Add_Intention_Line,
+      Plural   => "intentions");
 
    ---------------------------------------------------------------------------
 
@@ -165,7 +260,10 @@ package body Synapse.Brain.Store is
       elsif Has_Base (Root) then
          Nothing.State := Unreadable;
          return Nothing;
-      elsif Root = "" or else not Ada.Directories.Exists (Record_Path (Root))
+      elsif Root = ""
+        or else
+          (not Ada.Directories.Exists (Record_Path (Root))
+           and then not Ada.Directories.Exists (Intention_Path (Root)))
       then
          return Nothing;
       end if;
@@ -180,12 +278,21 @@ package body Synapse.Brain.Store is
             Known : Experiences.Experience_Vectors.Vector;
             Fine  : Boolean;
          begin
-            Read_Experiences (Root, Known, Fine);
+            Experience_File.Read (Root, Known, Fine);
             if Fine then
                Base.Set_Experiences (Result.Base, Known);
             end if;
          end;
       end if;
+      declare
+         Known : Intentions.Intention_Vectors.Vector;
+         Fine  : Boolean;
+      begin
+         Intention_File.Read (Root, Known, Fine);
+         if Fine then
+            Base.Set_Intentions (Result.Base, Known);
+         end if;
+      end;
       Result.State := Ready;
       return Result;
    exception
@@ -288,9 +395,9 @@ package body Synapse.Brain.Store is
       Fine          : Boolean := False;
    begin
       if Settings.Experience then
-         Lock_Experiences (Root, Lock);
+         Experience_File.Take_Lock (Root, Lock);
          if Adapters.Dir_Lock.Held (Lock) then
-            Read_Experiences (Root, Before, Fine);
+            Experience_File.Read (Root, Before, Fine);
          end if;
       end if;
       if Fine then
@@ -300,7 +407,7 @@ package body Synapse.Brain.Store is
       Adapters.Atomic_File.Write (Base_Path (Root), Base_Format.To_Bytes (B));
       if Fine and then After /= Before then
          begin
-            Write_Experiences (Root, After);
+            Experience_File.Write (Root, After);
          exception
             when others =>
                --  The base is written, and the next nap tries again.
@@ -363,45 +470,14 @@ package body Synapse.Brain.Store is
    --  Changing the experiences
    ---------------------------------------------------------------------------
 
-   --  Reads the experiences, calls Change and writes them, all under the
-   --  lock. Nothing is written when Change gives a reason.
-   procedure Change_Experiences
-     (Root   : String;
-      Change : not null access procedure
-        (Items : in out Experiences.Experience_Vectors.Vector;
-         Why   : out Unbounded_String);
-      Why    : out Unbounded_String)
-   is
-      Lock  : Adapters.Dir_Lock.Lock;
-      Items : Experiences.Experience_Vectors.Vector;
-      Fine  : Boolean;
+   --  Sets the origin and the episode of E to those of Source, when that is
+   --  one.
+   procedure Set_Episode (E : in out Entries.Item; Source : String) is
    begin
-      Lock_Experiences (Root, Lock);
-      if not Adapters.Dir_Lock.Held (Lock) then
-         Why :=
-           To_Unbounded_String
-             (if Ada.Directories.Exists (Experience_Lock (Root))
-              then "another program is writing the experiences, try again"
-              else "the folder " & Folder (Root) & " cannot be written");
-         return;
+      if Fragments.Is_Episode (Source) then
+         Fragments.Take_Episode (Source, E.Origin, E.Episode);
       end if;
-      Read_Experiences (Root, Items, Fine);
-      if not Fine then
-         Why :=
-           To_Unbounded_String
-             (Experience_Path (Root) & " cannot be read");
-         return;
-      end if;
-      Change (Items, Why);
-      if Why = "" then
-         Write_Experiences (Root, Items);
-      end if;
-   exception
-      when others =>
-         Why :=
-           To_Unbounded_String
-             (Experience_Path (Root) & " cannot be written");
-   end Change_Experiences;
+   end Set_Episode;
 
    --  The entry that says E was written as Id, by its episode or by a run in
    --  the background.
@@ -410,7 +486,6 @@ package body Synapse.Brain.Store is
       Id         : Unbounded_String;
       By_Episode : Boolean) return Entries.Item
    is
-      Source : constant String := To_String (E.What.Source);
       Result : Entries.Item :=
         (if By_Episode
          then (Kind => Entries.Remembered, others => <>)
@@ -419,9 +494,7 @@ package body Synapse.Brain.Store is
       Result.At_Time := E.Changed;
       Result.Topic   := E.What.Topic;
       Result.Target  := Id;
-      if Fragments.Is_Episode (Source) then
-         Fragments.Take_Episode (Source, Result.Origin, Result.Episode);
-      end if;
+      Set_Episode (Result, To_String (E.What.Source));
       return Result;
    end Written;
 
@@ -448,7 +521,7 @@ package body Synapse.Brain.Store is
          Why := To_Unbounded_String ("there is no folder for the brain");
          return;
       end if;
-      Change_Experiences (Root, Work_In'Access, Why);
+      Experience_File.Change (Root, Work_In'Access, Why);
       if Why /= "" then
          return;
       end if;
@@ -494,7 +567,7 @@ package body Synapse.Brain.Store is
       if Root = "" or else not Ada.Directories.Exists (Folder (Root)) then
          Why := None;
       else
-         Change_Experiences (Root, Find_And_Change'Access, Why);
+         Experience_File.Change (Root, Find_And_Change'Access, Why);
       end if;
    end Change_One;
 
@@ -548,6 +621,173 @@ package body Synapse.Brain.Store is
    begin
       Change_One (Root, Id, Set_Mark'Access, Why);
    end Mark;
+
+   ---------------------------------------------------------------------------
+   --  Changing the intentions
+   ---------------------------------------------------------------------------
+
+   procedure Read_Intentions
+     (Root  : String;
+      Items : out Intentions.Intention_Vectors.Vector;
+      Fine  : out Boolean) is
+   begin
+      Items.Clear;
+      if Root = "" then
+         Fine := True;
+      else
+         Intention_File.Read (Root, Items, Fine);
+      end if;
+   end Read_Intentions;
+
+   procedure Remember_Intention
+     (Root     : String;
+      New_One  : Intentions.Intention;
+      Settings : Adapters.Brain_Settings.Settings;
+      Id, Why  : out Unbounded_String)
+   is
+      New_Id : Unbounded_String;
+
+      procedure Work_In
+        (Items  : in out Intentions.Intention_Vectors.Vector;
+         Reason : out Unbounded_String) is
+      begin
+         Intentions.Remember (Items, New_One, Settings, New_Id, Reason);
+      end Work_In;
+   begin
+      Id := Null_Unbounded_String;
+      if not Has_Folder (Root) then
+         Why := To_Unbounded_String ("there is no folder for the brain");
+         return;
+      end if;
+      Intention_File.Change (Root, Work_In'Access, Why);
+      if Why /= "" then
+         return;
+      end if;
+      declare
+         Made : Entries.Item (Entries.Intention_Made);
+      begin
+         Made.At_Time := New_One.Made;
+         Made.Topic := New_One.What.Topic;
+         Made.Target := New_Id;
+         Set_Episode (Made, To_String (New_One.What.Source));
+         if Add (Root, Entries.Entry_Vectors.To_Vector (Made, 1)) then
+            Id := New_Id;
+         else
+            Why :=
+              "it was written as " & New_Id & ", but "
+              & Record_Path (Root) & " cannot be written";
+         end if;
+      end;
+   end Remember_Intention;
+
+   procedure Forget_Intention
+     (Root, Id, Now : String;
+      How           : Entries.Intention_End;
+      Why           : out Unbounded_String;
+      Experience    : String := "")
+   is
+      None  : constant Unbounded_String :=
+        To_Unbounded_String ("there is no intention " & Id);
+      Topic : Unbounded_String;
+
+      procedure Delete
+        (Items  : in out Intentions.Intention_Vectors.Vector;
+         Reason : out Unbounded_String) is
+      begin
+         for I in 1 .. Items.Last_Index loop
+            if Items (I).What.Id = Id then
+               Topic := Items (I).What.Topic;
+               Items.Delete (I);
+               Reason := Null_Unbounded_String;
+               return;
+            end if;
+         end loop;
+         Reason := None;
+      end Delete;
+   begin
+      if Root = "" or else not Ada.Directories.Exists (Folder (Root)) then
+         Why := None;
+         return;
+      end if;
+      Intention_File.Change (Root, Delete'Access, Why);
+      if Why /= "" then
+         return;
+      end if;
+      declare
+         Gone : Entries.Item (How);
+      begin
+         Gone.At_Time := To_Unbounded_String (Now);
+         Gone.Topic := Topic;
+         Gone.Target := To_Unbounded_String (Id);
+         if Gone.Kind = Entries.Intention_Done then
+            Gone.Other := To_Unbounded_String (Experience);
+         end if;
+         if not Add (Root, Entries.Entry_Vectors.To_Vector (Gone, 1)) then
+            Why :=
+              To_Unbounded_String
+                ("it was deleted, but " & Record_Path (Root)
+                 & " cannot be written");
+         end if;
+      end;
+   end Forget_Intention;
+
+   procedure Take_Missed
+     (Root, Topic, Today, Now : String;
+      Taken                   : out Intentions.Intention_Vectors.Vector)
+   is
+      function Is_Gone (I : Intentions.Intention) return Boolean is
+        (I.What.Topic = Topic and then Intentions.Is_Missed (I, Today));
+
+      procedure Delete
+        (Items  : in out Intentions.Intention_Vectors.Vector;
+         Reason : out Unbounded_String) is
+      begin
+         for Place in reverse 1 .. Items.Last_Index loop
+            if Is_Gone (Items (Place)) then
+               Taken.Prepend (Items (Place));
+               Items.Delete (Place);
+            end if;
+         end loop;
+         --  With a reason the file is not written.
+         Reason :=
+           To_Unbounded_String
+             (if Taken.Is_Empty then "none is missed" else "");
+      end Delete;
+
+      Known   : Intentions.Intention_Vectors.Vector;
+      Entered : Entries.Entry_Vectors.Vector;
+      Fine    : Boolean;
+      Why     : Unbounded_String;
+   begin
+      Taken.Clear;
+      --  Looked at first, so that the lock is taken only when there is one.
+      Read_Intentions (Root, Known, Fine);
+      if not (for some I of Known => Is_Gone (I)) then
+         return;
+      end if;
+      Intention_File.Change (Root, Delete'Access, Why);
+      if Why /= "" then
+         Taken.Clear;
+         return;
+      end if;
+      for I of Taken loop
+         declare
+            Gone : Entries.Item (Entries.Intention_Missed);
+         begin
+            Gone.At_Time := To_Unbounded_String (Now);
+            Gone.Topic := I.What.Topic;
+            Gone.Target := I.What.Id;
+            Entered.Append (Gone);
+         end;
+      end loop;
+      --  They are gone from the file whether the record takes it or not, so
+      --  they are still handed out.
+      declare
+         Ignored : constant Boolean := Add (Root, Entered);
+      begin
+         null;
+      end;
+   end Take_Missed;
 
    ---------------------------------------------------------------------------
    --  The personality

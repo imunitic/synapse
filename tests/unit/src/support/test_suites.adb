@@ -16,6 +16,7 @@ with Synapse.Brain.Entries.Tests;
 with Synapse.Brain.Events.Tests;
 with Synapse.Brain.Experiences.Tests;
 with Synapse.Brain.Fragments.Tests;
+with Synapse.Brain.Intentions.Tests;
 with Synapse.Brain.Layers.Tests;
 with Synapse.Brain.Light_Sleeps.Tests;
 with Synapse.Brain.Lists.Tests;
@@ -333,6 +334,8 @@ package body Test_Suites is
      aliased Synapse.Brain.Experiences.Tests.Test_Case;
    Brain_Fragments_Tests : aliased Synapse.Brain.Fragments.Tests.Test_Case;
    Brain_Layers_Tests : aliased Synapse.Brain.Layers.Tests.Test_Case;
+   Brain_Intentions_Tests :
+     aliased Synapse.Brain.Intentions.Tests.Test_Case;
    Brain_Light_Sleeps_Tests :
      aliased Synapse.Brain.Light_Sleeps.Tests.Test_Case;
    Brain_Lists_Tests : aliased Synapse.Brain.Lists.Tests.Test_Case;
@@ -960,6 +963,7 @@ package body Test_Suites is
       Result.Add_Test (Brain_Experiences_Tests'Access);
       Result.Add_Test (Brain_Fragments_Tests'Access);
       Result.Add_Test (Brain_Layers_Tests'Access);
+      Result.Add_Test (Brain_Intentions_Tests'Access);
       Result.Add_Test (Brain_Light_Sleeps_Tests'Access);
       Result.Add_Test (Brain_Lists_Tests'Access);
       Result.Add_Test (Brain_Lookups_Tests'Access);

@@ -7,11 +7,11 @@ with Synapse.Hooks.Brain_Support;
 --  produced something worth keeping in the vault. It is context and not a
 --  block, which Claude Code labels as feedback and not as an error. With a
 --  brain it asks for the kind of knowledge, which decides between a note, a
---  lesson for the brain and nothing, and it asks for experience too. For that
---  alone a session that has written none is asked at its 8th turn already,
---  because where the work stands matters most after a short session. When a
---  person seeded a personality, each of these check-ins also asks whether a
---  trait of it showed.
+--  lesson for the brain and nothing, and it asks for experience and intentions
+--  too. A session that has written no experience is asked for these two alone
+--  at its 8th turn already, because where the work stands matters most after a
+--  short session. When a person seeded a personality, each of these check-ins
+--  also asks whether a trait of it showed.
 --
 --  With the deep sleep on, the brain writes by itself where the topic of the
 --  session stands: every few turns this hook starts a run for it, detached,

@@ -85,6 +85,13 @@ package body Synapse.Brain.Entries.Tests is
          when Remembered | Stand_Written =>
             Result.Target := +"e-00000001";
 
+         when Intention_Made | Intention_Dropped | Intention_Missed =>
+            Result.Target := +"i-00000001";
+
+         when Intention_Done =>
+            Result.Target := +"i-00000001";
+            Result.Other  := +"e-00000001";
+
          when Searched | Gap =>
             Result.Query := +"how to push";
 
@@ -305,6 +312,25 @@ package body Synapse.Brain.Entries.Tests is
          "become U+FFFD");
    end Bytes_That_Are_Not_UTF_8;
 
+   procedure An_Intention_That_Is_Gone (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Done : Item (Intention_Done);
+   begin
+      Done.Target := +"i-1";
+      Assert
+        (To_Line (Done) = "{""kind"":""intention_done"",""target"":""i-1""}",
+         "one that left no experience: " & To_Line (Done));
+      Done.Other := +"e-1";
+      Assert
+        (To_Line (Done)
+         = "{""kind"":""intention_done"",""target"":""i-1"","
+           & """other"":""e-1""}",
+         "one that did: " & To_Line (Done));
+      Assert
+        (From_Line (To_Line (Done)) = (Found => True, Value => Done),
+         "and back");
+   end An_Intention_That_Is_Gone;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -333,6 +359,8 @@ package body Synapse.Brain.Entries.Tests is
         (T, Secrets_Are_Taken_Out'Access, "Secrets are taken out");
       Register_Routine
         (T, Bytes_That_Are_Not_UTF_8'Access, "Bytes that are not UTF 8");
+      Register_Routine
+        (T, An_Intention_That_Is_Gone'Access, "An intention that is gone");
    end Register_Tests;
 
 end Synapse.Brain.Entries.Tests;

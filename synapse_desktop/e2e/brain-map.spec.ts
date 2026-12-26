@@ -274,6 +274,21 @@ test('an entry learned while the map shows is counted', async ({ page }) => {
   await expect(canvas(page)).toHaveAccessibleName(/shop with 2\./)
 })
 
+test('an intention has its layer, and a done one is seen to become an experience', async ({
+  page,
+}) => {
+  const about = ['--matter', 'order netting', '--topic', 'shop', '--session', 'claude:s1']
+  brain(['remember', '--open', '--new-topic', ...about], 'Order netting before the cherries.')
+  await openMap(page)
+  await expect(canvas(page)).toHaveAccessibleName(/Layers: Intentions with 1, Sessions with 1\./)
+
+  brain(['remember', '--closed', ...about], 'Ordered 40 metres.')
+  await expect(events(page).filter({ hasText: 'finished' })).toContainText(
+    'shop: finished “order netting”',
+  )
+  await expect(canvas(page)).toHaveAccessibleName(/Layers: Experiences with 1, Sessions with 1\./)
+})
+
 test('a time is chosen with the keyboard, and Now goes back', async ({ page }) => {
   learn(DEPLOY, 'deploy script')
   sendPrompt('Run the deploy script')

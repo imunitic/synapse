@@ -61,6 +61,9 @@ package body Synapse.Brain.Base is
       for E of B.Experiences loop
          Hold (B, Layers.Experience, E.What);
       end loop;
+      for N of B.Intentions loop
+         Hold (B, Layers.Intentions, N.What);
+      end loop;
       for L of B.Left loop
          Hold (B, L);
       end loop;
@@ -79,6 +82,16 @@ package body Synapse.Brain.Base is
          Hold (B, Layers.Experience, E.What);
       end loop;
    end Set_Experiences;
+
+   procedure Set_Intentions
+     (B : in out Base; Items : Intentions.Intention_Vectors.Vector) is
+   begin
+      B.Intentions.Clear;
+      for N of Items loop
+         B.Intentions.Include (To_String (N.What.Id), N);
+         Hold (B, Layers.Intentions, N.What);
+      end loop;
+   end Set_Intentions;
 
    function Holders (B : Base; Word : String) return Holder_Sets.Set is
       Found : constant Word_Maps.Cursor := B.Words.Find (Key_Of (Word));
@@ -969,6 +982,11 @@ package body Synapse.Brain.Base is
          --  last one.
          when Searched | Asked | Condensed | Compared | Remembered
             | Stand_Read | Stand_Written =>
+            null;
+
+         --  The intentions come from their own file.
+         when Intention_Made | Intention_Done | Intention_Dropped
+            | Intention_Missed =>
             null;
 
          when Gap =>

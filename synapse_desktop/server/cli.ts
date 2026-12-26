@@ -255,15 +255,15 @@ function refuseSchema(args: readonly string[]): string | null {
   return fits ? null : 'schema takes list, show <id>, check - or new <kind>, each with --json'
 }
 
-// The id of a fragment, and that of a fragment or an experience.
+// The id of a fragment, and that of anything the brain can forget.
 const FRAGMENT_ID = /^f-[0-9a-f]{8}$/
-const BRAIN_ID = /^[ef]-[0-9a-f]{8}$/
+const BRAIN_ID = /^[efi]-[0-9a-f]{8}$/
 // A time in UTC, such as 2026-01-31T09:00:00Z.
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 
 // Five forms and nothing else of `synapse brain`: `brain list --format json`,
 // `brain log --since <time> --format json`, `brain pin <fragment>`, `brain unpin <fragment>`
-// and `brain forget <fragment or experience>`.
+// and `brain forget <fragment, intention or experience>`.
 function refuseBrain(args: readonly string[]): string | null {
   const [, action, ...rest] = args
   const [first = '', second] = rest

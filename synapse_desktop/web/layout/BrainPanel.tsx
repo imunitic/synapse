@@ -30,18 +30,25 @@ function topicGlowOf(topic: BrainTopic, glows: Glows): GlowKind | undefined {
   return kinds.includes('stopped') ? 'stopped' : kinds.find((kind) => kind !== undefined)
 }
 
-// Round for a fragment, a diamond for an experience, and a ring around a pinned one.
+function markLabelOf(entry: BrainEntry): string {
+  if (entry.type === 'experience') return 'Experience'
+  if (entry.type === 'intention') return 'Intention'
+  return entry.pinned ? 'Pinned fragment' : 'Fragment'
+}
+
+function MarkShape({ type }: { type: BrainEntry['type'] }) {
+  if (type === 'experience') return <path d="M7 3l4 4-4 4-4-4z" />
+  if (type === 'intention') return <path d="M7 3l4 7.5H3z" />
+  return <circle cx="7" cy="7" r="3" />
+}
+
+// Round for a fragment, a triangle for an intention, a diamond for an experience, and a ring around
+// a pinned one.
 function Mark({ entry }: { entry: BrainEntry }) {
-  const label =
-    entry.type === 'experience' ? 'Experience' : entry.pinned ? 'Pinned fragment' : 'Fragment'
   return (
-    <span className="brain-mark" role="img" aria-label={label}>
+    <span className="brain-mark" role="img" aria-label={markLabelOf(entry)}>
       <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
-        {entry.type === 'experience' ? (
-          <path d="M7 3l4 4-4 4-4-4z" />
-        ) : (
-          <circle cx="7" cy="7" r="3" />
-        )}
+        <MarkShape type={entry.type} />
         {entry.pinned && <circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" />}
       </svg>
     </span>

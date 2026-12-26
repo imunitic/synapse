@@ -292,6 +292,15 @@ package body Synapse.Brain.Certainties is
       return Lowered (Result, State);
    end Of_Experience;
 
+   function Of_Intention
+     (I : Intentions.Intention; State : Situation) return Certainty
+   is
+      Result : Certainty := (Level => Check_First, others => <>);
+   begin
+      Add (Result.Why, "an intention of " & To_String (Head (I.Made, 10)));
+      return Lowered (Result, State);
+   end Of_Intention;
+
    function Mark (C : Certainty) return String is
       Words : constant String :=
         (if C.Is_Rule

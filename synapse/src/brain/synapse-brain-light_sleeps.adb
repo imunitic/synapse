@@ -231,7 +231,8 @@ package body Synapse.Brain.Light_Sleeps is
                | Trigger_Set | Pinned | Unpinned | Retired | Contradiction
                | Linked | Unlinked | Replayed | Slept | Asked | Condensed
                | Compared | Remembered | Stand_Read | Forgotten
-               | Stand_Written =>
+               | Stand_Written | Intention_Made | Intention_Done
+               | Intention_Dropped | Intention_Missed =>
                null;
          end case;
          Place := Place + 1;

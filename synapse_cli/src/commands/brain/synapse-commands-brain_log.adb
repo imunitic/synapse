@@ -115,7 +115,10 @@ package body Synapse.Commands.Brain_Log is
             when Events.Joined        => "joined " & Other & " into " & Id,
             when Events.Linked        => "linked " & Id & " with " & Other,
             when Events.Unlinked      => "unlinked " & Id & " from " & Other,
-            when Events.Slept         => "slept");
+            when Events.Slept         => "slept",
+            when Events.Done          =>
+               Id & " is done"
+               & (if E.Other = "" then "" else ", kept as " & Other));
    end Phrase;
 
    --  Today is a date. The At_Time of E is valid.
@@ -221,9 +224,13 @@ package body Synapse.Commands.Brain_Log is
       if Items.Is_Empty then
          return;
       end if;
-      Events.Take
-        (F.Reader, Items, Store.Open (Root, Set).Base.Experiences, Set,
-         Found);
+      declare
+         Now_Known : constant Store.Opened := Store.Open (Root, Set);
+      begin
+         Events.Take
+           (F.Reader, Items, Now_Known.Base.Experiences,
+            Now_Known.Base.Intentions, Set, Found);
+      end;
       for E of Found loop
          if Shows (Given, E) then
             Append

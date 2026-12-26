@@ -157,7 +157,9 @@ package body Synapse.Brain.Lookups is
      (case K is
          when Layers.Facts      => Experiences.No_Time,
          when Layers.Experience =>
-           Experiences.Instant (B.Experiences (To_String (Id)).Changed));
+           Experiences.Instant (B.Experiences (To_String (Id)).Changed),
+         when Layers.Intentions =>
+           Experiences.Instant (B.Intentions (To_String (Id)).Made));
 
    function Count_Of
      (B : Base.Base; Trigger_Id : Unbounded_String) return Base.Count is
@@ -175,8 +177,8 @@ package body Synapse.Brain.Lookups is
    is
       Is_Stand : constant Boolean :=
         (case K is
-            when Layers.Facts      => False,
-            when Layers.Experience =>
+            when Layers.Facts | Layers.Intentions => False,
+            when Layers.Experience                =>
               B.Experiences (To_String (F.Id)).Kind = Experiences.Stand);
    begin
       return
@@ -218,7 +220,8 @@ package body Synapse.Brain.Lookups is
    end Wakes_By_Link;
 
    --  Gives each of Items its position in the list, or 0.
-   procedure Set_Positions (B : Base.Base; Items : in out Candidate_Vectors.Vector) is
+   procedure Set_Positions
+     (B : Base.Base; Items : in out Candidate_Vectors.Vector) is
    begin
       if Items.Is_Empty then
          return;
@@ -371,6 +374,40 @@ package body Synapse.Brain.Lookups is
       & (if E.What.Source = "" then "" else "; " & To_String (E.What.Source))
       & "]");
 
+   --  What I says after its mark: its matter, its text and its conditions.
+   function Intention_Body
+     (I : Intentions.Intention; Here : Unbounded_String) return String
+   is
+      Conditions : constant String := Intentions.Conditions (I);
+   begin
+      return
+        (if I.What.Title = "" then "" else Indented (I.What.Title) & ": ")
+        & About (I.What, Here) & Indented (I.What.Text)
+        & (if Conditions = "" then ""
+           else " (" & Indented (To_Unbounded_String (Conditions)) & ")");
+   end Intention_Body;
+
+   function Intention_Statement
+     (I     : Intentions.Intention;
+      Here  : Unbounded_String;
+      State : Situation := Neither) return String is
+     (Certainties.Mark (Certainties.Of_Intention (I, State))
+      & Intention_Body (I, Here));
+
+   function Missed_Line (I : Intentions.Intention) return String is
+     ("- Missed and now forgotten, an intention of "
+      & To_String (Head (I.Made, 10)) & ": "
+      & Intention_Body (I, I.What.Topic));
+
+   function Intention_Line
+     (I     : Intentions.Intention;
+      Here  : Unbounded_String;
+      State : Situation := Neither) return String is
+     ("- " & Intention_Statement (I, Here, State) & " ["
+      & To_String (I.What.Id)
+      & (if I.What.Source = "" then "" else "; " & To_String (I.What.Source))
+      & "]");
+
    --  A note to point to.
    type Pointed is record
       --  The words it was found by.
@@ -412,8 +449,40 @@ package body Synapse.Brain.Lookups is
    --  The start of an episode
    ---------------------------------------------------------------------------
 
+   function Is_Made_Later (Left, Right : Intentions.Intention) return Boolean
+   is
+      L : constant Long_Long_Integer := Experiences.Instant (Left.Made);
+      R : constant Long_Long_Integer := Experiences.Instant (Right.Made);
+   begin
+      return (if L /= R then L > R else Left.What.Id < Right.What.Id);
+   end Is_Made_Later;
+
+   package Made_Sorting is new
+     Intentions.Intention_Vectors.Generic_Sorting (Is_Made_Later);
+
+   function Due_At_Start
+     (B : Base.Base; Here : Unbounded_String; Today : String)
+      return Intentions.Intention_Vectors.Vector
+   is
+      Result : Intentions.Intention_Vectors.Vector;
+   begin
+      if Today /= "" then
+         for I of B.Intentions loop
+            if I.What.Topic = Here and then Intentions.Is_Due (I, Today) then
+               Result.Append (I);
+            end if;
+         end loop;
+         Made_Sorting.Sort (Result);
+      end if;
+      return Result;
+   end Due_At_Start;
+
    function At_Start
-     (B : Base.Base; Here : Unbounded_String) return String
+     (B      : Base.Base;
+      Here   : Unbounded_String;
+      Today  : String := "";
+      Missed : Intentions.Intention_Vectors.Vector :=
+        Intentions.Intention_Vectors.Empty_Vector) return String
    is
       --  Nothing is going on yet.
       R      : constant Request := (Topic => Here, others => <>);
@@ -450,6 +519,14 @@ package body Synapse.Brain.Lookups is
                      then
                         Append (Result, LF & Memory_Line (E, Here));
                      end if;
+                  end loop;
+
+               when Layers.Intentions =>
+                  for I of Due_At_Start (B, Here, Today) loop
+                     Append (Result, LF & Intention_Line (I, Here));
+                  end loop;
+                  for I of Missed loop
+                     Append (Result, LF & Missed_Line (I));
                   end loop;
             end case;
          end if;
@@ -521,7 +598,8 @@ package body Synapse.Brain.Lookups is
 
       function Try (By : Base.Holder; Kind : Origin_Kind) return Pointed is
         (case By.Kind is
-            when Base.Of_Fragment | Base.Of_Experience => None,
+            when Base.Of_Fragment | Base.Of_Experience
+               | Base.Of_Intention                     => None,
             when Base.Of_Leftover =>
               (if Kind = By_Trigger then By_Leftover (By.Id) else None),
             when Base.Of_Pointer  =>
@@ -548,7 +626,10 @@ package body Synapse.Brain.Lookups is
    end Note_For;
 
    function Look_Up
-     (B : Base.Base; R : Request; Shown : Positive) return Answer
+     (B     : Base.Base;
+      R     : Request;
+      Shown : Positive;
+      Today : String := "") return Answer
    is
       H       : constant Heard := Hear (To_String (R.Text));
       Holders : constant Holder_Vectors.Vector := Touched (B, H);
@@ -609,11 +690,14 @@ package body Synapse.Brain.Lookups is
          end loop;
       end Add_Facts;
 
-      --  The episode that wrote an experience last has it in its context.
+      --  The episode that wrote an experience or an intention last has it in
+      --  its context.
+      Writer : constant Unbounded_String :=
+        To_Unbounded_String
+          (Fragments.Episode_Source
+             (To_String (R.Origin), To_String (R.Episode)));
+
       procedure Add_Experience is
-         Here : constant String :=
-           Fragments.Episode_Source
-             (To_String (R.Origin), To_String (R.Episode));
       begin
          for C of
            Woken (B, Layers.Experience, R, H, Holders, By_Link => False)
@@ -622,7 +706,8 @@ package body Synapse.Brain.Lookups is
                E : constant Experiences.Experience :=
                  B.Experiences (To_String (C.Id));
             begin
-               if E.What.Source /= Here and then not Was_Shown (B, R, C.Id)
+               if E.What.Source /= Writer
+                 and then not Was_Shown (B, R, C.Id)
                then
                   Add_Line (Memory_Line (E, R.Topic, R.State));
                   Add_Fired (C);
@@ -631,6 +716,27 @@ package body Synapse.Brain.Lookups is
             end;
          end loop;
       end Add_Experience;
+
+      procedure Add_Intention is
+      begin
+         for C of
+           Woken (B, Layers.Intentions, R, H, Holders, By_Link => False)
+         loop
+            declare
+               I : constant Intentions.Intention :=
+                 B.Intentions (To_String (C.Id));
+            begin
+               if not Intentions.Is_Missed (I, Today)
+                 and then I.What.Source /= Writer
+                 and then not Was_Shown (B, R, C.Id)
+               then
+                  Add_Line (Intention_Line (I, R.Topic, R.State));
+                  Add_Fired (C);
+                  return;
+               end if;
+            end;
+         end loop;
+      end Add_Intention;
    begin
       for K in Layers.Layer_Kind loop
          if Layers.Described (K).Comes_Up (Layers.By_Cue) then
@@ -640,6 +746,9 @@ package body Synapse.Brain.Lookups is
 
                when Layers.Experience =>
                   Add_Experience;
+
+               when Layers.Intentions =>
+                  Add_Intention;
             end case;
          end if;
       end loop;
@@ -655,13 +764,13 @@ package body Synapse.Brain.Lookups is
       return Result;
    end Look_Up;
 
+   function Has_Stopped
+     (B : Base.Base; R : Request; Id : String) return Boolean is
+     (B.Episodes.Contains (To_String (R.Episode))
+      and then B.Episodes (To_String (R.Episode)).Stopped.Contains (Id));
+
    function Stopping (B : Base.Base; R : Request) return Maybe_Fragment is
       H : constant Heard := Hear (To_String (R.Text));
-
-      function Has_Stopped (Id : String) return Boolean is
-        (B.Episodes.Contains (To_String (R.Episode))
-         and then
-           B.Episodes (To_String (R.Episode)).Stopped.Contains (Id));
    begin
       if R.Episode = ""
         or else (B.Pins.Is_Empty and then R.State /= Before_Irreversible)
@@ -676,7 +785,7 @@ package body Synapse.Brain.Lookups is
             Id : constant String := To_String (C.Id);
          begin
             if not B.Fragments (Id).Foreign
-              and then not Has_Stopped (Id)
+              and then not Has_Stopped (B, R, Id)
               and then
                 (B.Pins.Contains (Id)
                  or else
@@ -691,6 +800,31 @@ package body Synapse.Brain.Lookups is
       return (Found => False);
    end Stopping;
 
+   function Stopping_Intentions
+     (B     : Base.Base;
+      R     : Request;
+      Today : String;
+      Runs  : not null access function
+        (Command, Named : String) return Boolean)
+      return Intentions.Intention_Vectors.Vector
+   is
+      Result : Intentions.Intention_Vectors.Vector;
+   begin
+      if R.Episode = "" then
+         return Result;
+      end if;
+      for I of Due_At_Start (B, R.Topic, Today) loop
+         if I.When_Due.Command /= ""
+           and then not Has_Stopped (B, R, To_String (I.What.Id))
+           and then Runs
+                      (To_String (R.Text), To_String (I.When_Due.Command))
+         then
+            Result.Append (I);
+         end if;
+      end loop;
+      return Result;
+   end Stopping_Intentions;
+
    ---------------------------------------------------------------------------
    --  A question
    ---------------------------------------------------------------------------
@@ -699,7 +833,8 @@ package body Synapse.Brain.Lookups is
      (B           : Base.Base;
       Query, Here : String;
       Limit       : Positive;
-      K           : Layers.Layer_Kind := Layers.Facts)
+      K           : Layers.Layer_Kind := Layers.Facts;
+      Today       : String            := "")
       return Fragment_Vectors.Vector
    is
       Asked  : constant Core.Text_Lists.Set :=
@@ -715,7 +850,8 @@ package body Synapse.Brain.Lookups is
          In_Triggers : Core.Text_Lists.Set :=
            (case K is
                when Layers.Facts      => Core.Text_Lists.Sets.Empty_Set,
-               when Layers.Experience => Hear (To_String (F.Title)).Known);
+               when Layers.Experience | Layers.Intentions =>
+                 Hear (To_String (F.Title)).Known);
          C           : Candidate;
       begin
          for T of F.Triggers loop
@@ -762,6 +898,13 @@ package body Synapse.Brain.Lookups is
          when Layers.Experience =>
             for E of B.Experiences loop
                Consider (E.What);
+            end loop;
+
+         when Layers.Intentions =>
+            for N of B.Intentions loop
+               if not Intentions.Is_Missed (N, Today) then
+                  Consider (N.What);
+               end if;
             end loop;
       end case;
       Set_Positions (B, Found);

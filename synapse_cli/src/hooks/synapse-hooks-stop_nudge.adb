@@ -144,12 +144,33 @@ package body Synapse.Hooks.Stop_Nudge is
        else "both commands") & " with " &
       "`--topic <name>`, such as another project or ""tax return"". " &
       "Each says what was done and why it " &
-      "was done that way, or with `--open` what is open and what it waits " &
-      "for, and later with `--closed` that it is closed. At most one of " &
+      "was done that way. At most one of " &
       "them is a small thing beside the work, with `--small`. A later call " &
       "on the same matter replaces the earlier one. Write no secrets, and " &
       "of other people only what belongs to the work." &
       On_Candidate (S, B));
+
+   --  What the check-in asks about what is still to be done, also with
+   --  experiences off; "" without a session to name.
+   function On_Intentions (S : Brain_Support.Session) return String is
+   begin
+      if S.Id = "" then
+         return "";
+      end if;
+      return
+        LF & LF & "Keep what is still to be done, above all a next action " &
+        "you state, as an intention, without being asked, on standard " &
+        "input: `synapse brain remember --open --matter ""<words>"" " &
+        "--session " & Brain_Support.Name_Of (S) & "`, with `--topic " &
+        "<name>` when it is about something else than the repository of " &
+        "this folder. It stays open until it is done or dropped. " &
+        "`--before <command>` stops that command once while it is due, and " &
+        "`--from <date>` and `--until <date>`, such as 2026-01-31, are the " &
+        "first and last day it is due. When you have done it, or see that " &
+        "it is done, mark it with `--closed` in place of `--open` and say " &
+        "what was done on standard input; when it no longer applies, with " &
+        "`--dropped`, which reads nothing.";
+   end On_Intentions;
 
    --  What the check-in asks after the words about the turns, in a session
    --  with a brain.
@@ -176,7 +197,8 @@ package body Synapse.Hooks.Stop_Nudge is
       "something earlier this session, check only what came since then." &
       (if Brain_Support.Has_Experience (S) then
          LF & LF & On_Experience (S, B)
-       else ""));
+       else "") &
+      On_Intentions (S));
 
    --  Asks whether a trait showed in S, as a paragraph of its own; "" without
    --  a personality.
@@ -240,7 +262,8 @@ package body Synapse.Hooks.Stop_Nudge is
            "This session has reached " & Image.Image (First_For_Experience) &
            " turns and has kept no experience yet. Before continuing, keep " &
            "what a later session needs to go on from here. " &
-           On_Experience (S, Known.Base) & On_Traits (S);
+           On_Experience (S, Known.Base) & On_Intentions (S) &
+           On_Traits (S);
       end;
    end First_Question;
 

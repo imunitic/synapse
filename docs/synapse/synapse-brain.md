@@ -1,6 +1,6 @@
 # Synapse Brain
 
-The **brain** is a small memory beside the vault that comes up by itself. The [vault](synapse-vault.md) keeps whole notes, and an agent has to search it. The brain keeps short pieces of knowledge, and the session hooks search it with every prompt and every shell command. When something fits, the agent gets it without asking. It also keeps [what happened](#experience) in the sessions of the last weeks, so that a new session knows where the work stands.
+The **brain** is a small memory beside the vault that comes up by itself. The [vault](synapse-vault.md) keeps whole notes, and an agent has to search it. The brain keeps short pieces of knowledge, and the session hooks search it with every prompt and every shell command. When something fits, the agent gets it without asking. It also keeps [what happened](#experience) in the sessions of the last weeks, so that a new session knows where the work stands, and [what is still to be done](#intentions).
 
 There is one brain for each person and machine. Claude Code, Codex and OpenCode share it: what a session in one of them learned comes up in the other two.
 
@@ -44,7 +44,7 @@ The brain says how far a fragment can be trusted, so that the agent knows whethe
 | Level | When | What it asks for |
 |---|---|---|
 | **Sure** | It comes from a note, or two other sessions used it, and nothing below applies | Go on |
-| **Check first** | A lesson from one session that fewer than two others used; text that others wrote, such as a ticket or a web page; its note was changed since, or is gone; it holds for another version than the one in the text; every [experience](#experience) | Look it up, then go on |
+| **Check first** | A lesson from one session that fewer than two others used; text that others wrote, such as a ticket or a web page; its note was changed since, or is gone; it holds for another version than the one in the text; every [experience](#experience) and [intention](#intentions) | Look it up, then go on |
 | **A guess** | The brain [dreamed](#deep-sleep) it, or it contradicts another fragment and that is not settled | Do not build on it, find out or ask |
 
 What is sure has no mark. The other two say why in brackets. One line of each:
@@ -102,16 +102,16 @@ They count beside the list. Options may stand between the words, so `docker --co
 
 | When | What the brain does |
 |---|---|
-| A session starts | Gives the [personality](#personality) first, when there is one. Then gives the pinned fragments of the topic and those without one, [where the topic stands](#experience), and one line that says how to search and what the session is called. The text of `Index.md` is left out. |
-| A prompt | Gives at most two fragments that fit, then at most one experience, and at most one line that points to a note. |
-| Before a shell command | A pinned fragment that fits stops the command once, with its text as the reason. Before a command that can't be taken back, any other fragment that fits does so too, unless the session was shown it already, it is a guess, or others wrote it. The same command runs when the agent sends it again. |
+| A session starts | Gives the [personality](#personality) first, when there is one. Then gives the pinned fragments of the topic and those without one, [where the topic stands](#experience), the [intentions](#intentions) of the topic that are due and those that were missed, and one line that says how to search and what the session is called. The text of `Index.md` is left out. |
+| A prompt | Gives at most two fragments that fit, then at most one experience and at most one intention, and at most one line that points to a note. |
+| Before a shell command | A due [intention](#intentions) that names the command, or a pinned fragment that fits, stops it once, with its text as the reason. Before a command that can't be taken back, any other fragment that fits does so too, unless the session was shown it already, it is a guess, or others wrote it. The same command runs when the agent sends it again. |
 | After a shell command | Notices when the command [acted on](#the-list-and-the-nap) a fragment the session was shown. Then looks up the command and its result together, and gives what fits, as with a prompt. |
 | Every 5 turns | With the deep sleep on, starts a run in the background that brings [where the topic stands](#where-a-topic-stands-every-5-turns) up to date. The session is told nothing. Without the deep sleep nothing happens. |
-| The 8th turn | The stop hook asks for experience, when the session has kept none yet. With a personality it then also asks whether a trait showed. With the deep sleep on it asks nothing at this turn. |
-| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. With a personality it also asks whether a trait showed. With the deep sleep on it does not ask where the topic stands, and asks the rest. |
+| The 8th turn | The stop hook asks for experience, when the session has kept none yet, and for intentions. With a personality it then also asks whether a trait showed. With the deep sleep on it asks nothing at this turn. |
+| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience and intentions too, and names at most one experience that may have become a fact. With a personality it also asks whether a trait showed. With the deep sleep on it does not ask where the topic stands, and asks the rest. |
 | A session ends | Starts a [nap](#the-list-and-the-nap) in the background. With the deep sleep on, also starts the run that brings where the topic stands up to date. |
 
-Each fragment, each experience and each note comes up once in a session, and again after the context was cleared or compacted.
+Each fragment, each experience, each intention and each note comes up once in a session, and again after the context was cleared or compacted. A due intention also shows at every start of a session.
 
 The very first session has no brain yet. It gets the instructions and the `Index.md` that a session without the brain gets. The same happens when the brain cannot be read. A personality is given in both cases.
 
@@ -141,8 +141,8 @@ Two things follow from this:
 ```
 synapse brain ask <text>        search the brain and then the vault
 synapse brain learn --cue ...   keep a small lesson, read from standard input
-synapse brain remember ...      keep what happened, or where the work stands, read from standard input
-synapse brain forget <id>       delete a fragment or an experience
+synapse brain remember ...      keep what happened, what is to be done, or where the work stands
+synapse brain forget <id>       delete a fragment or an experience, or drop an intention
 synapse brain unmark <id>       say that an experience is no fact after all
 synapse brain list              what the brain holds, contradictions, and searches that found nothing
 synapse brain log               what happened, the oldest first
@@ -180,11 +180,20 @@ To correct a fragment, learn the right one with `--corrects <id>`. The wrong one
 
 To delete a fragment without a new one in its place, run `synapse brain forget <id>`. A pinned one is refused until you take its pin away with `synapse brain unpin <id>`. A fragment that came from a note stays away while the note is as it is. The brain can take the note in again only after the note has changed.
 
-This keeps an open point. It comes up when a prompt or a command names its matter, here `invoice export`:
+This keeps an [intention](#intentions). It shows at the start of every session of the topic, and when a prompt or a command names its matter, here `invoice export`. It also stops `gh release` once:
 
 ```sh
-echo "The export still leaves out credit notes. It waits for the new number range." |
-  synapse brain remember --matter "invoice export" --open --session claude:<id>
+echo "Add the credit notes to the export. It waits for the new number range." |
+  synapse brain remember --open --matter "invoice export" --before "gh release" --session claude:<id>
+```
+
+When it is done, `--closed` on the same matter says what was done. When it no longer applies, `--dropped` removes it and reads no standard input:
+
+```sh
+echo "The export has the credit notes, in a file of their own." |
+  synapse brain remember --closed --matter "invoice export" --session claude:<id>
+
+synapse brain remember --dropped --matter "invoice export" --session claude:<id>
 ```
 
 The hooks tell the agent the name of its session, `claude:<id>` here. So it is enough to say "remember where we stopped", and the agent runs the command.
@@ -205,6 +214,7 @@ What goes where:
 - **The vault, as a note:** what a person or a later session would want to read.
 - **The brain, with `learn`:** a small lesson on how to work.
 - **The brain, with `remember`:** what happened, and where things stand. It never goes into the vault, which holds facts only.
+- **The brain, with `remember --open`:** what is still to be done once.
 - **Nowhere:** everything else.
 
 The brain forgets on purpose. Knowledge that has to last belongs in a note.
@@ -224,9 +234,10 @@ Each line has the time, the topic, what happened, and the session when it is kno
 
 These count as events:
 
-- A fragment or an experience came up, was used, or stopped a command.
+- A fragment, an experience or an intention came up, was used, or stopped a command.
 - Someone asked with `synapse brain ask`, or asked and nothing was found.
-- A fragment was learned or corrected, an experience was remembered, or one of either was forgotten.
+- A fragment was learned or corrected, an experience or an intention was remembered, or one of them was forgotten. A dropped and a missed intention count as forgotten.
+- An intention was done.
 - A fragment was pinned or unpinned, got a cue or lost one, was joined with another, or was linked with another or no longer is.
 - The brain slept.
 
@@ -240,7 +251,7 @@ What the nap lets go is no event: a fragment that no longer fits in the list, or
 {"at":"2026-01-31T09:15:20+01:00","topic":"shop","harness":"claude","session":"4f1c","event":"used","id":"f-1a2b3c4d","other":"","cue":"deploy script","query":""}
 ```
 
-All members are always there, and `""` when there is nothing to say. `event` is one of `came_up`, `used`, `stopped`, `asked`, `found_nothing`, `learned`, `corrected`, `remembered`, `forgotten`, `pinned`, `unpinned`, `cue_added`, `cue_dropped`, `joined`, `linked`, `unlinked` and `slept`. `other` is the second fragment: the new one of a correction, the one that is gone after a join, or the other end of a link. `query` is the text of a search.
+All members are always there, and `""` when there is nothing to say. `event` is one of `came_up`, `used`, `stopped`, `asked`, `found_nothing`, `learned`, `corrected`, `remembered`, `done`, `forgotten`, `pinned`, `unpinned`, `cue_added`, `cue_dropped`, `joined`, `linked`, `unlinked` and `slept`. `other` is the second entry: the new fragment of a correction, the one that is gone after a join, the other end of a link, or the experience that a done intention left. `query` is the text of a search.
 
 With `--follow` the command does not end. It prints the events so far and then each new one as it happens, until you stop it with Ctrl+C. It only reads, so it changes nothing in the brain.
 
@@ -266,11 +277,11 @@ The nap also takes in the [first sentences of a note](#fragments-and-triggers) t
 
 ## Experience
 
-A fragment as described above is a **fact**: it says what is true, or how to work. An **experience** says what happened in a session: what was done and why it was done that way, or what is open and what it waits for.
+A fragment as described above is a **fact**: it says what is true, or how to work. An **experience** says what happened in a session: what was done, and why it was done that way. What is still to be done is an [intention](#intentions). The [deep sleep](#deep-sleep) can still keep what is open as an experience, not as an intention, and such a one is forgotten by time like the others, after 30 days.
 
 | | Facts | Experience |
 |---|---|---|
-| Example | The deploy script needs a clean checkout | The review of the export is half done, and waits for the new number range |
+| Example | The deploy script needs a clean checkout | The review of the export is half done, because the new number range is missing |
 | Kept in | The vault, and fragments of the brain | Only the brain |
 | Forgotten | By the order of use | By time |
 | Comes up | When a trigger fits | Where a topic stands: at the start of a session there, and elsewhere by its name. The others: when a trigger fits, after the facts. All of them: with `synapse brain ask` |
@@ -293,9 +304,9 @@ Each experience has a **matter**, the few words that name what it is about. They
 | | At most | Forgotten after |
 |---|---|---|
 | Where a topic stands | One for each topic, 1,200 bytes | 30 days without a change |
-| What was done, and open points | 5 for each session, 600 bytes each | 30 days |
+| What was done, and what the deep sleep kept as open | 5 for each session, 600 bytes each | 30 days |
 | Small things beside the work | One of the 5 | 7 days |
-| Open points that were closed | Among the 5 | 7 days |
+| Things that were done or closed, with `--closed` | Among the 5 | 7 days |
 
 All topics together have at most 100 experiences, not counting those on where a topic stands. When there are more, the oldest goes. The nap does the forgetting. Being used does not make an experience last longer. The numbers of experiences and days are [settings](synapse-config.md).
 
@@ -306,6 +317,46 @@ All topics together have at most 100 experiences, not counting those on where a 
 - It takes the mark away with `synapse brain unmark <id>`, when it is neither. The time then runs on.
 
 To see all experiences, run `synapse brain list`. You can delete any of them with `synapse brain forget <id>`.
+
+## Intentions
+
+A fact says what is true and an experience says what happened. An **intention** is something to do once, at a moment still to come, such as "after the next release, check the Windows wrappers". It does not repeat: what applies every time is a [pinned fragment](#pinned-fragments-are-rules), and what returns on a schedule belongs in a calendar.
+
+An intention stays open until it is done, dropped or missed, however old it is and however long nobody used it. A nap neither forgets nor ages it. Like an experience it has a **matter**, the few words that name it, and a later intention on the same matter of the same topic replaces the earlier one. It is never sure, so an agent sees it with the day it was made:
+
+```
+- Check first (an intention of 2026-12-23): wrappers: Check the Windows wrappers after the release. (from 2027-01-04, before gh release) [i-1a2b3c4d; episode claude:<id>]
+```
+
+**Who writes it.** The agent, without being asked, above all for the next actions it states. It marks its intentions done or dropped by itself too.
+
+### When it is due
+
+An intention has one **trigger**, a set of conditions that all have to hold. Each may be left out:
+
+| Condition | Option | Meaning |
+|---|---|---|
+| A first day | `--from 2026-01-31` | It is not due before this day |
+| A last day | `--until 2026-01-31` | It is not due after this day |
+| A command | `--before "git merge"` | The command is stopped before it runs |
+
+So an intention without any condition is due from the start. One that would never be due is refused: its first day is after its last, or its last day is before today.
+
+- **At the start of a session** every due intention of the session's topic shows, one line each, however often it has shown before.
+- **Before its command** a due intention stops the command once in a session, with its text as the reason. The same command runs when the agent sends it again, also when several intentions or a fragment hold it at once. The command is matched like an entry of `SYNAPSE_BRAIN_IRREVERSIBLE` in [the list of commands](#which-commands-cant-be-taken-back), but naming it does not make it irreversible for fragments. A session that was shown the intention already is stopped too.
+- **By its cues and when asked**, as other things in the brain do, whether it is due or not: with a prompt or the result of a command at most one comes up, once in a session, and not in the session that wrote it or was shown it as due. `synapse brain ask` finds it too.
+
+The topic is matched exactly at the start of a session and before a command. An intention without a topic shows there, and stops its command, only in sessions without a topic.
+
+### Done, dropped or missed
+
+- **Done:** `synapse brain remember --closed` on the matter and topic of an open intention removes it, and keeps what you say was done as an [experience](#experience), which is forgotten by time like any other. The limit of experiences for one session does not refuse it. With experiences switched off no experience is left.
+- **Dropped:** `synapse brain remember --dropped`, or `synapse brain forget <id>`, when it no longer applies. It leaves nothing.
+- **Missed:** its last day is over, whether or not a session ran in between. It is not open any more. The next session of its topic names it once, in one line, and deletes it. It leaves no experience, and one that still matters is made anew. An intention without a last day is never missed, also when it names a command.
+
+### How many
+
+A topic holds at most 10 open intentions, those without a topic counting together. `SYNAPSE_BRAIN_INTENTION_SIZE` changes the number. One more is refused with the list of the open ones, and one of them has to be closed or dropped first.
 
 ## Sleep
 
@@ -363,7 +414,7 @@ synapse config set SYNAPSE_BRAIN_SLEEP deep
 
 It then runs in the background when the first session of a day starts, once a day for each harness you use. It asks the default model of that harness, through the harness's own program. The model gets no tools that read or send anything; see [below](#what-the-model-can-do). The run does this:
 
-1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent. For a session that kept no [experience](#experience), it also writes what happened and where the work stood, with the day of that session. When there is a [personality](#personality), it also looks for traits that showed in the agent.
+1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent. For a session that kept no [experience](#experience), it also writes what happened or is still open, and where the work stood, with the day of that session. When there is a [personality](#personality), it also looks for traits that showed in the agent.
 2. **Condense:** takes the main points out of notes that changed or were used, at most three fragments for each.
 3. **Test the new triggers** against the newest 100 sessions in which something happened, without a model. One that comes up mostly for nothing is made narrower or dropped.
 4. **Compare** fragments about the same subject. When two contradict each other and both were tested with the same version, the later test wins. Otherwise you decide.
@@ -450,15 +501,17 @@ Everything is in the folder `brain/` under the work directory, `~/.cache/synapse
 | `record.jsonl` | The record: what happened, one line of JSON for each entry. It is only added to. |
 | `base.bin` | The base: fragments, the list and triggers, compiled so that a lookup is fast. A nap writes it anew. |
 | `experience.jsonl` | The experiences, one line of JSON for each. What is forgotten or deleted is taken out of it. |
+| `intention.jsonl` | The open intentions, and those missed that no session has named yet, one line of JSON for each. What is done, dropped or named as missed is taken out of it. |
 | `personality.jsonl` | The personality, one line of JSON for each change. It is only added to. |
 | `reports/` | The reports of both sleeps, one file for each day. |
 | `sleep-work/` | An empty folder in which the harness is started when its model is asked, by the deep sleep and by the run that writes where a topic stands. |
 | `nap.lock`, `sleep.lock` | There while a nap or a sleep is at work. |
 | `stand-<hash>.lock` | There while a run brings where a topic stands up to date, one for each topic. |
 | `experience.lock` | There while the experiences are written. |
+| `intention.lock` | There while the intentions are written. |
 | `personality.lock` | There while the personality is written. |
 
-If `base.bin` is damaged or missing, the next nap builds it again from the record and the vault. `synapse brain nap --rebuild` does the same at once. The experiences and the personality cannot be built again: they are only in `experience.jsonl` and `personality.jsonl`.
+If `base.bin` is damaged or missing, the next nap builds it again from the record and the vault. `synapse brain nap --rebuild` does the same at once. The experiences, the intentions and the personality cannot be built again: they are only in `experience.jsonl`, `intention.jsonl` and `personality.jsonl`.
 
 ### What is recorded
 
@@ -468,6 +521,7 @@ If `base.bin` is damaged or missing, the next nap builds it again from the recor
 - Which notes were written, renamed or deleted through `synapse`.
 - Every fragment with its triggers, and what became of it: pinned, corrected, joined, linked, no longer linked, dropped.
 - That a session remembered something, with the id of the experience.
+- That an intention was made, done, dropped or missed, with its id, and for a done one the id of the experience it left.
 - That a fragment or an experience was forgotten with a command, by its id, and for a fragment of a note also which note.
 - That a run in the background wrote where a topic stands, with the id of the experience.
 - What the sleeps did, and the tokens the deep one used.
@@ -478,6 +532,7 @@ If `base.bin` is damaged or missing, the next nap builds it again from the recor
 
 - **Your prompts, the agent's answers, commands and their results.** A lookup reads them and keeps only which trigger fitted, and which words of the fragment were there already. A fragment can hold a few words of a session, because it is a lesson from it.
 - **The text of an experience.** It is only in `experience.jsonl`, so deleting it there really deletes it. The reports of the deep sleep name an experience only by its id, kind, day, topic and session.
+- **The text of an intention.** It is only in `intention.jsonl`.
 - **Secrets that Synapse recognises.** Passwords, tokens, keys and logins in a URL are replaced by `[secret]` before anything is recorded or sent to a model. This goes by known forms, so a secret in an unusual form can get through.
 - **Anything from the steps of a pipeline.**
 
@@ -489,8 +544,8 @@ The settings are in `synapse.conf`. `synapse config set <KEY> <value>` changes t
 |---|---|
 | The brain as a whole | `SYNAPSE_BRAIN` to `off` |
 | Fragments and lines about notes with prompts and commands | `SYNAPSE_BRAIN_LOOKUP` to `off` |
-| Stopping a command | `SYNAPSE_BRAIN_STOP` to `off` |
-| Experience: it neither comes up nor is written | `SYNAPSE_BRAIN_EXPERIENCE` to `off` |
+| Stopping a command, also by an intention | `SYNAPSE_BRAIN_STOP` to `off` |
+| Experience: it neither comes up nor is written. Intentions stay, and a done one leaves no experience | `SYNAPSE_BRAIN_EXPERIENCE` to `off` |
 | The personality: it is neither loaded nor changed | `SYNAPSE_PERSONALITY` to `off` |
 | Both sleeps | `SYNAPSE_BRAIN_SLEEP` to `off` |
 | Everything that asks a model: the deep sleep and the runs every 5 turns (off by default) | `SYNAPSE_BRAIN_SLEEP` to `light` |
@@ -502,7 +557,7 @@ With the brain off as a whole, the hooks behave as they did before there was one
 
 ## Deleting the brain
 
-Delete the folder `brain/` in the work directory. The vault is not touched. What is lost is everything that is only in the brain: lessons without a note, all experiences, the personality with its seed, pins, the order of the lists and the reports. If the brain is still switched on, the next session begins a new one, so switch it off first if it is to stay away.
+Delete the folder `brain/` in the work directory. The vault is not touched. What is lost is everything that is only in the brain: lessons without a note, all experiences and intentions, the personality with its seed, pins, the order of the lists and the reports. If the brain is still switched on, the next session begins a new one, so switch it off first if it is to stay away.
 
 To delete only the personality, delete `personality.jsonl`. The rest of the brain stays, and you can begin another personality with a new seed.
 
@@ -521,7 +576,6 @@ To delete only the personality, delete `personality.jsonl`. The rest of the brai
 - A session of fewer than 8 turns is not asked for experience, and with the deep sleep on none is asked before the 25th turn. A short session leaves some only when you say so, or when the deep sleep is on.
 - OpenCode does not tell when a session ends. What happened after the last run is missing from where the topic stands until the session goes on. The deep sleep makes up for it only when the session kept no experience itself.
 - A run that brings where a topic stands up to date reads at most 60 KB of new steps. When there are more, it reads only the newest.
-- An agent learns the id of its session when the session starts. With experience switched off it learns it only when the stop hook asks; before that, it can give a note as the source of a lesson.
 - A trait that the model words in a new way counts as a new one, unless it sees that it is one of those it was given.
 - The deep sleep does not go back to what it has read. Sessions it read before there was a seed do not count for the personality.
 - The agents are told to keep private things and praise for agreeing out of the personality. Whether they do depends on the model. Synapse checks only the length of a trait and refuses one with a secret it recognises.

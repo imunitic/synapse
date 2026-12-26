@@ -27,9 +27,11 @@ package body Synapse.Brain.Agents.Situations is
       return Result;
    end Split;
 
-   --  Whether one command, given as its words, can't be taken back.
+   --  Whether one command, given as its words, is one of Own, or with Known
+   --  one that is known not to be taken back.
    function Is_Final
-     (Words, Own : Core.Text_Lists.Vector) return Boolean is
+     (Words, Own : Core.Text_Lists.Vector; Known : Boolean := True)
+      return Boolean is
 
       Next : Positive := 1;   --  the first word not looked at yet
 
@@ -128,9 +130,13 @@ package body Synapse.Brain.Agents.Situations is
            (if Slash = 0 then Path else Path (Slash + 1 .. Path'Last));
       begin
          Next := Next + 1;
+         if (for some Named of Own => Is_Named (Program, To_String (Named)))
+         then
+            return True;
+         elsif not Known then
+            return False;
+         end if;
          return
-           (for some Named of Own => Is_Named (Program, To_String (Named)))
-           or else
            (if Program = "rm" then True
             elsif Program = "git" then Git
             elsif Program = "gh" then Gh
@@ -281,5 +287,14 @@ package body Synapse.Brain.Agents.Situations is
       Own     : Core.Text_Lists.Vector := Core.Text_Lists.Vectors.Empty_Vector)
       return Boolean is
      (for some Words of Commands_In (Command) => Is_Final (Words, Own));
+
+   function Runs (Command, Named : String) return Boolean is
+      Wanted : constant Core.Text_Lists.Vector :=
+        [To_Unbounded_String (Named)];
+   begin
+      return
+        (for some Words of Commands_In (Command) =>
+           Is_Final (Words, Wanted, Known => False));
+   end Runs;
 
 end Synapse.Brain.Agents.Situations;

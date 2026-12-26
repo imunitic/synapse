@@ -2,6 +2,7 @@ with AUnit.Assertions;
 
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
 
 package body Synapse.Brain.Events.Tests is
 
@@ -94,7 +95,9 @@ package body Synapse.Brain.Events.Tests is
         ("e-1",
          Experiences.Experience'(What => A_Fragment ("e-1"), others => <>));
       return Found : Event_Vectors.Vector do
-         Take (R, Items, Known, (others => <>), Found);
+         Take
+           (R, Items, Known, Base.Intention_Maps.Empty_Map, (others => <>),
+            Found);
       end return;
    end Take_In;
 
@@ -547,7 +550,8 @@ package body Synapse.Brain.Events.Tests is
          Items.Append (A_Use ("f-1"));
          Items.Append (Next);
          Take (R, Items, Base.Experience_Maps.Empty_Map,
-               (Size => 1, others => <>), Found);
+               Base.Intention_Maps.Empty_Map, (Size => 1, others => <>),
+               Found);
          Assert (not R.B.Fragments.Contains ("f-1"), "it was pushed out");
          Pass (R, Made ("f-1", Source));
          return Story_Of (R, "f-1").Uses;
@@ -556,6 +560,68 @@ package body Synapse.Brain.Events.Tests is
       Assert (Uses_After ("") = 0, "its counts are gone");
       Assert (Uses_After (Note) = 1, "its counts are still there");
    end A_Story_After_The_List_Was_Full;
+
+   procedure What_Happens_To_An_Intention (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      R        : Reader;
+      Intended : Base.Intention_Maps.Map;
+
+      function Of_Intention
+        (Kind : Entries.Entry_Kind; Other : String := "") return Entries.Item
+      is
+      begin
+         return E : Entries.Item (Kind) do
+            E.At_Time := +Noon;
+            E.Topic   := +"kitchen";
+            E.Target  := +"i-1";
+            if E.Kind = Intention_Done then
+               E.Other := +Other;
+            end if;
+         end return;
+      end Of_Intention;
+
+      function Only (E : Entries.Item) return Event is
+         Items : Entries.Entry_Vectors.Vector;
+         Found : Event_Vectors.Vector;
+      begin
+         Items.Append (E);
+         Take
+           (R, Items, Base.Experience_Maps.Empty_Map, Intended,
+            (others => <>), Found);
+         Assert
+           (Natural (Found.Length) = 1,
+            E.Kind'Image & " gives" & Found.Length'Image & " events");
+         return Found.First_Element;
+      end Only;
+
+      Stop : Entries.Item (Entries.Stopped);
+   begin
+      Intended.Insert
+        ("i-1",
+         Intentions.Intention'(What => A_Fragment ("i-1"), others => <>));
+      Check
+        (Only (Of_Intention (Intention_Made)), Remembered, "i-1",
+         Topic => "kitchen");
+      Check
+        (Only (Firing ("i-1", "t-1")), Came_Up, "i-1", Cue => "red rose");
+      Assert (Count_Of (R, "t-1") = (1, 0), "its cue is counted");
+      Stop.At_Time := +Noon;
+      Stop.Target  := +"i-1";
+      Check (Only (Stop), Stopped, "i-1");
+      Check
+        (Only (Of_Intention (Intention_Done, "e-9")), Done, "i-1",
+         Other => "e-9", Topic => "kitchen");
+      Check
+        (Only (Of_Intention (Intention_Done)), Done, "i-1",
+         Topic => "kitchen");
+      Check
+        (Only (Of_Intention (Intention_Dropped)), Forgotten, "i-1",
+         Topic => "kitchen");
+      Check
+        (Only (Of_Intention (Intention_Missed)), Forgotten, "i-1",
+         Topic => "kitchen");
+      Assert (Image (Done) = "done", "the name of the new event");
+   end What_Happens_To_An_Intention;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -594,6 +660,9 @@ package body Synapse.Brain.Events.Tests is
       Register_Routine
         (T, A_Story_After_The_List_Was_Full'Access,
          "The story of a fragment that was pushed out");
+      Register_Routine
+        (T, What_Happens_To_An_Intention'Access,
+         "What happens to an intention");
    end Register_Tests;
 
 end Synapse.Brain.Events.Tests;

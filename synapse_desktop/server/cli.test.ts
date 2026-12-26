@@ -223,6 +223,7 @@ describe('refuseCli', () => {
       ['unpin', 'f-0a1b2c3d'],
       ['forget', 'f-0a1b2c3d'],
       ['forget', 'e-0a1b2c3d'],
+      ['forget', 'i-0a1b2c3d'],
     ]) {
       expect(refuseCli('synapse', ['brain', ...rest]), rest.join(' ')).toBeNull()
     }

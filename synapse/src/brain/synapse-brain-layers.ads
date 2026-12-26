@@ -6,11 +6,10 @@ with Synapse.Adapters.Brain_Settings;
 
 package Synapse.Brain.Layers is
 
-   --  By the order of use, by time, or when what it is about is done. Nothing
-   --  is forgotten by When_Done yet.
+   --  By the order of use, by time, or when what it is about is done.
    type Forgetting is (By_Use, By_Time, When_Done);
 
-   --  When something of a layer comes up. Nothing does By_Event yet.
+   --  When something of a layer comes up.
    type Recall is (On_Waking, By_Cue, By_Event, When_Asked);
 
    type Recalls is array (Recall) of Boolean;
@@ -24,7 +23,7 @@ package Synapse.Brain.Layers is
    end record;
 
    --  In the order in which they come up.
-   type Layer_Kind is (Facts, Experience);
+   type Layer_Kind is (Facts, Experience, Intentions);
 
    Usual : constant Adapters.Brain_Settings.Settings := (others => <>);
 
@@ -46,6 +45,12 @@ package Synapse.Brain.Layers is
             Comes_Up =>
               [On_Waking | By_Cue | When_Asked => True,
                By_Event                        => False],
-            Limit    => S.Experience_Size));
+            Limit    => S.Experience_Size),
+         when Intentions =>
+           (Forgets  => When_Done,
+            Comes_Up =>
+              [On_Waking | By_Cue | By_Event | When_Asked => True],
+            --  Of each topic.
+            Limit    => S.Intention_Size));
 
 end Synapse.Brain.Layers;

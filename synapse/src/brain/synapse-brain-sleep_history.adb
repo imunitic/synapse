@@ -337,7 +337,8 @@ package body Synapse.Brain.Sleep_History is
                end if;
 
             when Searched | Pinned | Unpinned | Contradiction | Linked
-               | Unlinked | Stand_Written =>
+               | Unlinked | Stand_Written | Intention_Made | Intention_Done
+               | Intention_Dropped | Intention_Missed =>
                null;
          end case;
       end Look_At;

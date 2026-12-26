@@ -197,6 +197,15 @@ export function sceneAt(happenings: readonly Happening[], known: Known, look: Lo
       case 'forgotten':
         letGo(subject(), at, null)
         break
+      case 'done': {
+        // Without experiences nothing comes of it.
+        const made = event.other === '' ? null : other()
+        // Until the list is read again the new experience looks like an earlier stand.
+        const isUnread = made !== null && isStandAddress(made.address)
+        letGo(subject(), at, made === null ? null : isUnread ? event.other : made.address)
+        if (made !== null && !isUnread) light(made, at, { flash: true })
+        break
+      }
       case 'asked':
       case 'found_nothing': {
         const progress = progressOf(at, WAVE_MS)
@@ -251,6 +260,7 @@ const GLOWING: ReadonlySet<string> = new Set([
   'learned',
   'corrected',
   'remembered',
+  'done',
 ])
 
 const EFFECT_MS: Readonly<Record<string, number>> = {
@@ -262,6 +272,7 @@ const EFFECT_MS: Readonly<Record<string, number>> = {
   found_nothing: WAVE_MS,
   joined: GOING_MS,
   forgotten: GOING_MS,
+  done: GOING_MS,
   slept: SLEEP_MS,
 }
 

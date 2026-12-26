@@ -342,6 +342,54 @@ package body Acceptance.Brain_Tests is
       end;
    end A_Pin_Stops_Once_In_Each;
 
+   --  Claude Code keeps an intention. Every harness is shown it at its start
+   --  and then stopped once before its command.
+   procedure An_Intention_Stops_Once_In_Each (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F    : Fixture;
+      What : constant String := "Check the wrappers first.";
+   begin
+      Set_Up (F);
+      declare
+         --  The command of all three samples is `echo hello-ok`.
+         Id : constant String :=
+           Trim
+             (Synapse_Says
+                (F,
+                 Args
+                   ("brain", "remember", "--open", "--matter", "wrappers",
+                    "--before", "echo hello-ok", "--session",
+                    "claude:teacher"),
+                 What & LF));
+      begin
+         for H in Harness loop
+            declare
+               Session : constant String := Image (H) & "-1";
+            begin
+               Assert_Contains
+                 (Said_In
+                    (Hook (F, H, Start, Session), "additionalContext"),
+                  What & " (before echo hello-ok) [" & Id,
+                  Image (H) & ", at the start");
+               declare
+                  First : constant String :=
+                    Hook (F, H, Before_Command, Session);
+               begin
+                  Assert_Equal
+                    (Said_In (First, "permissionDecision"), "deny",
+                     Image (H));
+                  Assert_Contains
+                    (Said_In (First, "permissionDecisionReason"),
+                     What & " (before echo hello-ok) [" & Id, Image (H));
+               end;
+               Assert_Equal
+                 (Hook (F, H, Before_Command, Session), "",
+                  Image (H) & ", the same command again");
+            end;
+         end loop;
+      end;
+   end An_Intention_Stops_Once_In_Each;
+
    procedure A_New_Note_Wakes_After_A_Nap (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F     : Fixture;
@@ -647,6 +695,9 @@ package body Acceptance.Brain_Tests is
       Register_Routine
         (T, A_Pin_Stops_Once_In_Each'Access,
          "a pinned fragment stops a command once in each harness");
+      Register_Routine
+        (T, An_Intention_Stops_Once_In_Each'Access,
+         "an intention shows and stops its command once in each harness");
       Register_Routine
         (T, A_New_Note_Wakes_After_A_Nap'Access,
          "a note written with vault-write wakes after a nap");

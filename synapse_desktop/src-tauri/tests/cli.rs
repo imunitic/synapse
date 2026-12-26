@@ -432,7 +432,7 @@ fn projects_may_be_listed_and_one_added_and_nothing_else_of_it() {
 
 #[test]
 fn the_five_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
-    let forms: [&[&str]; 6] = [
+    let forms: [&[&str]; 7] = [
         &["brain", "list", "--format", "json"],
         &[
             "brain",
@@ -446,6 +446,7 @@ fn the_five_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
         &["brain", "unpin", "f-0a1b2c3d"],
         &["brain", "forget", "f-0a1b2c3d"],
         &["brain", "forget", "e-0a1b2c3d"],
+        &["brain", "forget", "i-0a1b2c3d"],
     ];
     for form in forms {
         allowed(Synapse, form);

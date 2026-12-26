@@ -2,6 +2,7 @@ with Ada.Containers;
 with Ada.Strings.Fixed;
 with AUnit.Assertions;
 
+with Synapse.Brain.Agents.Situations;
 with Synapse.Brain.Source;
 with Synapse.Core.Text_Lists;
 
@@ -980,12 +981,305 @@ package body Synapse.Brain.Lookups.Tests is
         (Natural (Find (B, "hurl", "", 5).Length) = 1, "the facts as before");
    end A_Question_Finds_Experience;
 
+   procedure A_Question_Finds_Intentions (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B     : Base.Base;
+      Items : Intentions.Intention_Vectors.Vector;
+
+      procedure Add
+        (Name       : String;
+         Made       : String  := "2026-01-05T10:00:00Z";
+         Last_Day   : String  := "";
+         Topic      : String  := "";
+         Is_Private : Boolean := False)
+      is
+         N : Intentions.Intention;
+      begin
+         N.What := A_Fragment (Name, "wrappers", Topic);
+         N.What.Id := +("i-" & Name);
+         N.What.Title := +"wrappers";
+         N.What.Is_Private := Is_Private;
+         N.Made := +Made;
+         N.When_Due.Last_Day := +Last_Day;
+         Items.Append (N);
+         Base.Set_Intentions (B, Items);
+      end Add;
+
+      function Found
+        (Today : String := "2026-01-10"; Here : String := "") return String
+      is
+         Result : Unbounded_String;
+      begin
+         for F of
+           Find (B, "the wrappers", Here, 9, Layers.Intentions, Today)
+         loop
+            Append (Result, F.Id & " ");
+         end loop;
+         return To_String (Result);
+      end Found;
+   begin
+      Add ("a");
+      Add ("b", Made => "2026-01-06T10:00:00Z", Last_Day => "2026-01-10");
+      Assert (Found = "i-b i-a ", "open ones, the last made first: " & Found);
+      Assert (Found ("2026-01-11") = "i-a ", "a missed one is left out");
+      Add
+        ("c", Made => "2026-01-07T10:00:00Z", Topic => "wd",
+         Is_Private => True);
+      Assert (Found = "i-b i-a ", "a private one elsewhere: " & Found);
+      Assert (Found (Here => "wd") = "i-c i-b i-a ", "and at its topic");
+   end A_Question_Finds_Intentions;
+
+   --  Adds the intention i-Name, cued by "wrappers", to those of B.
+   procedure Intend
+     (B          : in out Base.Base;
+      Name       : String;
+      Made       : String  := "2026-01-05T10:00:00Z";
+      First_Day  : String  := "";
+      Last_Day   : String  := "";
+      Topic      : String  := "";
+      Is_Private : Boolean := False;
+      Source     : String  := "episode claude:s0";
+      Command    : String  := "")
+   is
+      N     : Intentions.Intention;
+      Items : Intentions.Intention_Vectors.Vector;
+   begin
+      N.What := A_Fragment (Name, "wrappers", Topic, Source);
+      N.What.Id := +("i-" & Name);
+      N.What.Title := +"wrappers";
+      N.What.Is_Private := Is_Private;
+      N.Made := +Made;
+      N.When_Due.First_Day := +First_Day;
+      N.When_Due.Last_Day := +Last_Day;
+      N.When_Due.Command := +Command;
+      for Old of B.Intentions loop
+         Items.Append (Old);
+      end loop;
+      Items.Append (N);
+      Base.Set_Intentions (B, Items);
+   end Intend;
+
+   function Ask_On
+     (B       : Base.Base;
+      Today   : String;
+      Text    : String := "check the wrappers";
+      Topic   : String := "";
+      Episode : String := "s1";
+      State   : Situation := Neither) return Answer is
+     (Look_Up (B, (+Text, +Topic, +Episode, +"claude", State), 2, Today));
+
+   procedure An_Intention_Wakes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+   begin
+      Intend (B, "a", First_Day => "2026-02-01", Last_Day => "2026-02-28");
+      Assert
+        (Targets (Ask_On (B, "2026-01-10")) = "i-a ",
+         "also before it is due");
+      Assert
+        (Targets (Ask_On (B, "2026-02-28")) = "i-a ", "on its last day");
+      Assert (Ask_On (B, "2026-03-01").Text = "", "a missed one is silent");
+      Assert
+        (Ask_On (B, "2026-01-10", Text => "something else").Text = "",
+         "only by its cue");
+      Assert
+        (Ask_On (B, "2026-01-10", Episode => "s0").Text = "",
+         "not in the session that wrote it");
+      declare
+         First : constant Answer := Ask_On (B, "2026-01-10");
+      begin
+         Assert
+           (First.Fired.Length = 1
+            and then First.Fired (1).Trigger_Id = "t-a",
+            "what fired");
+         Record_It (B, First);
+      end;
+      Assert (Ask_On (B, "2026-01-10").Text = "", "once in a session");
+      Assert
+        (Targets (Ask_On (B, "2026-01-10", Episode => "s2")) = "i-a ",
+         "and again in another");
+      --  As a session is that was shown it as due, by no trigger.
+      Apply
+        (B,
+         (Kind => Fired, Episode => +"s3", Target => +"i-a", others => <>));
+      Assert
+        (Ask_On (B, "2026-01-10", Episode => "s3").Text = "",
+         "not after it was shown as due");
+   end An_Intention_Wakes;
+
+   procedure One_Intention_By_Topic (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+   begin
+      Learn (B, A_Fragment ("f", "wrappers"));
+      Remember (B, An_Experience ("e", "wrappers"));
+      Intend (B, "a");
+      Intend (B, "b", Made => "2026-01-06T10:00:00Z");
+      Intend
+        (B, "p", Made => "2026-01-07T10:00:00Z", Topic => "wd",
+         Is_Private => True);
+      Assert
+        (Targets (Ask_On (B, "2026-01-10")) = "f-f e-e i-b ",
+         "one, the last made, after the other layers: "
+         & Targets (Ask_On (B, "2026-01-10")));
+      Assert
+        (Targets (Ask_On (B, "2026-01-10", Topic => "wd")) = "f-f e-e i-p ",
+         "a private one only at its topic");
+      declare
+         Other : Base.Base;
+      begin
+         Intend (Other, "c", Topic => "wd");
+         Assert
+           (Ask_On (Other, "2026-01-10").Text = "",
+            "elsewhere one common word is not enough");
+         Assert
+           (Targets (Ask_On (Other, "2026-01-10", Topic => "wd")) = "i-c ",
+            "at its topic it is");
+      end;
+   end One_Intention_By_Topic;
+
+   procedure Lines_Of_Intentions (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+   begin
+      Intend (B, "a", Last_Day => "2026-02-28");
+      Assert
+        (To_String (Ask_On (B, "2026-01-10").Text)
+         = Heading & LF
+           & "- Check first (an intention of 2026-01-05): wrappers: "
+           & "Text of a (until 2026-02-28) [i-a; episode claude:s0]",
+         "the line: " & To_String (Ask_On (B, "2026-01-10").Text));
+      Assert
+        (Has
+           (Ask_On (B, "2026-01-10", State => Before_Irreversible),
+            "(an intention of 2026-01-05; can't be taken back)"),
+         "before what can't be taken back");
+   end Lines_Of_Intentions;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
       return AUnit.Format ("Synapse.Brain.Lookups");
    end Name;
+
+   procedure Intentions_At_The_Start (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+
+      function Line (Name : String; Rest : String := "") return String is
+        (LF & "- Check first (an intention of 2026-01-05): wrappers: Text of "
+         & Name & Rest & " [i-" & Name & "; episode claude:s0]");
+   begin
+      Intend (B, "a", Last_Day => "2026-01-10", Topic => "wd");
+      Assert
+        (At_Start (B, +"wd", "2026-01-10")
+         = Line ("a", " (until 2026-01-10)"),
+         "due on its last day: " & At_Start (B, +"wd", "2026-01-10"));
+      Assert (At_Start (B, +"wd", "2026-01-11") = "", "over, so not due");
+      Assert (At_Start (B, +"wd") = "", "without a day");
+      Assert (At_Start (B, +"syn", "2026-01-10") = "", "another topic");
+      Assert (At_Start (B, +"", "2026-01-10") = "", "a session without one");
+
+      B := (others => <>);
+      Intend (B, "b", First_Day => "2026-01-12", Topic => "wd");
+      Assert (At_Start (B, +"wd", "2026-01-11") = "", "not yet due");
+      Assert
+        (At_Start (B, +"wd", "2026-01-12")
+         = Line ("b", " (from 2026-01-12)"),
+         "from its first day");
+
+      B := (others => <>);
+      Intend (B, "n");
+      Intend (B, "o", Topic => "wd");
+      Assert (At_Start (B, +"", "2026-01-10") = Line ("n"), "no topic");
+      Assert
+        (At_Start (B, +"wd", "2026-01-10") = Line ("o"),
+         "one without a topic is not for a topic");
+
+      --  Shown before, by the session itself or another.
+      Apply
+        (B, (Kind => Entries.Fired, Episode => +"s1", Target => +"i-o",
+             others => <>));
+      Assert
+        (At_Start (B, +"wd", "2026-01-10") = Line ("o"), "at every start");
+
+      B := (others => <>);
+      Intend (B, "c", Made => "2026-01-04T10:00:00Z", Topic => "wd");
+      Intend (B, "d", Topic => "wd");
+      Assert
+        (Ada.Strings.Fixed.Index (At_Start (B, +"wd", "2026-01-10"), "i-d")
+         < Ada.Strings.Fixed.Index (At_Start (B, +"wd", "2026-01-10"), "i-c"),
+         "the last made first");
+
+      B := (others => <>);
+      Intend (B, "m", Last_Day => "2026-01-09", Topic => "wd");
+      declare
+         Missed : Intentions.Intention_Vectors.Vector;
+      begin
+         Missed.Append (B.Intentions ("i-m"));
+         Assert
+           (At_Start (B, +"wd", "2026-01-10", Missed)
+            = LF & "- Missed and now forgotten, an intention of 2026-01-05: "
+              & "wrappers: Text of m (until 2026-01-09)",
+            "a missed one: " & At_Start (B, +"wd", "2026-01-10", Missed));
+      end;
+   end Intentions_At_The_Start;
+
+   procedure Intentions_Stop_A_Command (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+
+      function Held
+        (Text    : String := "git merge main";
+         Today   : String := "2026-01-10";
+         Topic   : String := "";
+         Episode : String := "s1") return String
+      is
+         Result : Unbounded_String;
+      begin
+         for I of
+           Stopping_Intentions
+             (B, (+Text, +Topic, +Episode, +"claude", Neither), Today,
+              Synapse.Brain.Agents.Situations.Runs'Access)
+         loop
+            Append (Result, I.What.Id & " ");
+         end loop;
+         return To_String (Result);
+      end Held;
+   begin
+      Intend
+        (B, "a", First_Day => "2026-01-08", Last_Day => "2026-01-10",
+         Command => "git merge");
+      Intend (B, "n");
+      Assert (Held = "i-a ", "only one with a command: " & Held);
+      Assert (Held (Text => "git log") = "", "another command");
+      Assert (Held (Today => "2026-01-07") = "", "not yet due");
+      Assert (Held (Today => "2026-01-11") = "", "missed");
+      Assert (Held (Topic => "wd") = "", "one without a topic, elsewhere");
+      Assert (Held (Episode => "") = "", "without a session");
+
+      Intend
+        (B, "b", Made => "2026-01-06T10:00:00Z", Topic => "wd",
+         Command => "git merge");
+      Assert (Held (Topic => "wd") = "i-b ", "exactly its topic");
+      Assert (Held = "i-a ", "and not without one");
+
+      Apply
+        (B,
+         (Kind => Fired, Episode => +"s1", Target => +"i-a", others => <>));
+      Assert (Held = "i-a ", "also when it was shown");
+      Apply
+        (B,
+         (Kind => Entries.Stopped, Episode => +"s1", Target => +"i-a",
+          others => <>));
+      Assert (Held = "", "once in a session");
+      Assert (Held (Episode => "s2") = "i-a ", "and again in another");
+
+      Intend
+        (B, "c", Made => "2026-01-06T10:00:00Z", Command => "git merge");
+      Assert (Held (Episode => "s2") = "i-c i-a ", "all, the last made first");
+   end Intentions_Stop_A_Command;
 
    overriding
    procedure Register_Tests (T : in out Test_Case) is
@@ -1037,6 +1331,22 @@ package body Synapse.Brain.Lookups.Tests is
       Register_Routine
         (T, A_Question_Finds_Experience'Access,
          "A question finds experience");
+      Register_Routine
+        (T, A_Question_Finds_Intentions'Access,
+         "A question finds intentions");
+      Register_Routine
+        (T, Intentions_At_The_Start'Access,
+         "Intentions at the start of an episode");
+      Register_Routine
+        (T, Intentions_Stop_A_Command'Access,
+         "Intentions that stop a command");
+      Register_Routine
+        (T, An_Intention_Wakes'Access, "What wakes an intention");
+      Register_Routine
+        (T, One_Intention_By_Topic'Access,
+         "One intention, by topic and privacy");
+      Register_Routine
+        (T, Lines_Of_Intentions'Access, "The lines of intentions");
    end Register_Tests;
 
 end Synapse.Brain.Lookups.Tests;

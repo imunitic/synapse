@@ -11,13 +11,17 @@ function counted(count: number, one: string): string {
   return `${count} ${one}${count === 1 ? '' : 's'}`
 }
 
-// "67 fragments, 9 experiences, 6 topics". What has no topic is everywhere, which is none.
+// "67 fragments, 2 intentions, 9 experiences, 6 topics", without the intentions when there are
+// none. What has no topic is everywhere, which is none.
 export function countsText(entries: readonly BrainEntry[]): string {
-  const fragments = entries.filter((entry) => entry.type === 'fragment').length
+  const countOf = (type: BrainEntry['type']) =>
+    entries.filter((entry) => entry.type === type).length
+  const intentions = countOf('intention')
   const topics = new Set(entries.map((entry) => entry.topic).filter((topic) => topic !== ''))
   return [
-    counted(fragments, 'fragment'),
-    counted(entries.length - fragments, 'experience'),
+    counted(countOf('fragment'), 'fragment'),
+    ...(intentions === 0 ? [] : [counted(intentions, 'intention')]),
+    counted(countOf('experience'), 'experience'),
     counted(topics.size, 'topic'),
   ].join(', ')
 }
@@ -68,6 +72,12 @@ export function happeningText(
         return `remembered ${named(event.id)}`
       case 'forgotten':
         return `forgot ${named(event.id)}`
+      case 'done': {
+        // The intention is gone, so the experience it became names it.
+        const has = (id: string) => known.entries.some((entry) => entry.id === id)
+        if (has(event.other)) return `finished ${named(event.other)}`
+        return has(event.id) ? `finished ${named(event.id)}` : 'finished an intention'
+      }
       case 'pinned':
         return `pinned ${named(event.id)}`
       case 'unpinned':

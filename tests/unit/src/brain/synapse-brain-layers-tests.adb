@@ -29,6 +29,21 @@ package body Synapse.Brain.Layers.Tests is
       Assert (Facts < Experience, "after the facts");
    end The_Experience;
 
+   procedure The_Intentions (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      L : constant Layer := Described (Intentions);
+   begin
+      Assert (L.Forgets = When_Done, "kept until it is done");
+      Assert (L.Comes_Up (On_Waking), "at the start");
+      Assert (L.Comes_Up (By_Cue), "by a trigger");
+      Assert (L.Comes_Up (By_Event), "by what happens");
+      Assert (L.Comes_Up (When_Asked), "when asked for");
+      Assert (L.Limit = Usual.Intention_Size, "the default");
+      Assert
+        (Described (Intentions, (Intention_Size => 3, others => <>)).Limit = 3,
+         "from the settings");
+   end The_Intentions;
+
    procedure The_Limit (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
@@ -61,6 +76,8 @@ package body Synapse.Brain.Layers.Tests is
       Register_Routine
         (T, The_Experience'Access,
          "How experience is forgotten and comes up");
+      Register_Routine
+        (T, The_Intentions'Access, "How intentions are forgotten and come up");
       Register_Routine
         (T, The_Limit'Access, "The limit comes from the settings");
    end Register_Tests;

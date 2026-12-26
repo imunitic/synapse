@@ -88,7 +88,19 @@ package Synapse.Brain.Entries is
       Forgotten,
 
       --  A run in the background wrote the stand Target.
-      Stand_Written);
+      Stand_Written,
+
+      --  The intention Target is new, or replaces the one with the same id.
+      --  Like that of an experience, its text is never in the record.
+      Intention_Made,
+
+      --  The intention Target is gone. A done one may have left the
+      --  experience Other. A missed one was not done in time.
+      Intention_Done, Intention_Dropped, Intention_Missed);
+
+   --  The kinds that say an intention is gone.
+   subtype Intention_End is
+     Entry_Kind range Intention_Done .. Intention_Missed;
 
    package Step_Numbers is new Ada.Containers.Vectors (Positive, Positive);
 
@@ -139,19 +151,22 @@ package Synapse.Brain.Entries is
          when Fired | Stopped | Used | Note_Changed | Trigger_Set
             | Trigger_Dropped | Pinned | Unpinned | Retired | Contradiction
             | Joined | Linked | Unlinked | Condensed | Compared
-            | Remembered | Forgotten | Stand_Written =>
+            | Remembered | Forgotten | Stand_Written | Intention_Made
+            | Intention_Done | Intention_Dropped | Intention_Missed =>
             --  A fragment id. For Fired and Used also a locator, and for
             --  Note_Changed and Condensed always one. For Remembered and
             --  Stand_Written, and also for Fired, Used and Forgotten, the id
-            --  of an experience.
+            --  of an experience. For the four kinds of an intention, and also
+            --  for Fired and Stopped, the id of an intention.
             Target : Unbounded_String;
 
             case Kind is
                when Note_Changed | Retired | Contradiction | Joined | Linked
-                  | Unlinked | Compared | Forgotten =>
+                  | Unlinked | Compared | Forgotten | Intention_Done =>
                   --  The new locator of a renamed note, the note of a
-                  --  Forgotten fragment, or the other fragment. "" for a
-                  --  Retired one that nothing replaced.
+                  --  Forgotten fragment, the other fragment, or the experience
+                  --  of a done intention. "" for a Retired one that nothing
+                  --  replaced, and for an intention that left none.
                   Other : Unbounded_String;
 
                when Fired | Stopped | Trigger_Dropped =>

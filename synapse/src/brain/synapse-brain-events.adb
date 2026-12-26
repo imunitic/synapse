@@ -13,9 +13,13 @@ package body Synapse.Brain.Events is
    function Is_Experience (Id : Unbounded_String) return Boolean is
      (Head (Id, 2) = "e-");
 
+   function Is_Intention (Id : Unbounded_String) return Boolean is
+     (Head (Id, 2) = "i-");
+
    --  Whether Id is one of the brain's own, and not the locator of a note.
    function Is_Memory (Id : Unbounded_String) return Boolean is
-     (Head (Id, 2) = "f-" or else Is_Experience (Id));
+     (Head (Id, 2) = "f-" or else Is_Experience (Id)
+      or else Is_Intention (Id));
 
    function Waking_Key (Episode, Id : Unbounded_String) return String is
      (To_String (Episode) & Character'Val (10) & To_String (Id));
@@ -32,11 +36,12 @@ package body Synapse.Brain.Events is
       return Result;
    end Words_Of;
 
-   --  The words of the trigger of the fragment or experience Id, or "" when
-   --  nobody knows it any more.
+   --  The words of the trigger of the fragment, experience or intention Id,
+   --  or "" when nobody knows it any more.
    function Cue_Of
      (B              : Base.Base;
       Known          : Base.Experience_Maps.Map;
+      Intended       : Base.Intention_Maps.Map;
       Id, Trigger_Id : Unbounded_String) return Unbounded_String
    is
       Key : constant String := To_String (Id);
@@ -57,6 +62,8 @@ package body Synapse.Brain.Events is
          return Cue_In (B.Fragments (Key));
       elsif Known.Contains (Key) then
          return Cue_In (Known (Key).What);
+      elsif Intended.Contains (Key) then
+         return Cue_In (Intended (Key).What);
       end if;
       for L of B.Left loop
          if L.Trigger.Id = Trigger_Id then
@@ -67,15 +74,17 @@ package body Synapse.Brain.Events is
    end Cue_Of;
 
    function Topic_Of
-     (B     : Base.Base;
-      Known : Base.Experience_Maps.Map;
-      Id    : Unbounded_String) return Unbounded_String
+     (B        : Base.Base;
+      Known    : Base.Experience_Maps.Map;
+      Intended : Base.Intention_Maps.Map;
+      Id       : Unbounded_String) return Unbounded_String
    is
       Key : constant String := To_String (Id);
    begin
       return
         (if B.Fragments.Contains (Key) then B.Fragments (Key).Topic
          elsif Known.Contains (Key) then Known (Key).What.Topic
+         elsif Intended.Contains (Key) then Intended (Key).What.Topic
          else Null_Unbounded_String);
    end Topic_Of;
 
@@ -142,7 +151,7 @@ package body Synapse.Brain.Events is
       end loop;
    end Start_Anew;
 
-   --  Counts E, a Fired of an experience.
+   --  Counts E, a Fired of an experience or an intention.
    procedure Count_Firing (R : in out Reader; E : Entries.Item) is
       Trigger : constant String := To_String (E.Trigger_Id);
       Now     : Base.Count := Count_Of (R, Trigger);
@@ -169,6 +178,7 @@ package body Synapse.Brain.Events is
      (R        : in out Reader;
       Items    : Entries.Entry_Vectors.Vector;
       Known    : Base.Experience_Maps.Map;
+      Intended : Base.Intention_Maps.Map;
       Settings : Adapters.Brain_Settings.Settings;
       Found    : out Event_Vectors.Vector)
    is
@@ -203,7 +213,7 @@ package body Synapse.Brain.Events is
          Cue   : Unbounded_String := Null_Unbounded_String) is
       begin
          Add
-           (E, Kind, E.Target, Topic_Of (R.B, Known, E.Target),
+           (E, Kind, E.Target, Topic_Of (R.B, Known, Intended, E.Target),
             Other => Other,
             Cue   => Cue);
       end Add_Target;
@@ -219,7 +229,7 @@ package body Synapse.Brain.Events is
       procedure Wake (E : Entries.Item) is
          Id  : constant String := To_String (E.Target);
          Cue : constant Unbounded_String :=
-           Cue_Of (R.B, Known, E.Target, E.Trigger_Id);
+           Cue_Of (R.B, Known, Intended, E.Target, E.Trigger_Id);
       begin
          if not Goes_On (E) then
             Add_Target (E, Came_Up, Cue => Cue);
@@ -243,7 +253,9 @@ package body Synapse.Brain.Events is
                end;
             end if;
          end if;
-         if Is_Experience (E.Target) and then E.Trigger_Id /= "" then
+         if (Is_Experience (E.Target) or else Is_Intention (E.Target))
+           and then E.Trigger_Id /= ""
+         then
             Count_Firing (R, E);
          end if;
       end Wake;
@@ -270,7 +282,7 @@ package body Synapse.Brain.Events is
             end;
          end if;
          if Is_Told then
-            Add (E, Used, Id, Topic_Of (R.B, Known, Id), Cue => Cue);
+            Add (E, Used, Id, Topic_Of (R.B, Known, Intended, Id), Cue => Cue);
          end if;
          S.Uses      := S.Uses + 1;
          S.Last_Used := E.At_Time;
@@ -359,8 +371,14 @@ package body Synapse.Brain.Events is
             when Entries.Forgotten =>
                Add_Target (E, Forgotten);
 
-            when Entries.Remembered | Stand_Written =>
+            when Entries.Remembered | Stand_Written | Intention_Made =>
                Add_Target (E, Remembered);
+
+            when Intention_Done =>
+               Add_Target (E, Done, Other => E.Other);
+
+            when Intention_Dropped | Intention_Missed =>
+               Add_Target (E, Forgotten);
 
             when Trigger_Set =>
                Add_Target (E, Cue_Added, Cue => Words_Of (E.New_Trigger));
@@ -368,7 +386,8 @@ package body Synapse.Brain.Events is
             when Trigger_Dropped =>
                Add_Target
                  (E, Cue_Dropped,
-                  Cue => Cue_Of (R.B, Known, E.Target, E.Trigger_Id));
+                  Cue =>
+                    Cue_Of (R.B, Known, Intended, E.Target, E.Trigger_Id));
 
             when Entries.Pinned =>
                Add_Target (E, Pinned);
