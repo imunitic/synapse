@@ -93,9 +93,28 @@ async fn without_an_answer_or_a_saved_one_it_is_the_usual_places_that_exist() {
         .filter_map(|dir| dir.strip_prefix(&*home.path().to_string_lossy()))
         .collect();
     assert_eq!(of_home, ["/.local/bin", "/.cargo/bin"]);
+    let system = Path::new("/usr/local/bin");
+    assert_eq!(
+        dirs.iter().any(|dir| Path::new(dir) == system),
+        system.is_dir(),
+        "{dirs:?}"
+    );
     assert!(dirs.iter().all(|dir| Path::new(dir).is_dir()), "{dirs:?}");
     assert!(resolved.path.ends_with(SHORT), "{}", resolved.path);
     assert!(!saved_path_file(&environment).exists());
+}
+
+#[tokio::test]
+async fn a_login_path_a_test_makes_looks_nowhere_outside_the_home_folder() {
+    let home = tempdir().unwrap();
+    fs::create_dir_all(home.path().join(".local/bin")).unwrap();
+    let environment = environment(home.path(), &[("PATH", SHORT)]);
+    let login = LoginPath::new(|| async { None });
+    let resolved = resolve_path(&environment, &login, ENOUGH).await;
+    let own = home.path().join(".local/bin");
+    let mut expected = vec![own.to_string_lossy().to_string()];
+    expected.extend(SHORT.split(':').map(String::from));
+    assert_eq!(split_paths(&resolved.path), expected);
 }
 
 #[tokio::test]

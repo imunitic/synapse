@@ -54,11 +54,10 @@ fn save_path(file: &Path, path: &str) -> std::io::Result<()> {
 }
 
 /// The usual places of programs that exist; none on Windows, where an app has the user's PATH.
-fn usual_places(home: &Path) -> Vec<String> {
+fn usual_places(home: &Path, system: &[&str]) -> Vec<String> {
     if cfg!(windows) {
         return vec![];
     }
-    let system = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"];
     let own = [".local/bin", "bin", ".cargo/bin", ".npm-global/bin"];
     system
         .iter()
@@ -89,7 +88,8 @@ pub async fn resolve_path(
     } else if let Some(path) = saved_path(&file) {
         (path, Source::Saved)
     } else {
-        (join_paths(&usual_places(&environment.home)), Source::Usual)
+        let places = usual_places(&environment.home, login.system_places());
+        (join_paths(&places), Source::Usual)
     };
     let own = environment.env.get("PATH").map(String::as_str);
     Resolved {
