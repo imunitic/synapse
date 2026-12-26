@@ -250,7 +250,7 @@ describe('the headless session for a note', () => {
     const opencodePlan: SessionPlan = { ...plan, command: 'opencode', args: [] }
     const command = noteCommand('Opencode', opencodePlan, 'the prompt', ['/vault'])
     expect(command.stdin).toBe('')
-    expect(command.args).toEqual(['run', '--standalone', '--auto', 'the prompt'])
+    expect(command.args).toEqual(['run', '--standalone', '--auto', '--archived', 'the prompt'])
     const given = JSON.parse(command.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
       permission: typeof OPENCODE_PERMISSION
     }

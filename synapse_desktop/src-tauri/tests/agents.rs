@@ -397,8 +397,15 @@ fn the_model_of_a_headless_session_is_given_by_the_flag_of_each_harness_and_else
         .any(|w| w == ["-m", "some/model"]));
     let opencode = agent_command(&run(Harness::Opencode, model)).args;
     assert_eq!(
-        &opencode[..5],
-        ["run", "--standalone", "--auto", "-m", "some/model"]
+        &opencode[..6],
+        [
+            "run",
+            "--standalone",
+            "--auto",
+            "--archived",
+            "-m",
+            "some/model"
+        ]
     );
     assert!(opencode.last().unwrap().contains("ASK"));
     for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
@@ -434,8 +441,15 @@ fn opencode_is_given_model_hash_variant() {
     ))
     .args;
     assert_eq!(
-        &args[..5],
-        ["run", "--standalone", "--auto", "-m", "prov/model#high"]
+        &args[..6],
+        [
+            "run",
+            "--standalone",
+            "--auto",
+            "--archived",
+            "-m",
+            "prov/model#high"
+        ]
     );
 }
 
@@ -901,7 +915,7 @@ fn opencode_gets_the_prompt_as_its_message_and_is_held_to_the_commands_that_are_
     assert_eq!(command.stdin, "");
     assert_eq!(
         command.args,
-        ["run", "--standalone", "--auto", "the prompt"]
+        ["run", "--standalone", "--auto", "--archived", "the prompt"]
     );
     let given: Value = serde_json::from_str(&command.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
     let permission = &given["permission"];

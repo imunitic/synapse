@@ -1,9 +1,9 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { PastSession, Workspace } from '../../shared/transport.ts'
+import type { Workspace } from '../../shared/transport.ts'
 import type { Environment } from '../roots.ts'
 import type { HarnessHistory } from './history.ts'
-import { CANDIDATES, head, jsonLine, newestFirst, titleOf } from './order.ts'
+import { head, jsonLine, listedSessions, newestFirst, titleOf } from './order.ts'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -32,22 +32,29 @@ export function claudeWorkspaces(text: string): Workspace[] {
   return newestFirst(found)
 }
 
-// Where a session file says its folder is, and what it is called, from the start of the file.
-// A line that holds a whole request or a file is long and is not read.
-export function claudeSessionHead(text: string): { cwd: string | null; title: string | null } {
+// Where a session file says its folder is, what it is called, and whether it was started
+// headless, from the start of the file. A line that holds a whole request or a file is long and
+// is not read.
+export function claudeSessionHead(text: string): {
+  cwd: string | null
+  title: string | null
+  headless: boolean
+} {
   let cwd: string | null = null
+  let entrypoint: string | null = null
   let named: string | null = null
   let prompt: string | null = null
   for (const line of text.split('\n')) {
     const record = jsonLine(line)
     if (record === null) continue
     if (cwd === null && typeof record.cwd === 'string') cwd = record.cwd
+    if (entrypoint === null && typeof record.entrypoint === 'string') entrypoint = record.entrypoint
     if (record.type === 'ai-title' && typeof record.aiTitle === 'string') named = record.aiTitle
     if (record.type === 'last-prompt' && typeof record.lastPrompt === 'string') {
       prompt = record.lastPrompt
     }
   }
-  return { cwd, title: titleOf(named ?? prompt ?? '') }
+  return { cwd, title: titleOf(named ?? prompt ?? ''), headless: entrypoint === 'sdk-cli' }
 }
 
 // How much of the start of a session file is read: the title is in the first few hundred
@@ -91,13 +98,14 @@ export function claudeHistory({ env, home }: Environment): HarnessHistory {
         }
       }
       files.sort((a, b) => b.used.getTime() - a.used.getTime())
-      const read = await Promise.all(
-        files.slice(0, CANDIDATES).map(async ({ id, file, used }): Promise<PastSession | null> => {
-          const { cwd, title } = claudeSessionHead(await head(file, HEAD_BYTES).catch(() => ''))
-          return cwd === null ? null : { id, path: cwd, title, lastUsed: used.toISOString() }
-        }),
-      )
-      return newestFirst(read.filter((s): s is PastSession => s !== null))
+      return listedSessions(files, async ({ id, file, used }) => {
+        const { cwd, title, headless } = claudeSessionHead(
+          await head(file, HEAD_BYTES).catch(() => ''),
+        )
+        return cwd === null || headless
+          ? null
+          : { id, path: cwd, title, lastUsed: used.toISOString() }
+      })
     },
   }
 }

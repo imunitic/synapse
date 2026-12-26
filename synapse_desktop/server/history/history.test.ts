@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claudeHistory, claudeSessionHead, claudeWorkspaces, projectFolderName } from './claude.ts'
-import { codexHistory, codexSessionHead, codexWorkspaces } from './codex.ts'
+import { codexHistory, codexSessionFile, codexSessionHead, codexWorkspaces } from './codex.ts'
 import { histories, listSessions, listWorkspaces, type HarnessHistory } from './history.ts'
 import { opencodeHistory, opencodeSessions, opencodeWorkspaces } from './opencode.ts'
 import { newestFirst } from './order.ts'
@@ -268,12 +268,16 @@ describe('what a Claude session file says of its session', () => {
       line({ type: 'last-prompt', lastPrompt: 'the last prompt' }) +
       line({ type: 'ai-title', aiTitle: 'Better title' }) +
       line({ type: 'user', cwd: '/work/two' })
-    expect(claudeSessionHead(text)).toEqual({ cwd: '/work/one', title: 'Better title' })
+    expect(claudeSessionHead(text)).toEqual({
+      cwd: '/work/one',
+      title: 'Better title',
+      headless: false,
+    })
   })
 
   it('has the last prompt as its title when it has no title', () => {
     const text = line({ cwd: '/w' }) + line({ type: 'last-prompt', lastPrompt: 'fix\nthe   bug' })
-    expect(claudeSessionHead(text)).toEqual({ cwd: '/w', title: 'fix the bug' })
+    expect(claudeSessionHead(text)).toEqual({ cwd: '/w', title: 'fix the bug', headless: false })
   })
 
   it('does not read a line that is long, and ignores a line cut off at the end', () => {
@@ -282,11 +286,12 @@ describe('what a Claude session file says of its session', () => {
     expect(claudeSessionHead(long + line({ cwd: '/short' }) + cut)).toEqual({
       cwd: '/short',
       title: null,
+      headless: false,
     })
   })
 
   it('has no folder when the file does not say', () => {
-    expect(claudeSessionHead('not json\n')).toEqual({ cwd: null, title: null })
+    expect(claudeSessionHead('not json\n')).toEqual({ cwd: null, title: null, headless: false })
   })
 })
 
@@ -312,13 +317,24 @@ describe('what a Codex rollout file says of its session', () => {
         id: 'abc',
         cwd: '/work',
         title: 'check the design',
+        headless: false,
       },
     )
   })
 
   it('has no title before a prompt, and no id without a session_meta', () => {
-    expect(codexSessionHead(meta + context)).toEqual({ id: 'abc', cwd: '/work', title: null })
-    expect(codexSessionHead(prompt('hi'))).toEqual({ id: null, cwd: null, title: 'hi' })
+    expect(codexSessionHead(meta + context)).toEqual({
+      id: 'abc',
+      cwd: '/work',
+      title: null,
+      headless: false,
+    })
+    expect(codexSessionHead(prompt('hi'))).toEqual({
+      id: null,
+      cwd: null,
+      title: 'hi',
+      headless: false,
+    })
   })
 
   it('does not take a message of the assistant for a prompt', () => {
@@ -333,15 +349,16 @@ describe('what a Codex rollout file says of its session', () => {
 describe('the sessions each harness has kept', () => {
   it('are the newest files of Claude Code, by the folder and title they say', async () => {
     const home = folder('home')
+    const work = folder('work')
     const projects = join(home, '.claude', 'projects', '-work-one')
     mkdirSync(projects, { recursive: true })
     writeFileSync(
       join(projects, 'aaa-111.jsonl'),
-      line({ type: 'user', cwd: '/work/one' }) + line({ type: 'ai-title', aiTitle: 'Old one' }),
+      line({ type: 'user', cwd: work }) + line({ type: 'ai-title', aiTitle: 'Old one' }),
     )
     writeFileSync(
       join(projects, 'bbb-222.jsonl'),
-      line({ type: 'user', cwd: '/work/one' }) + line({ type: 'ai-title', aiTitle: 'New one' }),
+      line({ type: 'user', cwd: work }) + line({ type: 'ai-title', aiTitle: 'New one' }),
     )
     writeFileSync(join(projects, 'empty.jsonl'), '')
     writeFileSync(join(projects, 'notes.txt'), 'x')
@@ -351,13 +368,13 @@ describe('the sessions each harness has kept', () => {
     expect(found).toEqual([
       {
         id: 'bbb-222',
-        path: '/work/one',
+        path: work,
         title: 'New one',
         lastUsed: new Date('2026-02-01').toISOString(),
       },
       {
         id: 'aaa-111',
-        path: '/work/one',
+        path: work,
         title: 'Old one',
         lastUsed: new Date('2026-01-01').toISOString(),
       },
@@ -366,6 +383,8 @@ describe('the sessions each harness has kept', () => {
 
   it('are the newest rollout files of Codex, the newest day first', async () => {
     const home = folder('home')
+    const a = folder('a')
+    const b = folder('b')
     const day = (d: string) => {
       const path = join(home, '.codex', 'sessions', ...d.split('-'))
       mkdirSync(path, { recursive: true })
@@ -379,11 +398,11 @@ describe('the sessions each harness has kept', () => {
       })
     writeFileSync(
       join(day('2026-03-01'), 'rollout-2026-03-01T10-00-00-old.jsonl'),
-      rollout('old', '/a', 'older'),
+      rollout('old', a, 'older'),
     )
     writeFileSync(
       join(day('2026-03-02'), 'rollout-2026-03-02T09-00-00-new.jsonl'),
-      rollout('new', '/b', 'newer'),
+      rollout('new', b, 'newer'),
     )
     writeFileSync(join(day('2026-03-02'), 'other.jsonl'), rollout('x', '/c', 'not a rollout'))
     // Last used is when the file last changed.
@@ -399,18 +418,85 @@ describe('the sessions each harness has kept', () => {
     )
     const found = await codexHistory({ env: {}, home }).sessions()
     expect(found.map((s) => [s.id, s.path, s.title])).toEqual([
-      ['new', '/b', 'newer'],
-      ['old', '/a', 'older'],
+      ['new', b, 'newer'],
+      ['old', a, 'older'],
     ])
   })
+
+  // A session file of Claude Code or Codex, `age` places from the newest, started as `start`
+  // says and held in `cwd`.
+  const STARTED = {
+    Claude(home: string, id: string, age: number, start: string | undefined, cwd: string) {
+      const projects = join(home, '.claude', 'projects', '-work')
+      mkdirSync(projects, { recursive: true })
+      const file = join(projects, `${id}.jsonl`)
+      writeFileSync(file, line({ type: 'user', cwd, entrypoint: start }))
+      const used = new Date(Date.UTC(2026, 2, 1) - age * 1000)
+      utimesSync(file, used, used)
+    },
+    Codex(home: string, id: string, age: number, start: string | undefined, cwd: string) {
+      const day = join(home, '.codex', 'sessions', '2026', '03', '01')
+      mkdirSync(day, { recursive: true })
+      const used = new Date(Date.UTC(2026, 2, 1) - age * 1000)
+      const file = join(day, `rollout-${used.toISOString().replaceAll(':', '-')}-${id}.jsonl`)
+      writeFileSync(file, line({ type: 'session_meta', payload: { id, cwd, source: start } }))
+      utimesSync(file, used, used)
+    },
+  }
+
+  describe.each([
+    { harness: 'Claude', history: claudeHistory, headless: 'sdk-cli', kept: ['cli', undefined] },
+    {
+      harness: 'Codex',
+      history: codexHistory,
+      headless: 'exec',
+      kept: ['cli', 'vscode', undefined],
+    },
+  ] as const)('of $harness', ({ harness, history, headless, kept }) => {
+    const write = STARTED[harness]
+    const listed = async (home: string) =>
+      (await history({ env: {}, home }).sessions()).map((s) => s.id)
+
+    it('leave out the headless ones and keep the others', async () => {
+      const home = folder('home')
+      const work = folder('work')
+      write(home, 'headless', 0, headless, work)
+      kept.forEach((start, i) => write(home, `kept${i}`, i + 1, start, work))
+      expect(await listed(home)).toEqual(kept.map((_, i) => `kept${i}`))
+    })
+
+    it('include one older than many headless ones and ones whose folder is gone', async () => {
+      const home = folder('home')
+      const work = folder('work')
+      for (let i = 0; i < 45; i++) write(home, `headless${i}`, i, headless, work)
+      for (let i = 45; i < 90; i++) write(home, `gone${i}`, i, 'cli', join(root, 'gone'))
+      write(home, 'kept', 90, 'cli', work)
+      expect(await listed(home)).toEqual(['kept'])
+    })
+
+    it('are at most 20, the newest', async () => {
+      const home = folder('home')
+      const work = folder('work')
+      for (let i = 0; i < 50; i++) write(home, `s${i}`, i, i % 2 ? headless : 'cli', work)
+      expect(await listed(home)).toEqual(Array.from({ length: 20 }, (_, i) => `s${i * 2}`))
+    })
+  })
+
+  it('leave a headless rollout of Codex to be found by its id', async () => {
+    const home = folder('home')
+    STARTED.Codex(home, 'run', 0, 'exec', folder('work'))
+    const sessions = join(home, '.codex', 'sessions')
+    expect(await codexSessionFile(sessions, 'run')).toMatch(/-run\.jsonl$/)
+  })
+
+  const SESSION_COLUMNS =
+    '(id text primary key, parent_id text, directory text not null, title text, time_updated integer not null, time_archived integer)'
 
   it('are the newest top-level sessions of OpenCode, with their titles', async () => {
     const file = join(root, 'sessions.db')
     const db = new DatabaseSync(file)
-    db.exec(
-      'create table session_v2 (id text primary key, parent_id text, directory text not null, title text, time_updated integer not null)',
-    )
-    const add = db.prepare('insert into session_v2 values (?, ?, ?, ?, ?)')
+    db.exec(`create table session_v2 ${SESSION_COLUMNS}`)
+    const add = db.prepare('insert into session_v2 values (?, ?, ?, ?, ?, null)')
     add.run('ses_1', null, '/a', 'Older', 1000)
     add.run('ses_2', null, '/b', null, 5000)
     add.run('ses_3', 'ses_1', '/a', 'A child', 9000)
@@ -422,6 +508,20 @@ describe('the sessions each harness has kept', () => {
     ])
     expect(await opencodeSessions(join(root, 'missing.db'))).toEqual([])
   })
+
+  it.each(['session_v2', 'session'])(
+    'leave out the archived sessions of the %s table of OpenCode, however many are newer',
+    async (table) => {
+      const file = join(root, `archived-${table}.db`)
+      const db = new DatabaseSync(file)
+      db.exec(`create table ${table} ${SESSION_COLUMNS}`)
+      const add = db.prepare(`insert into ${table} values (?, null, '/a', null, ?, ?)`)
+      add.run('kept', 1000, null)
+      for (let i = 0; i < 41; i++) add.run(`archived${i}`, 2000 + i, 3000)
+      db.close()
+      expect((await opencodeSessions(file)).map((s) => s.id)).toEqual(['kept'])
+    },
+  )
 
   it('are listed for every harness, without those whose folder is gone, at most so many', async () => {
     const here = folder('here')

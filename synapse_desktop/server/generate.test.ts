@@ -639,7 +639,14 @@ describe('the model of a headless session', () => {
       expect.arrayContaining(['-m', model]),
     )
     const opencode = agentCommand({ ...run, harness: 'Opencode', model }).args
-    expect(opencode.slice(0, 5)).toEqual(['run', '--standalone', '--auto', '-m', model])
+    expect(opencode.slice(0, 6)).toEqual([
+      'run',
+      '--standalone',
+      '--auto',
+      '--archived',
+      '-m',
+      model,
+    ])
     // The prompt is still the last argument, after the flag.
     expect(opencode.at(-1)).toContain('p')
   })
@@ -673,7 +680,7 @@ describe('the effort of a headless session', () => {
       model: 'prov/model',
       effort: 'high',
     }).args
-    expect(args.slice(3, 5)).toEqual(['-m', 'prov/model#high'])
+    expect(args.slice(4, 6)).toEqual(['-m', 'prov/model#high'])
     expect(args.at(-1)).toContain('p')
   })
 

@@ -313,7 +313,7 @@ pub fn agent_command(run: &AgentRun) -> Command {
                 } else {
                     Vec::new()
                 },
-                strings(&["--auto"]),
+                strings(&["--auto", "--archived"]),
                 model_and_effort(),
                 vec![together],
             ]
@@ -1040,7 +1040,7 @@ pub fn note_command(
                 } else {
                     Vec::new()
                 },
-                strings(&["--auto"]),
+                strings(&["--auto", "--archived"]),
                 plan.args.clone(),
                 model_and_effort(),
                 vec![prompt.to_string()],

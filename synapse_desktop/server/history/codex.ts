@@ -1,9 +1,9 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { PastSession, Workspace } from '../../shared/transport.ts'
+import type { Workspace } from '../../shared/transport.ts'
 import type { Environment } from '../roots.ts'
 import type { HarnessHistory } from './history.ts'
-import { CANDIDATES, head, jsonLine, newestFirst, titleOf } from './order.ts'
+import { head, jsonLine, listedSessions, titleOf } from './order.ts'
 
 const TABLE = /^\[projects\.("(?:[^"\\]|\\.)*"|'[^']*')\]\s*(#.*)?$/
 const TRUSTED = /^trust_level\s*=\s*["']trusted["']\s*(#.*)?$/
@@ -41,15 +41,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-// What a rollout file says of its session in its first lines: the id and the folder, and the
-// first prompt, which is the first message of the user that is not context the harness added
-// (those are in tags).
+// What a rollout file says of its session in its first lines: the id and the folder, whether
+// it was started headless, and the first prompt, which is the first message of the user that is
+// not context the harness added (those are in tags).
 export function codexSessionHead(text: string): {
   id: string | null
   cwd: string | null
   title: string | null
+  headless: boolean
 } {
   let id: string | null = null
+  let headless = false
   let cwd: string | null = null
   let title: string | null = null
   for (const line of text.split('\n')) {
@@ -59,6 +61,7 @@ export function codexSessionHead(text: string): {
     if (record.type === 'session_meta') {
       if (typeof payload.id === 'string') id = payload.id
       if (typeof payload.cwd === 'string') cwd = payload.cwd
+      if (payload.source === 'exec') headless = true
     } else if (
       title === null &&
       record.type === 'response_item' &&
@@ -79,7 +82,7 @@ export function codexSessionHead(text: string): {
     }
     if (id !== null && cwd !== null && title !== null) break
   }
-  return { id, cwd, title }
+  return { id, cwd, title, headless }
 }
 
 // The newest rollout files, found by their folders of year, month and day and their names,
@@ -128,17 +131,15 @@ export function codexHistory({ env, home }: Environment): HarnessHistory {
       return codexWorkspaces(await readFile(file, 'utf8').catch(() => ''))
     },
     async sessions() {
-      const files = await newestRollouts(join(codexHome, 'sessions'), CANDIDATES)
-      const read = await Promise.all(
-        files.map(async (path): Promise<PastSession | null> => {
-          const { id, cwd, title } = codexSessionHead(await head(path, HEAD_BYTES).catch(() => ''))
-          const seen = await stat(path).catch(() => null)
-          return id === null || cwd === null
-            ? null
-            : { id, path: cwd, title, lastUsed: seen === null ? null : seen.mtime.toISOString() }
-        }),
-      )
-      return newestFirst(read.filter((s): s is PastSession => s !== null))
+      const files = await newestRollouts(join(codexHome, 'sessions'), Number.POSITIVE_INFINITY)
+      return listedSessions(files, async (path) => {
+        const { id, cwd, title, headless } = codexSessionHead(
+          await head(path, HEAD_BYTES).catch(() => ''),
+        )
+        if (id === null || cwd === null || headless) return null
+        const seen = await stat(path).catch(() => null)
+        return { id, path: cwd, title, lastUsed: seen === null ? null : seen.mtime.toISOString() }
+      })
     },
   }
 }

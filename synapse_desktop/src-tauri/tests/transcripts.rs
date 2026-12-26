@@ -386,7 +386,11 @@ async fn an_older_resumed_codex_session_is_found_by_id_and_read_from_the_start()
     let started = now();
     let id = "picked-session";
     let mine = rollout(&rig, "01", &format!("old-{id}"), "/before", started);
-    let first = json!({ "type": "session_meta", "payload": { "id": id, "cwd": "/before" } });
+    // A headless session, which the resume list leaves out, is still found by its id.
+    let first = json!({
+        "type": "session_meta",
+        "payload": { "id": id, "cwd": "/before", "source": "exec" },
+    });
     let earlier = r#"{"type":"response_item","old":true}"#;
     let later = r#"{"type":"response_item","old":false}"#;
     put(&mine, &format!("{first}\n{earlier}\n"));
