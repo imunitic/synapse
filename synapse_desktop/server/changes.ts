@@ -22,6 +22,7 @@ import {
   MAX_PATCH_BYTES,
   type ChangedFileBytes,
   type Commit,
+  type BranchList,
   type CommitLog,
   type FolderChanges,
   type FolderPosition,
@@ -397,9 +398,41 @@ async function searchCommits(
   return first.length === 0 || head === undefined ? log : { ...log, named: head }
 }
 
+// The most branches a list holds.
+const MAX_BRANCHES = 500
+
+export async function branchList(folder: string): Promise<BranchList> {
+  if (!(await inRepository(folder))) return { branches: [] }
+  const found = await git(folder, [
+    'for-each-ref',
+    '--sort=-committerdate',
+    `--count=${String(MAX_BRANCHES)}`,
+    '--format=%(HEAD)%00%(committerdate:iso-strict)%00%(refname:lstrip=2)',
+    'refs/heads',
+  ])
+  if (found.code !== 0) {
+    throw new HostError('unavailable', `git for-each-ref failed: ${found.stderr.trim()}`)
+  }
+  const branches = found.stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [head = '', time = '', name = ''] = line.split('\0')
+      return { name, time, current: head === '*' }
+    })
+  return { branches }
+}
+
+// Whether a query is the whole name of a local branch.
+async function isBranch(folder: string, query: string): Promise<boolean> {
+  const found = await git(folder, ['show-ref', '--verify', '--quiet', `refs/heads/${query}`])
+  return found.code === 0
+}
+
 // The commits of HEAD, newest first along the first parent, at most `limit`; with `before`, those
 // after that one. A merge is one commit of the branch; what it brought in is not listed, and its
-// lines are counted against its first parent. With `query`, only those that match it.
+// lines are counted against its first parent. A `query` that names a local branch lists that
+// branch's commits in place of HEAD's; with any other, only those of HEAD that match it.
 export async function commitLog(
   folder: string,
   limit: number,
@@ -412,8 +445,10 @@ export async function commitLog(
     throw new HostError('bad_request', 'the query holds a NUL or a line break')
   }
   if (!(await inRepository(folder))) return { repository: false, commits: [], more: false }
-  if (query !== undefined) return searchCommits(folder, query, limit, before)
-  const head = await git(folder, ['rev-parse', '--verify', '--quiet', 'HEAD'])
+  const branch = query !== undefined && (await isBranch(folder, query)) ? query : null
+  if (query !== undefined && branch === null) return searchCommits(folder, query, limit, before)
+  const tip = branch === null ? 'HEAD' : `refs/heads/${branch}`
+  const head = await git(folder, ['rev-parse', '--verify', '--quiet', tip])
   if (head.code !== 0) return { repository: true, commits: [], more: false }
   // One more than asked for says whether there are more; `before` itself comes first and is dropped.
   const count = limit + 1 + (before === undefined ? 0 : 1)
@@ -426,10 +461,10 @@ export async function commitLog(
     LOG_FORMAT,
     '-n',
     String(count),
-    before ?? 'HEAD',
+    before ?? tip,
     '--',
   ])
-  if (log.code !== 0) throw noCommit(before ?? 'HEAD')
+  if (log.code !== 0) throw noCommit(before ?? tip)
   const commits = parseCommits(log.stdout)
   const listed = before === undefined ? commits : commits.slice(1)
   return { repository: true, commits: listed.slice(0, limit), more: listed.length > limit }

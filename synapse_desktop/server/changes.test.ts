@@ -19,6 +19,7 @@ import {
   changedFile,
   changesSince,
   commitChanges,
+  branchList,
   commitLog,
   folderPosition,
   GIT_BASE_ARGS,
@@ -593,20 +594,47 @@ describe('commitLog with a query', () => {
       expect(log.commits, query).toEqual([])
     }
     // One off the branch, with its own lines.
-    for (const query of ['side', side.slice(0, 10)]) {
+    for (const query of [side, side.slice(0, 10)]) {
       const log = await commitLog(dir, 10, undefined, query)
       expect(log.named, query).toMatchObject({ hash: side, subject: 'on side', added: 2 })
       expect(log.commits, query).toEqual([])
     }
   })
 
-  it('gives both the branch of a name and the commits that hold it as text', async () => {
-    await commitOf('release notes', { 'b.txt': 'b\n' })
-    git('branch', 'release', 'HEAD~1')
-    await commitOf('after the release', { 'c.txt': 'c\n' })
-    const log = await commitLog(dir, 10, undefined, 'release')
-    expect(log.named?.subject).toBe('first')
-    expect(log.commits.map((c) => c.subject)).toEqual(['after the release', 'release notes'])
+  it('lists the commits of a branch it names in place of those of HEAD, a page at a time', async () => {
+    const main = branch()
+    git('checkout', '-q', '-b', 'release')
+    await commitOf('one', { 'b.txt': '1\n' })
+    await commitOf('two', { 'b.txt': '2\n' })
+    git('checkout', '-q', main)
+    await commitOf('release notes', { 'c.txt': 'c\n' })
+    const first = await commitLog(dir, 2, undefined, 'release')
+    expect(first.commits.map((c) => c.subject)).toEqual(['two', 'one'])
+    expect(first).not.toHaveProperty('named')
+    expect(first.more).toBe(true)
+    const next = await commitLog(dir, 2, first.commits[1]?.hash, 'release')
+    expect(next.commits.map((c) => c.subject)).toEqual(['first'])
+    expect(await headPosition(dir)).toBe(main)
+  })
+
+  it('lists the local branches, newest first, and which is checked out', async () => {
+    const main = branch()
+    git('branch', 'old')
+    git('checkout', '-q', '-b', 'feature/new')
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'later'], {
+      cwd: dir,
+      env: { ...process.env, GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' },
+    })
+    git('checkout', '-q', main)
+    const { branches } = await branchList(dir)
+    expect(branches[0]).toMatchObject({ name: 'feature/new', current: false })
+    expect(branches.map((b) => [b.name, b.current]).sort()).toEqual(
+      [
+        ['feature/new', false],
+        [main, true],
+        ['old', false],
+      ].sort(),
+    )
   })
 
   it('reads no range, excluded revision or search by pattern as a commit-ish', async () => {
@@ -636,7 +664,7 @@ describe('commitLog with a query', () => {
     await commitOf('page three', { 'b.txt': '3\n' })
     await commitOf('page four', { 'b.txt': '4\n' })
     await commitOf('page five', { 'b.txt': '5\n' })
-    git('branch', 'page', two)
+    git('tag', 'page', two)
     const first = await commitLog(dir, 2, undefined, 'page')
     expect(first.named?.hash).toBe(two)
     expect(first.commits.map((c) => c.subject)).toEqual(['page five', 'page four'])

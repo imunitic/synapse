@@ -4658,6 +4658,37 @@ a img.viewable {
 }
 
 /* The Git tab: the commits of a repository's branch, and one commit */
+.git-branches {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.git-branch {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.git-branch:hover,
+.git-branch:focus-visible {
+  background: var(--raised);
+}
+
+.git-branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .git-commits {
   flex: 1;
   min-height: 0;

@@ -7,8 +7,8 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use synapse_desktop_host::changes::{
-    changed_file, changes_since, commit_changes, commit_log, folder_position, head_position,
-    head_tree, snapshot_tree, GIT_BASE_ARGS, MAX_FILE_BYTES,
+    branch_list, changed_file, changes_since, commit_changes, commit_log, folder_position,
+    head_position, head_tree, snapshot_tree, GIT_BASE_ARGS, MAX_FILE_BYTES,
 };
 use synapse_desktop_host::messages::{AddedFile, CommitLog, FolderPosition};
 use synapse_desktop_host::open_file::{
@@ -791,7 +791,7 @@ async fn the_commit_a_commit_ish_stands_for_is_named_and_listed_only_there() {
         assert!(log.commits.is_empty(), "{query}");
     }
     // One off the branch, with its own lines.
-    for query in ["side", &side[..10]] {
+    for query in [side.as_str(), &side[..10]] {
         let log = search(dir.path(), query).await;
         let named = log.named.unwrap();
         assert_eq!(
@@ -804,14 +804,43 @@ async fn the_commit_a_commit_ish_stands_for_is_named_and_listed_only_there() {
 }
 
 #[tokio::test]
-async fn a_name_that_is_a_branch_and_text_gives_both() {
+async fn a_name_of_a_branch_lists_its_commits_in_place_of_those_of_head() {
     let dir = repository();
-    commit_of(dir.path(), "release notes", &[("b.txt", "b\n")]);
-    git(dir.path(), &["branch", "release", "HEAD~1"]);
-    commit_of(dir.path(), "after the release", &[("c.txt", "c\n")]);
-    let log = search(dir.path(), "release").await;
-    assert_eq!(subjects(&log), ["after the release", "release notes"]);
-    assert_eq!(log.named.unwrap().subject, "first");
+    let main = branch(dir.path());
+    git(dir.path(), &["checkout", "-q", "-b", "release"]);
+    commit_of(dir.path(), "one", &[("b.txt", "1\n")]);
+    commit_of(dir.path(), "two", &[("b.txt", "2\n")]);
+    git(dir.path(), &["checkout", "-q", &main]);
+    commit_of(dir.path(), "release notes", &[("c.txt", "c\n")]);
+    let first = commit_log(dir.path(), 2, None, Some("release"))
+        .await
+        .unwrap();
+    assert_eq!(subjects(&first), ["two", "one"]);
+    assert!(first.more && first.named.is_none());
+    let last = &first.commits[1].hash;
+    let next = commit_log(dir.path(), 2, Some(last), Some("release"))
+        .await
+        .unwrap();
+    assert_eq!(next.commits.len(), 1);
+    assert_eq!(branch(dir.path()), main);
+}
+
+#[tokio::test]
+async fn the_branches_are_the_local_ones_with_the_one_checked_out_marked() {
+    let dir = repository();
+    let main = branch(dir.path());
+    git(dir.path(), &["branch", "feature/old"]);
+    let mut branches: Vec<(String, bool)> = branch_list(dir.path())
+        .await
+        .unwrap()
+        .branches
+        .into_iter()
+        .map(|b| (b.name, b.current))
+        .collect();
+    branches.sort();
+    let mut expected = vec![("feature/old".to_string(), false), (main, true)];
+    expected.sort();
+    assert_eq!(branches, expected);
 }
 
 #[tokio::test]
@@ -845,7 +874,7 @@ async fn matches_are_paged_and_the_named_commit_is_on_the_first_page_only_and_in
     commit_of(dir.path(), "page three", &[("b.txt", "3\n")]);
     commit_of(dir.path(), "page four", &[("b.txt", "4\n")]);
     commit_of(dir.path(), "page five", &[("b.txt", "5\n")]);
-    git(dir.path(), &["branch", "page", &two]);
+    git(dir.path(), &["tag", "page", &two]);
     let first = commit_log(dir.path(), 2, None, Some("page")).await.unwrap();
     assert_eq!(subjects(&first), ["page five", "page four"]);
     assert!(first.more);

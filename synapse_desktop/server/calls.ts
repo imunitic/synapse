@@ -43,6 +43,7 @@ import {
 import {
   changedFile,
   changesSince,
+  branchList,
   commitChanges,
   commitLog,
   folderPosition,
@@ -624,6 +625,11 @@ const handlers: Handlers = {
   async 'changes.log'({ folder, limit, before, query }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     return commitLog(folder, limit, before, query)
+  },
+
+  async 'changes.branches'({ folder }) {
+    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
+    return branchList(folder)
   },
 
   async 'changes.commit'({ folder, commit, path }) {

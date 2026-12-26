@@ -513,6 +513,7 @@ export function Shell() {
                       onSearch: (query) => dispatch({ type: 'setGitQuery', owner, query }),
                       onLoadMore: commits.loadMore,
                       onRefresh: commits.refresh,
+                      loadBranches: commits.loadBranches,
                     }
               }
             />

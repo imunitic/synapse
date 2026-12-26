@@ -91,6 +91,14 @@ export const commitLogSchema = z.object({
   named: commitSchema.optional(),
 })
 
+// The local branches of a folder's repository, the one with the newest commit first. `current` is the
+// one checked out in the folder; `time` is that of the branch's last commit, ISO 8601.
+export const branchListSchema = z.object({
+  branches: z.array(z.object({ name: z.string(), time: z.string(), current: z.boolean() })),
+})
+
+export type BranchList = z.infer<typeof branchListSchema>
+export type Branch = BranchList['branches'][number]
 export type Commit = z.infer<typeof commitSchema>
 export type CommitLog = z.infer<typeof commitLogSchema>
 
