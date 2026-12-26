@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use support::environment;
+use synapse_desktop_host::environment::Environment;
 use synapse_desktop_host::history::{
     claude_session_head, claude_sessions_of, claude_workspaces, claude_workspaces_of,
     codex_session_head, codex_sessions_of, codex_workspaces, codex_workspaces_of, list_sessions,
@@ -173,7 +174,7 @@ fn a_claude_session_file_says_its_folder_and_the_last_title_the_harness_gave_it(
         + &line(json!({ "type": "user", "cwd": "/work/two" }));
     assert_eq!(
         claude_session_head(&text),
-        (Some("/work/one".into()), Some("Better title".into()))
+        (Some("/work/one".into()), Some("Better title".into()), false)
     );
 }
 
@@ -183,7 +184,7 @@ fn the_last_prompt_is_the_title_when_there_is_none_and_a_long_or_cut_line_is_not
         + &line(json!({ "type": "last-prompt", "lastPrompt": "fix\nthe   bug" }));
     assert_eq!(
         claude_session_head(&text),
-        (Some("/w".into()), Some("fix the bug".into()))
+        (Some("/w".into()), Some("fix the bug".into()), false)
     );
 
     let long =
@@ -191,9 +192,9 @@ fn the_last_prompt_is_the_title_when_there_is_none_and_a_long_or_cut_line_is_not
     let cut = r#"{"type":"ai-title","aiTitle":"Cut of"#;
     assert_eq!(
         claude_session_head(&(long + &line(json!({ "cwd": "/short" })) + cut)),
-        (Some("/short".into()), None)
+        (Some("/short".into()), None, false)
     );
-    assert_eq!(claude_session_head("not json\n"), (None, None));
+    assert_eq!(claude_session_head("not json\n"), (None, None, false));
 }
 
 #[test]
@@ -308,16 +309,17 @@ fn a_codex_rollout_says_its_id_its_folder_and_the_first_prompt_that_is_not_conte
         (
             Some("abc".into()),
             Some("/work".into()),
-            Some("check the design".into())
+            Some("check the design".into()),
+            false
         )
     );
     assert_eq!(
         codex_session_head(&(rollout_meta("abc", "/work") + &context)),
-        (Some("abc".into()), Some("/work".into()), None)
+        (Some("abc".into()), Some("/work".into()), None, false)
     );
     assert_eq!(
         codex_session_head(&user_message("hi")),
-        (None, None, Some("hi".into()))
+        (None, None, Some("hi".into()), false)
     );
     let reply = line(json!({
         "type": "response_item",
@@ -370,6 +372,124 @@ fn the_newest_rollout_files_of_codex_are_listed_the_newest_day_first() {
         ]
     );
     assert_eq!(found[0].last_used.as_deref(), Some(iso(MAR_2).as_str()));
+}
+
+/// Writes a session file of a harness, `age` places from the newest, started as `start` says and
+/// held in `cwd`.
+type Write = fn(home: &Path, id: &str, age: i64, start: Option<&str>, cwd: &Path);
+
+fn claude_started(home: &Path, id: &str, age: i64, start: Option<&str>, cwd: &Path) {
+    let projects = home.join(".claude/projects/-work");
+    fs::create_dir_all(&projects).unwrap();
+    let file = projects.join(format!("{id}.jsonl"));
+    let mut record = json!({ "type": "user", "cwd": cwd });
+    if let Some(start) = start {
+        record["entrypoint"] = json!(start);
+    }
+    fs::write(&file, line(record)).unwrap();
+    set_file_mtime(&file, at(MAR_1 - age)).unwrap();
+}
+
+fn codex_started(home: &Path, id: &str, age: i64, start: Option<&str>, cwd: &Path) {
+    let day = home.join(".codex/sessions/2026/03/01");
+    fs::create_dir_all(&day).unwrap();
+    // The name starts with the time, so that a newer file sorts later.
+    let file = day.join(format!("rollout-{:06}-{id}.jsonl", 100_000 - age));
+    let mut payload = json!({ "id": id, "cwd": cwd });
+    if let Some(start) = start {
+        payload["source"] = json!(start);
+    }
+    fs::write(
+        &file,
+        line(json!({ "type": "session_meta", "payload": payload })),
+    )
+    .unwrap();
+    set_file_mtime(&file, at(MAR_1 - age)).unwrap();
+}
+
+struct Harness {
+    name: &'static str,
+    write: Write,
+    sessions: fn(&Environment) -> Vec<PastSession>,
+    headless: &'static str,
+    kept: &'static [Option<&'static str>],
+}
+
+const HARNESSES: &[Harness] = &[
+    Harness {
+        name: "Claude",
+        write: claude_started,
+        sessions: claude_sessions_of,
+        headless: "sdk-cli",
+        kept: &[Some("cli"), None],
+    },
+    Harness {
+        name: "Codex",
+        write: codex_started,
+        sessions: codex_sessions_of,
+        headless: "exec",
+        kept: &[Some("cli"), Some("vscode"), None],
+    },
+];
+
+impl Harness {
+    fn listed(&self, home: &Path) -> Vec<String> {
+        (self.sessions)(&environment(home, &[]))
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    }
+}
+
+#[test]
+fn headless_sessions_are_left_out_and_the_others_kept() {
+    for harness in HARNESSES {
+        let root = tempdir().unwrap();
+        let home = folder(&root, "home");
+        let work = folder(&root, "work");
+        (harness.write)(&home, "headless", 0, Some(harness.headless), &work);
+        let mut expected = Vec::new();
+        for (i, start) in harness.kept.iter().enumerate() {
+            let id = format!("kept{i}");
+            (harness.write)(&home, &id, i as i64 + 1, *start, &work);
+            expected.push(id);
+        }
+        assert_eq!(harness.listed(&home), expected, "{}", harness.name);
+    }
+}
+
+#[test]
+fn a_session_older_than_many_headless_and_gone_ones_is_listed() {
+    for harness in HARNESSES {
+        let root = tempdir().unwrap();
+        let home = folder(&root, "home");
+        let work = folder(&root, "work");
+        for i in 0..45 {
+            let id = format!("headless{i}");
+            (harness.write)(&home, &id, i, Some(harness.headless), &work);
+        }
+        for i in 45..90 {
+            let id = format!("gone{i}");
+            (harness.write)(&home, &id, i, Some("cli"), &root.path().join("gone"));
+        }
+        (harness.write)(&home, "kept", 90, Some("cli"), &work);
+        assert_eq!(harness.listed(&home), vec!["kept"], "{}", harness.name);
+    }
+}
+
+#[test]
+fn at_most_20_sessions_are_listed_the_newest() {
+    for harness in HARNESSES {
+        let root = tempdir().unwrap();
+        let home = folder(&root, "home");
+        let work = folder(&root, "work");
+        for i in 0..50 {
+            let start = if i % 2 == 1 { harness.headless } else { "cli" };
+            (harness.write)(&home, &format!("s{i}"), i, Some(start), &work);
+        }
+        let expected: Vec<String> = (0..20).map(|i| format!("s{}", i * 2)).collect();
+        assert_eq!(harness.listed(&home), expected, "{}", harness.name);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -483,20 +603,20 @@ fn the_database_is_found_in_xdg_data_home_else_the_share_folder_of_the_home_fold
     );
 }
 
+const SESSION_COLUMNS: &str = "(id text primary key, parent_id text, directory text not null, title text, time_updated integer not null, time_archived integer)";
+
 #[test]
 fn the_newest_top_level_sessions_of_opencode_are_listed_with_their_titles() {
     let root = tempdir().unwrap();
     let file = root.path().join("sessions.db");
     let db = rusqlite::Connection::open(&file).unwrap();
-    db.execute_batch(
-        "create table session_v2 (id text primary key, parent_id text, directory text not null, title text, time_updated integer not null)",
-    )
-    .unwrap();
+    db.execute_batch(&format!("create table session_v2 {SESSION_COLUMNS}"))
+        .unwrap();
     for row in [
-        "('ses_1', null, '/a', 'Older', 1000)",
-        "('ses_2', null, '/b', null, 5000)",
-        "('ses_3', 'ses_1', '/a', 'A child', 9000)",
-        "('ses_4', null, '', 'No folder', 8000)",
+        "('ses_1', null, '/a', 'Older', 1000, null)",
+        "('ses_2', null, '/b', null, 5000, null)",
+        "('ses_3', 'ses_1', '/a', 'A child', 9000, null)",
+        "('ses_4', null, '', 'No folder', 8000, null)",
     ] {
         db.execute(&format!("insert into session_v2 values {row}"), [])
             .unwrap();
@@ -519,6 +639,30 @@ fn the_newest_top_level_sessions_of_opencode_are_listed_with_their_titles() {
             },
         ]
     );
+}
+
+#[test]
+fn archived_sessions_of_opencode_are_left_out_however_many_are_newer() {
+    let root = tempdir().unwrap();
+    for table in ["session_v2", "session"] {
+        let file = root.path().join(format!("archived-{table}.db"));
+        let db = rusqlite::Connection::open(&file).unwrap();
+        db.execute_batch(&format!("create table {table} {SESSION_COLUMNS}"))
+            .unwrap();
+        let add = format!("insert into {table} values (?1, null, '/a', null, ?2, ?3)");
+        db.execute(&add, rusqlite::params!["kept", 1000, None::<i64>])
+            .unwrap();
+        for i in 0..41 {
+            db.execute(
+                &add,
+                rusqlite::params![format!("archived{i}"), 2000 + i, 3000],
+            )
+            .unwrap();
+        }
+        drop(db);
+        let ids: Vec<String> = opencode_sessions(&file).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec!["kept"], "{table}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

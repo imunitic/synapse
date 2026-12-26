@@ -311,6 +311,7 @@ export function noteCommand(
           '--standalone',
           ...(stream ? ['--format', 'json'] : []),
           '--auto',
+          '--archived',
           ...plan.args,
           ...modelArgs(harness, model, effort),
           prompt,

@@ -101,6 +101,7 @@ export function agentCommand({
           '--standalone',
           ...(onLine === undefined ? [] : ['--format', 'json']),
           '--auto',
+          '--archived',
           ...modelArgs(harness, model, effort),
           together,
         ],
