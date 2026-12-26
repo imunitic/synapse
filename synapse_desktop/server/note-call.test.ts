@@ -417,6 +417,7 @@ describe('a run that can be stopped', () => {
   it('still works without an id: no signal, no line handler', async () => {
     const { context, sessions } = contextFor(['Index.md\n', 'Index.md\na.md\n'], ok('a.md\n'))
     await handleMessage('agent.run', { kind: 'note', what: 'note', prompt: 'x' }, context)
+    expect(sessions[0]?.env.SYNAPSE_VAULT_ONLY_NOTE).toBeUndefined()
     expect(sessions[0]?.signal).toBeUndefined()
     expect(sessions[0]?.onLine).toBeUndefined()
   })
@@ -438,6 +439,14 @@ describe('the run of a note edit', () => {
   }
   const edit = (context: Context, extra: object = {}) =>
     handleMessage('agent.run', { kind: 'note-edit', path: 'a.md', prompt: 'x', ...extra }, context)
+
+  it('confines the session of every harness to the note it changes', async () => {
+    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
+      const { context, sessions } = editContext(false)
+      await failure(edit(context, { harness }))
+      expect(sessions[0]?.env.SYNAPSE_VAULT_ONLY_NOTE).toBe('a.md')
+    }
+  })
 
   it('gives every harness a signal and a line handler that publishes to the run', async () => {
     for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {

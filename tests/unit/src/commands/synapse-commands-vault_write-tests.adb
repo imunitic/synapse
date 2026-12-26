@@ -6,6 +6,7 @@ with Synapse.Adapters.Projects;
 with Synapse.Adapters.Work_Dirs;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Store;
+with Synapse.Commands.Vault_Read;
 with Synapse.Commands.Vault_Usage;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
@@ -912,6 +913,150 @@ package body Synapse.Commands.Vault_Write.Tests is
          raise;
    end A_Brain_That_Cannot_Be_Written_Changes_Nothing;
 
+   Only : constant String := "SYNAPSE_VAULT_ONLY_NOTE";
+
+   Refused : constant String := "only n.md may be written (" & Only & ")";
+
+   --  A vault of two notes, `n.md` the only one that may be written.
+   procedure Restrict (F : in out Fixture; Dir : Scratch) is
+   begin
+      Use_Vault (F, Dir);
+      F.Vars.Set (Only, "n.md");
+      Put (Dir, "n.md", Note);
+      Put (Dir, "other.md", "see [[n]]" & LF & Note);
+   end Restrict;
+
+   procedure Every_Change_Of_Another_Note_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      Other : constant String := "see [[n]]" & LF & Note;
+
+      --  Code of a command on another note, and what it said.
+      procedure Check (Code : Exit_Code; Message, What : String) is
+      begin
+         Assert (Code = 1, What & ": code");
+         Assert
+           (F.Console.Err_Text = "synapse-vault: " & Message & LF,
+            What & ": " & F.Console.Err_Text);
+         Assert (F.Console.Out_Text = "", What & ": nothing printed");
+         Assert (Read (Dir, "other.md") = Other, What & ": unchanged");
+         Assert (Read (Dir, "n.md") = Note, What & ": no link rewritten");
+         Assert
+           (not Ada.Directories.Exists (Path (Dir, "vault/new.md")),
+            What & ": no file");
+         Assert
+           (Commit_Count (Path (Dir, "vault")) = 0, What & ": no commit");
+         F.Console.Clear;
+      end Check;
+   begin
+      Restrict (F, Dir);
+      F.Vars.Set ("SYNAPSE_VAULT_INTEGRATIONS", "git");
+      F.Console.Set_Stdin ("x" & LF);
+      Check
+        (Run_Write (Env (F), Args ("other.md")),
+         "write rejected (403): " & Refused, "write");
+      F.Console.Set_Stdin ("x" & LF);
+      Check
+        (Run_Write (Env (F), Args ("new.md")),
+         "write rejected (403): " & Refused, "write of a new note");
+      F.Console.Set_Stdin ("x" & LF);
+      Check
+        (Run_Write (Env (F), Args ("./n.md")),
+         "write rejected (403): " & Refused, "another spelling");
+      F.Console.Set_Stdin ("x" & LF);
+      Check
+        (Run_Patch (Env (F), Args ("other.md", "--heading", "A::Sub")),
+         "write rejected (403): " & Refused, "patch");
+      Check
+        (Run_Edit (Env (F), Args ("other.md", "--old", "keep")),
+         "write rejected (403): " & Refused, "edit");
+      Check
+        (Run_Rename (Env (F), Args ("other.md", "new.md")), Refused, "rename");
+      Check
+        (Run_Rename (Env (F), Args ("n.md", "other.md")), Refused,
+         "rename onto another note");
+      Check (Run_Delete (Env (F), Args ("other.md")), Refused, "delete");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Every_Change_Of_Another_Note_Is_Refused;
+
+   procedure The_One_Note_May_Be_Changed (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Restrict (F, Dir);
+      F.Console.Set_Stdin (Note);
+      Assert (Run_Write (Env (F), Args ("n.md")) = 0, "write");
+      F.Console.Set_Stdin ("new" & LF);
+      Assert
+        (Run_Patch (Env (F), Args ("n.md", "--heading", "A::Sub")) = 0,
+         "patch");
+      Assert (Run_Edit (Env (F), Args ("n.md", "--old", "keep")) = 0, "edit");
+      Assert
+        (Run_Rename (Env (F), Args ("n.md", "m.md")) = 0,
+         "rename: " & F.Console.Err_Text);
+      Assert
+        (Ada.Strings.Fixed.Index (Read (Dir, "other.md"), "see [[m]]") > 0,
+         "the link follows");
+      F.Vars.Set (Only, "m.md");
+      Assert (Run_Delete (Env (F), Args ("m.md")) = 0, "delete");
+      Assert (not Ada.Directories.Exists (Path (Dir, "vault/m.md")), "gone");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_One_Note_May_Be_Changed;
+
+   procedure Another_Note_Can_Still_Be_Read (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Restrict (F, Dir);
+      Assert
+        (Synapse.Commands.Vault_Read.Run_Read (Env (F), Args ("other.md")) = 0,
+         "read: " & F.Console.Err_Text);
+      Assert
+        (F.Console.Out_Text = "see [[n]]" & LF & Note,
+         "its text: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Another_Note_Can_Still_Be_Read;
+
+   procedure An_Empty_Or_Configured_Value_Restricts_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Vault (F, Dir);
+      F.Console.Set_Stdin ("x");
+      F.Vars.Set (Only, "");
+      Assert (Run_Write (Env (F), Args ("a.md")) = 0, "empty");
+      Put_Config (Dir, "synapse.conf", Only & "=n.md" & LF);
+      F.Vars.Set (Only, "");
+      Assert
+        (Run_Write (Env (F), Args ("b.md")) = 0, "the configuration file");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end An_Empty_Or_Configured_Value_Restricts_Nothing;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -1016,6 +1161,18 @@ package body Synapse.Commands.Vault_Write.Tests is
       Register_Routine
         (T, A_Brain_That_Cannot_Be_Written_Changes_Nothing'Access,
          "A brain that cannot be written changes nothing");
+      Register_Routine
+        (T, Every_Change_Of_Another_Note_Is_Refused'Access,
+         "Every change of another note is refused");
+      Register_Routine
+        (T, The_One_Note_May_Be_Changed'Access,
+         "The one note may be changed");
+      Register_Routine
+        (T, Another_Note_Can_Still_Be_Read'Access,
+         "Another note can still be read");
+      Register_Routine
+        (T, An_Empty_Or_Configured_Value_Restricts_Nothing'Access,
+         "An empty or configured value restricts nothing");
    end Register_Tests;
 
 end Synapse.Commands.Vault_Write.Tests;

@@ -6,7 +6,9 @@ import {
   noteOutline,
   outlineTree,
   pairHeadings,
+  titleSection,
   parseDocMap,
+  singlePath,
   visibleTitle,
 } from './outline.ts'
 
@@ -76,6 +78,14 @@ describe('duplicate paths', () => {
   it('names a path two sibling headings share', () => {
     expect(duplicatePaths(twice)).toEqual(new Set(['A::Notes']))
     expect(duplicatePaths(parseDocMap(SAMPLE))).toEqual(new Set())
+  })
+
+  it('takes the nearest path above that one heading has', () => {
+    expect(singlePath(twice, 'A::Notes')).toBe('A')
+    expect(singlePath(twice, 'A::Notes::X')).toBe('A::Notes::X')
+    expect(singlePath(twice, null)).toBeNull()
+    const titles = parseDocMap('heading\tA\nheading\tA::B\nheading\tA\n')
+    expect(singlePath(titles, 'A')).toBeNull()
   })
 
   it('keeps both headings in the tree, a child under the earlier one', () => {
@@ -257,5 +267,20 @@ describe('headingPath', () => {
     expect(headingPath(headings, 'Notes')).toBe('Talk::Notes')
     expect(headingPath(headings, 'Approach::Notes')).toBe('Talk::Approach::Notes')
     expect(headingPath(headings, 'Nothing')).toBeNull()
+  })
+})
+
+describe('titleSection', () => {
+  const outline = parseDocMap('heading\tT\nheading\tT::Fix\n')
+
+  it('is the first heading when no rendered heading is paired with it', () => {
+    expect(titleSection(outline, ['T::Fix'])).toBe('T')
+    expect(titleSection(outline, [])).toBe('T')
+  })
+
+  it('is none when the first heading is in the body, is not level 1, or there is none', () => {
+    expect(titleSection(outline, ['T', 'T::Fix'])).toBeNull()
+    expect(titleSection([{ path: 'T::Fix', title: 'Fix', depth: 2 }], [])).toBeNull()
+    expect(titleSection([], [])).toBeNull()
   })
 })

@@ -13,8 +13,8 @@ type Shown =
   | { status: 'ready'; image: VaultImage }
   | { status: 'failed'; reason: string }
 
-// What each read came to once it settled, so an image shown again (the page renders its body
-// afresh) is shown at once instead of loading again.
+// What each read came to once it settled, so an image mounted for a file already read is shown
+// at once instead of loading again.
 const settled = new WeakMap<Promise<VaultImage>, Shown>()
 
 function failureReason(error: unknown): string {
@@ -33,10 +33,12 @@ export function NoteImage({
   cache: Map<string, Promise<VaultImage>>
 }): ReactNode {
   const path = resolveImagePath(notePath, address)
-  const [shown, setShown] = useState<Shown>(() => {
+  // What was last read, and for which file. It stays on the page while that file is read again.
+  const [last, setLast] = useState<{ path: string | null; shown: Shown }>(() => {
     const pending = path === null ? undefined : cache.get(path)
-    return (pending && settled.get(pending)) ?? { status: 'loading' }
+    return { path, shown: (pending && settled.get(pending)) ?? { status: 'loading' } }
   })
+  const shown: Shown = last.path === path ? last.shown : { status: 'loading' }
 
   const show = useShowPicture()
   const picture = (src: string | undefined) => (
@@ -57,20 +59,19 @@ export function NoteImage({
     }
     const known = settled.get(pending)
     if (known !== undefined) {
-      setShown(known)
+      setLast({ path, shown: known })
     } else {
       const read = pending
-      setShown({ status: 'loading' })
       read.then(
         (image) => {
           const next: Shown = { status: 'ready', image }
           settled.set(read, next)
-          if (current) setShown(next)
+          if (current) setLast({ path, shown: next })
         },
         (error: unknown) => {
           const next: Shown = { status: 'failed', reason: failureReason(error) }
           settled.set(read, next)
-          if (current) setShown(next)
+          if (current) setLast({ path, shown: next })
         },
       )
     }
@@ -92,7 +93,7 @@ export function NoteImage({
   }
   if (shown.status === 'failed') {
     return (
-      <span>
+      <span className="note-image-failed">
         {alt} <span className="note-image-missing muted small">{shown.reason}</span>
       </span>
     )

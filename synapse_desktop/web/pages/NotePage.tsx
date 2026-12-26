@@ -9,6 +9,8 @@ import {
   useReducer,
   useRef,
   useState,
+  type ComponentProps,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
@@ -30,7 +32,13 @@ import {
 import { outsideUrl } from '../domain/web-links.ts'
 import { noteSummary, schemaId, sectionTextOf } from '../domain/note-summary.ts'
 import { schemaRoles } from '../domain/schemas.ts'
-import { duplicatePaths, noteOutline, pairHeadings } from '../domain/outline.ts'
+import {
+  duplicatePaths,
+  noteOutline,
+  pairHeadings,
+  singlePath,
+  titleSection,
+} from '../domain/outline.ts'
 import { movedTo } from '../domain/opened.ts'
 import { recordOpened } from '../domain/recent.ts'
 import { isWide, setWide } from '../domain/wide-notes.ts'
@@ -41,16 +49,24 @@ import { RefreshButton } from '../components/RefreshButton.tsx'
 import { CodeBlock } from '../components/CodeBlock.tsx'
 import { CopyNoteId } from '../components/CopyNoteId.tsx'
 import { EditNote } from '../components/EditNote.tsx'
+import { useRunChoice } from '../components/RunChoice.tsx'
 import { WideSwitch } from '../components/WideSwitch.tsx'
 import { WebLink } from '../components/WebLink.tsx'
 import { PictureViewing } from '../components/ImageViewer.tsx'
 import { NoteImage } from '../components/NoteImage.tsx'
 import { NoteSearch } from '../components/NoteSearch.tsx'
+import { renderedText, selectedQuote } from '../components/selection-quote.ts'
 import { opensNoteSearch } from '../domain/note-search.ts'
 import { usePageVisible } from '../state/page-visible.tsx'
 import type { Page } from '../state/state.ts'
 import { addNoteComment } from '../state/note-reviews.ts'
-import { pendingHeading, registerNoteHeadings, takePendingHeading } from '../state/note-headings.ts'
+import { startNoteReview, useNoteEditWorking } from '../state/note-edits.ts'
+import {
+  pendingHeading,
+  publishNoteText,
+  registerNoteHeadings,
+  takePendingHeading,
+} from '../state/note-headings.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
 
@@ -89,14 +105,24 @@ function Property({ name, value }: { name: string; value: unknown }) {
 }
 
 // A box to write a comment in: Save keeps it in the note's review, Cancel or Esc drops it, and
-// Cmd or Ctrl+Enter saves.
+// Cmd or Ctrl+Enter saves. With `onSend` it also has Send now, on Cmd or Ctrl+Shift+Enter, which
+// is disabled while `sendDisabled`.
 function CommentBox({
   label,
+  quote,
+  style,
   onSave,
+  onSend,
+  sendDisabled = false,
   onCancel,
 }: {
   label: string
+  // The selected text the comment is on.
+  quote?: string
+  style?: CSSProperties
   onSave: (text: string) => void
+  onSend?: (text: string) => void
+  sendDisabled?: boolean
   onCancel: () => void
 }) {
   const [text, setText] = useState('')
@@ -108,12 +134,14 @@ function CommentBox({
       onCancel()
     } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !empty) {
       event.preventDefault()
-      onSave(text)
+      if (!event.shiftKey || onSend === undefined) onSave(text)
+      else if (!sendDisabled) onSend(text)
     }
   }
 
   return (
-    <section className="card note-comment-box" aria-label={label}>
+    <section className="card note-comment-box" aria-label={label} style={style}>
+      {quote !== undefined && <blockquote className="comment-quote">{quote}</blockquote>}
       <textarea
         rows={3}
         autoFocus
@@ -126,6 +154,16 @@ function CommentBox({
         <button className="primary" disabled={empty} onClick={() => onSave(text)}>
           Save
         </button>
+        {onSend !== undefined && (
+          <button
+            className="secondary"
+            title="Send only this comment to the agent (Cmd or Ctrl+Shift+Enter)"
+            disabled={empty || sendDisabled}
+            onClick={() => onSend(text)}
+          >
+            Send now
+          </button>
+        )}
         <button className="secondary" onClick={onCancel}>
           Cancel
         </button>
@@ -149,6 +187,59 @@ interface BodyHeadings {
 }
 
 const BodyHeadingsContext = createContext<BodyHeadings | null>(null)
+
+// What the images and links of the note body need from the page. It reaches them through a context,
+// so that their components stay the same ones and a render of the page does not remount them,
+// which would drop a selection that touches one.
+interface BodyLinks {
+  path: string
+  index: ReturnType<typeof nameIndex>
+  linked: ReadonlySet<string>
+  images: Map<string, Promise<VaultImage>>
+  onOpen: (page: Page) => void
+}
+
+const BodyLinksContext = createContext<BodyLinks | null>(null)
+
+function BodyImage({ src, alt }: ComponentProps<'img'>) {
+  const links = useContext(BodyLinksContext)
+  if (links === null) return null
+  return (
+    <NoteImage
+      notePath={links.path}
+      address={typeof src === 'string' ? src : ''}
+      alt={alt ?? ''}
+      cache={links.images}
+    />
+  )
+}
+
+function BodyLink({ href, children }: ComponentProps<'a'>) {
+  const links = useContext(BodyLinksContext)
+  if (links === null) return null
+  const target = wikilinkTarget(href ?? '')
+  if (target !== null) {
+    const where = resolveLink(links.index, target, links.linked)
+    return where === null ? (
+      <span className="muted" title="There is no such note">
+        {children}
+      </span>
+    ) : (
+      <a
+        href={`#${where}`}
+        className="wikilink"
+        onClick={(event) => {
+          event.preventDefault()
+          links.onOpen({ kind: 'note', path: where })
+        }}
+      >
+        {children}
+      </a>
+    )
+  }
+  const url = outsideUrl(href ?? '')
+  return url === '' ? <>{children}</> : <WebLink href={url}>{children}</WebLink>
+}
 
 // A heading of the note body, with a Comment button when it is paired with a doc-map path.
 function BodyHeading({
@@ -199,6 +290,8 @@ const BODY_COMPONENTS: Components = {
   h5: (props) => <BodyHeading level={5} {...props} />,
   h6: (props) => <BodyHeading level={6} {...props} />,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  img: BodyImage,
+  a: BodyLink,
 }
 
 function samePaths(a: ReadonlyMap<number, string | null>, b: ReadonlyMap<number, string | null>) {
@@ -231,6 +324,15 @@ function UnreadNote({
       </button>
     </div>
   )
+}
+
+// A quote of the body and where on the page its button and its comment box go.
+interface PlacedQuote {
+  quote: string
+  section: string | null
+  top: number
+  left: number
+  bodyLeft: number
 }
 
 // A note of the vault: its properties, its text, and the notes it links to and
@@ -297,14 +399,19 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
     [note.state],
   )
 
-  // The images of the note, read once each until the note is read again or another note is shown.
-  const images = useRef(new Map<string, Promise<VaultImage>>())
-  useEffect(() => images.current.clear(), [path])
+  // The images of the note, read once each until the note is read again. A new map is what makes
+  // the images already shown read their files again.
+  const [images, setImages] = useState(() => new Map<string, Promise<VaultImage>>())
+
+  const bodyLinks = useMemo<BodyLinks>(
+    () => ({ path, index, linked, images, onOpen }),
+    [path, index, linked, images, onOpen],
+  )
 
   // The note, the notes it links to and from, and the names links are matched with are read again
   // when the vault changes, since a note can be changed by another program, and on request.
   function readAgain() {
-    images.current.clear()
+    setImages(new Map())
     note.reload()
     outline.reload()
     links.reload()
@@ -367,6 +474,62 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
     [paths, shared, commentable, commenting, path],
   )
 
+  // The body's rendered text, which the review compares its quotes with.
+  useLayoutEffect(() => {
+    if (article.current === null) return
+    return publishNoteText(path, renderedText(article.current))
+  }, [path, note.state])
+
+  // Selected text of the body gets a Comment button under it, on the page that shows; `quoting`
+  // is the quote whose comment box is open. Both are placed from the page's corner.
+  const visible = usePageVisible()
+  const [selected, setSelected] = useState<PlacedQuote | null>(null)
+  const [quoting, setQuoting] = useState<PlacedQuote | null>(null)
+  useEffect(() => {
+    setSelected(null)
+    setQuoting(null)
+  }, [path])
+  const headingPaths = outline.state.status === 'ready' ? outline.state.data : null
+  const running = useNoteEditWorking(path)
+  const runChoice = useRunChoice(`note-review:${path}`)
+  // A run with a review of this one comment. When the run does not change the note, the comment
+  // joins the review, so that its text is kept.
+  function sendNow({ section, quote }: PlacedQuote, text: string) {
+    if (headingPaths === null) return
+    const comment = { section, quote, text }
+    const rendered = article.current === null ? null : renderedText(article.current)
+    const review = [{ ...comment, id: '' }]
+    const started = startNoteReview(path, review, headingPaths, rendered, runChoice, (ok) => {
+      if (!ok) addNoteComment(path, comment)
+    })
+    if (started) setQuoting(null)
+  }
+  useEffect(() => {
+    if (!visible || !commentable) return
+    function onSelection() {
+      const body = article.current
+      const root = page.current
+      const found = body === null ? null : selectedQuote(body, window.getSelection())
+      if (found === null || body === null || root === null) return setSelected(null)
+      const corner = root.getBoundingClientRect()
+      const headings = headingPaths ?? []
+      setSelected({
+        quote: found.quote,
+        section: singlePath(headings, found.section ?? titleSection(headings, paths.values())),
+        top: found.rect.bottom - corner.top + 4,
+        left: Math.max(0, found.rect.left - corner.left),
+        bodyLeft: body.getBoundingClientRect().left - corner.left,
+      })
+    }
+    // The selection can be there already: the effect runs again when the outline is read again.
+    onSelection()
+    document.addEventListener('selectionchange', onSelection)
+    return () => {
+      document.removeEventListener('selectionchange', onSelection)
+      setSelected(null)
+    }
+  }, [visible, commentable, headingPaths, paths])
+
   // A link that named a heading of this note: the page scrolls to it once the heading is paired
   // with its place in the body.
   useEffect(() => {
@@ -399,7 +562,6 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
   // The search, while it is open: how often it has been asked for, 0 when it is closed. Its keys
   // open it on the page that shows, unless something on the page took them for a search of its
   // own, as the Activity tab does.
-  const visible = usePageVisible()
   const [searchAsked, setSearchAsked] = useState(0)
   useEffect(() => {
     if (!visible) return
@@ -498,52 +660,43 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
       <PictureViewing>
         <article className="note-body markdown" ref={article}>
           <BodyHeadingsContext value={bodyHeadings}>
-            <Markdown
-              remarkPlugins={[remarkGfm]}
-              urlTransform={safeUrl}
-              components={{
-                ...BODY_COMPONENTS,
-                img({ src, alt }) {
-                  return (
-                    <NoteImage
-                      notePath={path}
-                      address={typeof src === 'string' ? src : ''}
-                      alt={alt ?? ''}
-                      cache={images.current}
-                    />
-                  )
-                },
-                a({ href, children }) {
-                  const target = wikilinkTarget(href ?? '')
-                  if (target !== null) {
-                    const where = resolveLink(index, target, linked)
-                    return where === null ? (
-                      <span className="muted" title="There is no such note">
-                        {children}
-                      </span>
-                    ) : (
-                      <a
-                        href={`#${where}`}
-                        className="wikilink"
-                        onClick={(event) => {
-                          event.preventDefault()
-                          onOpen({ kind: 'note', path: where })
-                        }}
-                      >
-                        {children}
-                      </a>
-                    )
-                  }
-                  const url = outsideUrl(href ?? '')
-                  return url === '' ? <>{children}</> : <WebLink href={url}>{children}</WebLink>
-                },
-              }}
-            >
-              {body}
-            </Markdown>
+            <BodyLinksContext value={bodyLinks}>
+              <Markdown
+                remarkPlugins={[remarkGfm]}
+                urlTransform={safeUrl}
+                components={BODY_COMPONENTS}
+              >
+                {body}
+              </Markdown>
+            </BodyLinksContext>
           </BodyHeadingsContext>
         </article>
       </PictureViewing>
+      {selected !== null && quoting === null && (
+        <button
+          className="secondary note-selection-comment"
+          style={{ top: selected.top, left: selected.left }}
+          // Pressing it must not end the selection, which would take the button away.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setQuoting(selected)}
+        >
+          Comment
+        </button>
+      )}
+      {quoting !== null && (
+        <CommentBox
+          label="Comment on the selected text"
+          quote={quoting.quote}
+          style={{ top: quoting.top, left: quoting.bodyLeft }}
+          onSave={(text) => {
+            addNoteComment(path, { section: quoting.section, quote: quoting.quote, text })
+            setQuoting(null)
+          }}
+          onSend={(text) => sendNow(quoting, text)}
+          sendDisabled={running || headingPaths === null}
+          onCancel={() => setQuoting(null)}
+        />
+      )}
       <div className="note-links">
         {links.state.status === 'ready' && links.state.data.length > 0 && (
           <section aria-label="Links">

@@ -148,6 +148,16 @@ test('says so when another note moved, which the agent was told not to touch', a
   await expect(result.getByRole('alert')).toContainText('which it was told not to')
 })
 
+test('synapse refuses the run a write of another note', async ({ page }) => {
+  await openTarget(page)
+  await change(page, 'Add a line and TOUCHRESTRICTED')
+  const result = page.getByRole('region', { name: 'What the change did' })
+  await expect(result).toContainText('The note is changed')
+  expect(readFileSync(join(vault, 'research', 'Other.md'), 'utf8')).toBe(OTHER)
+  await expect(result).not.toContainText('also moved')
+  await expect(result.getByRole('alert')).toHaveCount(0)
+})
+
 test('says why when the note was not changed, and keeps the box and what was typed', async ({
   page,
 }) => {

@@ -554,6 +554,10 @@ package body Synapse.Commands.Vault_Write is
          when Port.Store_Failure | Port.Unsafe_Node =>
             Complain (Env, Prog & ": rename failed" & LF);
             return 1;
+         when Port.Write_Refused                    =>
+            Complain
+              (Env, Prog & ": " & Support.Store_Resolve.Refusal (Stack) & LF);
+            return 1;
       end;
    end Run_Rename;
 
@@ -592,6 +596,10 @@ package body Synapse.Commands.Vault_Write is
             return 1;
          when Port.Store_Failure | Port.Unsafe_Node =>
             Complain (Env, Prog & ": delete failed" & LF);
+            return 1;
+         when Port.Write_Refused                    =>
+            Complain
+              (Env, Prog & ": " & Support.Store_Resolve.Refusal (Stack) & LF);
             return 1;
       end;
    end Run_Delete;

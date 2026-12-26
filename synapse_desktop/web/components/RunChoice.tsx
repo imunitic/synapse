@@ -1,7 +1,14 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { Harness } from '../../shared/transport.ts'
 import { useConfig } from '../state/config.tsx'
 import { useHarnesses } from '../state/diagnosis.tsx'
+import {
+  chooseRun,
+  chosenRunOf,
+  NO_CHOICE,
+  onRunChoiceChange,
+  type ChosenRun,
+} from '../state/run-choices.ts'
 import { TERMINAL_LABELS } from '../state/state.ts'
 import { EffortPicker } from './EffortPicker.tsx'
 import { ModelPicker } from './ModelPicker.tsx'
@@ -10,8 +17,9 @@ const HARNESSES: readonly Harness[] = ['Claude', 'Codex', 'Opencode']
 
 // What a run of an agent is asked to use. It begins as the settings say: the default harness, and
 // that harness's default model and effort. A choice made here is for this run only, and another
-// harness has other models and efforts, so choosing one drops the choice of both.
-export function useRunChoice(): {
+// harness has other models and efforts, so choosing one drops the choice of both. Places that give
+// the same `shared` key hold one choice between them.
+export function useRunChoice(shared?: string): {
   harness: Harness
   // The model chosen for this run, or null while it is the default of the harness.
   model: string | null
@@ -22,20 +30,22 @@ export function useRunChoice(): {
   chooseEffort: (effort: string | null) => void
 } {
   const { defaultHarness } = useHarnesses()
-  const [chosenHarness, setChosenHarness] = useState<Harness | null>(null)
-  const [model, setModel] = useState<string | null>(null)
-  const [effort, setEffort] = useState<string | null>(null)
+  const [own, setOwn] = useState<ChosenRun>(NO_CHOICE)
+  const kept = useSyncExternalStore(onRunChoiceChange, () =>
+    shared === undefined ? NO_CHOICE : chosenRunOf(shared),
+  )
+  const chosen = shared === undefined ? own : kept
+  const choose = (change: Partial<ChosenRun>) => {
+    if (shared === undefined) setOwn((current) => ({ ...current, ...change }))
+    else chooseRun(shared, change)
+  }
   return {
-    harness: chosenHarness ?? defaultHarness,
-    model,
-    effort,
-    chooseHarness: (harness) => {
-      setChosenHarness(harness)
-      setModel(null)
-      setEffort(null)
-    },
-    chooseModel: setModel,
-    chooseEffort: setEffort,
+    harness: chosen.harness ?? defaultHarness,
+    model: chosen.model,
+    effort: chosen.effort,
+    chooseHarness: (harness) => choose({ harness, model: null, effort: null }),
+    chooseModel: (model) => choose({ model }),
+    chooseEffort: (effort) => choose({ effort }),
   }
 }
 

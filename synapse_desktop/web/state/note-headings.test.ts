@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type NoteHeadings, noteHeadings, registerNoteHeadings } from './note-headings.ts'
+import {
+  type NoteHeadings,
+  noteHeadings,
+  noteText,
+  publishNoteText,
+  registerNoteHeadings,
+} from './note-headings.ts'
 
 function headings(): NoteHeadings {
   return { scrollTo: vi.fn(), comment: vi.fn() }
@@ -41,5 +47,28 @@ describe('note headings', () => {
     expect(noteHeadings('designs/a.md')).toBe(second)
     offSecond()
     expect(noteHeadings('designs/a.md')).toBeNull()
+  })
+})
+
+describe('note texts', () => {
+  it('keeps the rendered text of each note until its page drops it', () => {
+    expect(noteText('designs/a.md')).toBeNull()
+    const offA = publishNoteText('designs/a.md', 'First.')
+    const offB = publishNoteText('designs/b.md', '')
+    expect(noteText('designs/a.md')).toBe('First.')
+    expect(noteText('designs/b.md')).toBe('')
+    offA()
+    offB()
+    expect(noteText('designs/a.md')).toBeNull()
+    expect(noteText('designs/b.md')).toBeNull()
+  })
+
+  it('drops a text only when it is still the one kept', () => {
+    const offFirst = publishNoteText('designs/a.md', 'Same.')
+    const offSecond = publishNoteText('designs/a.md', 'Same.')
+    offFirst()
+    expect(noteText('designs/a.md')).toBe('Same.')
+    offSecond()
+    expect(noteText('designs/a.md')).toBeNull()
   })
 })

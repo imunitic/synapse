@@ -519,6 +519,46 @@ package body Synapse.Commands.Frontmatter.Tests is
          raise;
    end Set_Succeeds_When_The_Brain_Cannot_Be_Written;
 
+   procedure Set_Changes_Only_The_One_Note_That_May_Be_Written
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      Refused : constant String :=
+        "synapse-frontmatter: write rejected (403): only n.md may be written" &
+        " (SYNAPSE_VAULT_ONLY_NOTE)" & LF;
+
+      function Read (Name : String) return String is
+        (Adapters.File_Bytes.Read (Path (Dir, "vault/" & Name), 1_000_000));
+   begin
+      Use_Vault (F, Dir);
+      F.Vars.Set ("SYNAPSE_VAULT_ONLY_NOTE", "n.md");
+      Put (Dir, "n.md", Note);
+      Put (Dir, "other.md", Note);
+      Assert
+        (Run (Env (F), Args ("set", "other.md", "status", "DONE")) = 1,
+         "a field");
+      Assert (F.Console.Err_Text = Refused, F.Console.Err_Text);
+      F.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("set", "other.md", "--add-tag", "z")) = 1,
+         "a tag");
+      Assert (F.Console.Err_Text = Refused, F.Console.Err_Text);
+      Assert (Read ("other.md") = Note, "unchanged");
+      Assert
+        (Run (Env (F), Args ("set", "n.md", "status", "DONE")) = 0,
+         "the one note");
+      Assert
+        (Ada.Strings.Fixed.Index (Read ("n.md"), "status: DONE") > 0, "set");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Set_Changes_Only_The_One_Note_That_May_Be_Written;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -587,6 +627,9 @@ package body Synapse.Commands.Frontmatter.Tests is
       Register_Routine
         (T, Set_Succeeds_When_The_Brain_Cannot_Be_Written'Access,
          "Set succeeds when the brain cannot be written");
+      Register_Routine
+        (T, Set_Changes_Only_The_One_Note_That_May_Be_Written'Access,
+         "Set changes only the one note that may be written");
    end Register_Tests;
 
 end Synapse.Commands.Frontmatter.Tests;

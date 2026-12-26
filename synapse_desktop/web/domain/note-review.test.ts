@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { commentCounts, composeNoteReview, orphaned, type NoteComment } from './note-review.ts'
+import {
+  commentCounts,
+  composeNoteReview,
+  orphaned,
+  quoteGone,
+  type NoteComment,
+} from './note-review.ts'
 import type { OutlineHeading } from './outline.ts'
 
 const OUTLINE: OutlineHeading[] = [
@@ -22,6 +28,28 @@ describe('orphaned', () => {
       comment({ id: 'c', section: null }),
     ]
     expect(orphaned(comments, OUTLINE)).toEqual(new Set(['b']))
+  })
+})
+
+describe('quoteGone', () => {
+  const rendered = 'Evidence\nThe widget fails when the gadget is\nmissing.'
+
+  it('keeps a quote the rendered text has, and names one it has not', () => {
+    const comments = [
+      comment({ id: 'a', quote: 'The widget fails' }),
+      comment({ id: 'b', quote: 'The widget works' }),
+      comment({ id: 'c' }),
+    ]
+    expect(quoteGone(comments, rendered)).toEqual(new Set(['b']))
+  })
+
+  it('compares without regard to whitespace', () => {
+    const comments = [comment({ quote: 'gadget  is missing.' }), comment({ quote: 'Evidence The' })]
+    expect(quoteGone(comments, rendered)).toEqual(new Set())
+  })
+
+  it('names none while there is no rendered text', () => {
+    expect(quoteGone([comment({ quote: 'Anything.' })], null)).toEqual(new Set())
   })
 })
 
@@ -72,6 +100,57 @@ describe('composeNoteReview', () => {
       '1. Whole note\n   (This was about the section Target::Gone, which is no longer in the note.)\n   Fix it.\n\n',
     )
     expect(text).not.toContain('Section: Target::Gone')
+  })
+
+  it('sends the section and every line of the quote indented, then the comment', () => {
+    const text = composeNoteReview(
+      'a.md',
+      [comment({ quote: 'First line\nsecond line', text: 'Say more.' })],
+      OUTLINE,
+      'First line second line',
+    )
+    expect(text).toContain(
+      '1. Section: Target::Evidence\n   Quote:\n      First line\n      second line\n   Comment:\n   Say more.\n\n',
+    )
+    expect(text).not.toContain('no longer')
+  })
+
+  it('tells the agent to find the quote and change only it, once', () => {
+    const text = composeNoteReview(
+      'a.md',
+      [comment({ id: 'a', quote: 'One' }), comment({ id: 'b', quote: 'Two' })],
+      OUTLINE,
+    )
+    expect(text.split('find the place in the markdown yourself')).toHaveLength(2)
+    expect(text).toContain('Change the quoted text, and nothing else that the comment does not ask')
+  })
+
+  it('leaves comments without a quote as they are', () => {
+    const comments = [comment({ id: 'a' }), comment({ id: 'b', section: null })]
+    const text = composeNoteReview('a.md', comments, OUTLINE, 'Some text.')
+    expect(text).toBe(composeNoteReview('a.md', comments, OUTLINE))
+    expect(text).not.toMatch(/quote/i)
+    expect(text).toContain('2. Whole note\n   Say more.\n\n')
+  })
+
+  it('says that a quote is gone', () => {
+    const text = composeNoteReview('a.md', [comment({ quote: 'Old words' })], OUTLINE, 'New words')
+    expect(text).toContain(
+      '1. Section: Target::Evidence\n   (The quoted text is no longer in the note as it was.)\n   Quote:\n      Old words\n',
+    )
+  })
+
+  it('says that the section and the quote of a quoted comment are gone', () => {
+    const text = composeNoteReview(
+      'a.md',
+      [comment({ section: 'Target::Gone', quote: 'Old words' })],
+      OUTLINE,
+      'New words',
+    )
+    expect(text).toContain(
+      '1. Quoted text\n   (This was about the section Target::Gone, which is no longer in the note.)\n   (The quoted text is no longer in the note as it was.)\n',
+    )
+    expect(text).not.toContain('Whole note')
   })
 
   it('numbers the comments in order with a blank line between them', () => {

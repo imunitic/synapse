@@ -534,7 +534,8 @@ const CLAUDE_USAGE = join(import.meta.dirname, '..', 'shared', 'examples', '_usa
 
 // What the stub harness does when it is asked to change a note: it adds a line that holds
 // the description to the note named in the prompt, or changes nothing, or also moves the
-// date of another note, as the description says.
+// date of another note, as the description says. TOUCHOTHER writes the other note without
+// the one-note restriction, as a file tool would; TOUCHRESTRICTED writes it under it.
 const EDIT_STUB =
   String.raw`#!/bin/sh
 prompt="$1"
@@ -552,10 +553,13 @@ tmp=$(mktemp)
 synapse vault-read "$path" > "$tmp"
 printf '\nStub edit: %s\n' "$desc" >> "$tmp"
 synapse vault-write "$path" < "$tmp"
+move_other() {
+  synapse vault-read "research/Other.md" | sed 's/^updated: .*/updated: 2099-01-01T00:00:00+00:00/' > "$tmp"
+  "$@" synapse vault-write "research/Other.md" < "$tmp"
+}
 case "$desc" in
-  *TOUCHOTHER*)
-    synapse vault-read "research/Other.md" | sed 's/^updated: .*/updated: 2099-01-01T00:00:00+00:00/' > "$tmp"
-    synapse vault-write "research/Other.md" < "$tmp" ;;
+  *TOUCHOTHER*) move_other env -u SYNAPSE_VAULT_ONLY_NOTE ;;
+  *TOUCHRESTRICTED*) move_other env ;;
 esac
 rm -f "$tmp"
 ev_end EDITED

@@ -1,6 +1,8 @@
-// How the Outline sidebar reaches the headings of a note page: the page registers, per note path,
+// How the Outline sidebar reaches the text and the headings of a note page: the page registers, per note path,
 // how to scroll its body to a heading path and how to open the comment box under one, while it is
 // on the page. The outline looks them up when a heading in it is clicked.
+
+import { useSyncExternalStore } from 'react'
 
 export interface NoteHeadings {
   // Scrolls the note body to the heading with this doc-map path.
@@ -28,6 +30,47 @@ export function registerNoteHeadings(path: string, headings: NoteHeadings): () =
 
 export function noteHeadings(path: string): NoteHeadings | null {
   return registered.get(path) ?? null
+}
+
+// The rendered text of each note page's body, by note path, which the note's review compares its
+// quotes with. Kept on the global object for the same reason as the registry.
+const textGlobal = globalThis as typeof globalThis & {
+  __synapseNoteTexts?: {
+    texts: Map<string, { text: string }>
+    listeners: Set<() => void>
+  }
+}
+textGlobal.__synapseNoteTexts ??= { texts: new Map(), listeners: new Set() }
+const { texts, listeners } = textGlobal.__synapseNoteTexts
+
+function textsChanged(): void {
+  for (const listener of listeners) listener()
+}
+
+// Keeps a note page's rendered text; what it returns drops it, if it is still the one kept.
+export function publishNoteText(path: string, text: string): () => void {
+  const kept = { text }
+  texts.set(path, kept)
+  textsChanged()
+  return () => {
+    if (texts.get(path) !== kept) return
+    texts.delete(path)
+    textsChanged()
+  }
+}
+
+// The rendered text of the note's body, or null while no page shows it.
+export function noteText(path: string): string | null {
+  return texts.get(path)?.text ?? null
+}
+
+function onNoteTextChange(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function useNoteText(path: string): string | null {
+  return useSyncExternalStore(onNoteTextChange, () => noteText(path))
 }
 
 // A heading a link asked for, by note path, until the note's page has it on the page and scrolls

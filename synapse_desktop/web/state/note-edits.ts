@@ -2,8 +2,10 @@
 // and the review's "Send to agent" share one run per note and one result card: a run started by
 // either is the one both see, and a second is not started while it is in progress.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { EditNoteRequest, Harness, NoteEdit } from '../../shared/transport.ts'
+import { composeNoteReview, type NoteComment } from '../domain/note-review.ts'
+import type { OutlineHeading } from '../domain/outline.ts'
 import { transport } from '../transport/index.ts'
 import { followRun } from './run-lines.ts'
 
@@ -77,6 +79,30 @@ export function startNoteEdit(
   return true
 }
 
+// Starts the note's run with a review of these comments, as `startNoteEdit` does. The model and
+// the effort are sent only when chosen.
+export function startNoteReview(
+  path: string,
+  comments: readonly NoteComment[],
+  outline: readonly OutlineHeading[],
+  rendered: string | null,
+  choice: { harness: Harness; model: string | null; effort: string | null },
+  onDone?: (ok: boolean) => void,
+): boolean {
+  const { harness, model, effort } = choice
+  return startNoteEdit(
+    path,
+    {
+      path,
+      prompt: composeNoteReview(path, comments, outline, rendered),
+      harness,
+      ...(model === null ? {} : { model }),
+      ...(effort === null ? {} : { effort }),
+    },
+    onDone,
+  )
+}
+
 // Asks the host to end the note's run in progress. The run then ends through the edit's own
 // result or failure, as any run does.
 export function stopNoteEdit(path: string): void {
@@ -104,4 +130,10 @@ export function useNoteEdit(path: string): NoteEditState {
   const [, setTick] = useState(0)
   useEffect(() => onNoteEditChange(() => setTick((n) => n + 1)), [])
   return noteEditOf(path)
+}
+
+// Whether a run on the note is in progress; unlike `useNoteEdit`, its stream lines read nothing
+// again.
+export function useNoteEditWorking(path: string): boolean {
+  return useSyncExternalStore(onNoteEditChange, () => noteEditOf(path).working)
 }
