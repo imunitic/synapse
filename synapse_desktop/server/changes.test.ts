@@ -621,7 +621,8 @@ describe('commitLog with a query', () => {
     const main = branch()
     git('branch', 'old')
     git('checkout', '-q', '-b', 'feature/new')
-    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'later'], {
+    const identity = ['-c', 'user.name=A', '-c', 'user.email=a@example.com']
+    execFileSync('git', [...identity, 'commit', '-q', '--allow-empty', '-m', 'later'], {
       cwd: dir,
       env: { ...process.env, GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' },
     })
