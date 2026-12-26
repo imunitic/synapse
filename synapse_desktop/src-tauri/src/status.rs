@@ -79,8 +79,13 @@ pub fn user_shell(environment: &Environment) -> String {
 type Login = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 
 /// How the PATH of the login shell is had; the real one asks the user's shell, and a test says.
+/// It also names the folders outside the home folder where programs usually are, for when there is
+/// no PATH to go by.
 #[derive(Clone)]
-pub struct LoginPath(Arc<dyn Fn() -> Login + Send + Sync>);
+pub struct LoginPath {
+    read: Arc<dyn Fn() -> Login + Send + Sync>,
+    system_places: &'static [&'static str],
+}
 
 impl LoginPath {
     pub fn new<F, Fut>(read: F) -> LoginPath
@@ -88,14 +93,17 @@ impl LoginPath {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Option<String>> + Send + 'static,
     {
-        LoginPath(Arc::new(move || Box::pin(read())))
+        LoginPath {
+            read: Arc::new(move || Box::pin(read())),
+            system_places: &[],
+        }
     }
 
     /// Asks the user's own shell; there is none to ask on Windows.
     pub fn shell(environment: &Environment) -> LoginPath {
         let shell = user_shell(environment);
         let none = cfg!(windows);
-        LoginPath::new(move || {
+        let asked = LoginPath::new(move || {
             let shell = shell.clone();
             async move {
                 if none {
@@ -104,13 +112,23 @@ impl LoginPath {
                     read_login_path(&shell).await
                 }
             }
-        })
+        });
+        LoginPath {
+            system_places: SYSTEM_PLACES,
+            ..asked
+        }
+    }
+
+    pub fn system_places(&self) -> &'static [&'static str] {
+        self.system_places
     }
 
     pub async fn read(&self) -> Option<String> {
-        (self.0)().await
+        (self.read)().await
     }
 }
+
+const SYSTEM_PLACES: &[&str] = &["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"];
 
 const ENV_MARK: &str = "__SYNAPSE_ENV__";
 
