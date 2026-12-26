@@ -606,11 +606,13 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
 
 /// How a note session is reached for one request: the harness and model it is for, the environment
 /// the programs run in and the folders it may write in. It is refused when there is no vault to write
-/// in.
+/// in. With `only_note`, `synapse` lets the session write, rename or delete that note of the vault and
+/// no other.
 async fn note_session_of(
     context: &Context,
     config: &AppConfig,
     choice: RunChoice,
+    only_note: Option<&str>,
     stop: Option<oneshot::Receiver<()>>,
     on_line: Option<OnLine>,
     stream: bool,
@@ -632,7 +634,10 @@ async fn note_session_of(
         .map_err(HostError::unavailable)?;
     let vault = vault_dir_of(&settings.stdout)
         .ok_or_else(|| HostError::conflict("no vault is set up to write the note in"))?;
-    let env = crate::cli::cli_environment(&context.environment.env, config);
+    let mut env = crate::cli::cli_environment(&context.environment.env, config);
+    if let Some(path) = only_note {
+        env.insert("SYNAPSE_VAULT_ONLY_NOTE".to_string(), path.to_string());
+    }
     let home = &context.environment.home;
     let work = config.work_dir.clone().unwrap_or_else(|| {
         home.join(".cache/synapse/work")
@@ -699,7 +704,7 @@ async fn create_note(
     let harness = choice.harness;
     let on_line = line_publisher(handle);
     let streaming = on_line.is_some();
-    let session = note_session_of(context, config, choice, stop, on_line, streaming).await?;
+    let session = note_session_of(context, config, choice, None, stop, on_line, streaming).await?;
     // A task or design note belongs to a project, which a request names or the agent matches from the
     // ones there are.
     let projects = load_projects(&context.cli, config).await?.projects;
@@ -854,7 +859,8 @@ async fn run_agent(
             let harness = choice.harness;
             let on_line = line_publisher(handle);
             let streaming = on_line.is_some();
-            let session = note_session_of(c, config, choice, stop, on_line, streaming).await?;
+            let session =
+                note_session_of(c, config, choice, Some(path), stop, on_line, streaming).await?;
             let edit = edit_note(&c.cli, config, harness, session, path, prompt, stopped).await?;
             Ok(AgentRunAnswer::NoteEdit { edit })
         }

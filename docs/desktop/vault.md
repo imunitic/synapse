@@ -62,13 +62,19 @@ You can comment on a section of a note and have an agent work the comments in. T
 2. The comments gather at the bottom of the Outline, with their number. Click the number to list them. Each comment can be edited or removed, and a click on its section scrolls the note to it. A comment whose section is no longer in the note says so. The comments stay when the page is reloaded, but not when the app is closed.
 3. Click "Send to agent". One agent run changes the note to answer all the comments. The note's page then shows what the change did, as below. The comments that were sent are removed once the note has changed. If the run fails, they all stay and the sidebar says why.
 
-"Discard" removes all the comments. A note under `synapse/<repo>@<branch>/`, left in a vault by the code graph Synapse no longer builds, has an outline but takes no comments, and two sibling headings with the same title take none either.
+To comment on a piece of the text, select it in the note and click the "Comment" button that shows under it. The box shows what you selected, and the comment joins the same review with that quote and the heading it is under. The agent gets both, and is told to change the quoted text and nothing else that the comment does not ask for. In the list, each such comment shows its quote and says when that text is no longer in the note.
+
+The box of a selection also has "Send now", or press Cmd+Shift+Enter (Ctrl+Shift+Enter on Windows and Linux). It starts an agent run on the note with that comment only, with the harness, model and effort chosen for the review, and leaves the other comments where they are. The note's page shows the run and, after it, what the change did. If the run fails or you stop it, the comment is added to the review and the sidebar says why. "Send now" is disabled while a run on the note is in progress.
+
+"Discard" removes all the comments. A note under `synapse/<repo>@<branch>/`, left in a vault by the code graph Synapse no longer builds, has an outline but takes no comments, and two sibling headings with the same title take none either. A comment on text selected under one of those two is filed under the nearest heading above them that has a title of its own.
 
 ## Change a note with an agent
 
 Click the pencil beside the note's title. Write what should change, for example "tick the first item and add a note about why", choose the harness and the model, and click "Change the note". The agent changes only this note, with Synapse's skills, and nothing is asked of you while it works.
 
 While it works, a line says which harness it is, for how long it has worked and what it does now. "Show activity" lists what it has done. "Stop" ends the run.
+
+`synapse` refuses the run a write, rename or delete of any other note; reading them stays open. The run that sends review comments is held to its note in the same way. An agent that edits vault files with its own file tools is not stopped by this. The restriction needs a `synapse` release that has the `SYNAPSE_VAULT_ONLY_NOTE` setting; an older one refuses nothing.
 
 When the agent is done, the note is read again, and a card says what the change did: how many lines were added and removed. "Show what changed" shows the lines. "Undo" puts the note back as it was; it refuses if the note was changed again since. If the agent moved other notes, which it was told not to, the card names them.
 

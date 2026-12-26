@@ -27,6 +27,12 @@ package Synapse.Adapters.Disk_Renamer is
    procedure Rename
      (R : in out Disk_Renamer; Old_Path, New_Path : String);
 
+   --  Whether writing New_Path writes the file at Old_Path: they differ only
+   --  by case, New_Path already exists, and yet the directory lists only the
+   --  spelling of Old_Path, which a file system that does not tell cases
+   --  apart does. Asked before anything is written.
+   function Same_File (Vault, Old_Path, New_Path : String) return Boolean;
+
 private
 
    type Disk_Renamer is limited new Ports.Renamer.Renamer with record

@@ -61,7 +61,7 @@ export function outlineTree(headings: readonly OutlineHeading[]): OutlineNode[] 
 
 // The paths more than one heading has: `vault-doc-map` gives sibling headings with the same title
 // the same path, so such a path cannot say which of them a comment is about, and the app offers
-// no comment on it. Scrolling to it goes to the first.
+// no comment on the heading. Scrolling to it goes to the first.
 export function duplicatePaths(headings: readonly OutlineHeading[]): Set<string> {
   const seen = new Set<string>()
   const duplicates = new Set<string>()
@@ -70,6 +70,22 @@ export function duplicatePaths(headings: readonly OutlineHeading[]): Set<string>
     seen.add(path)
   }
   return duplicates
+}
+
+// `path` when one heading has it, else the nearest path above it that one heading has, or null.
+export function singlePath(
+  headings: readonly OutlineHeading[],
+  path: string | null,
+): string | null {
+  if (path === null) return null
+  const paths = new Set(headings.map((heading) => heading.path))
+  const duplicates = duplicatePaths(headings)
+  const segments = path.split(SEPARATOR)
+  for (let n = segments.length; n > 0; n--) {
+    const above = segments.slice(0, n).join(SEPARATOR)
+    if (paths.has(above) && !duplicates.has(above)) return above
+  }
+  return null
 }
 
 // Where the private-use stand-ins for escaped characters start (see `visibleTitle`).
@@ -134,6 +150,17 @@ export function pairHeadings(
     }
     return null
   })
+}
+
+// The path of the note's title heading, which the page strips from the body: the first heading when
+// it is a level-1 one that no rendered heading is paired with, else null.
+export function titleSection(
+  outline: readonly OutlineHeading[],
+  paired: Iterable<string | null>,
+): string | null {
+  const first = outline[0]
+  if (first === undefined || first.depth !== 1) return null
+  return [...paired].includes(first.path) ? null : first.path
 }
 
 // The full path of the heading a link names, as `vault-doc-map` gives it, or null when the note has

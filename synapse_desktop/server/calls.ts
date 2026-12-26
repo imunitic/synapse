@@ -145,11 +145,13 @@ function codeIndexesOf(context: Context): CodeIndexes {
 
 // A headless session of a harness for a note of the vault: it runs in the environment
 // the app runs programs in and may write in the vault and where the skills keep their
-// files. The prompt is given when it is run.
+// files. The prompt is given when it is run. With `onlyNote`, `synapse` lets the
+// session write, rename or delete that note of the vault and no other.
 async function noteSessionOf(
   context: Context,
   config: AppConfig,
   { harness, model, effort }: AgentChoice,
+  onlyNote?: string,
 ): Promise<(prompt: string, extra?: NoteSessionExtra) => Promise<CliResult>> {
   const settings = await context.runCli({
     binary: 'synapse',
@@ -163,6 +165,7 @@ async function noteSessionOf(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   )
+  if (onlyNote !== undefined) env.SYNAPSE_VAULT_ONLY_NOTE = onlyNote
   const writable = await existingDirs([
     vault,
     join(context.environment.home, '.config', 'synapse'),
@@ -466,7 +469,7 @@ const handlers: Handlers = {
         const config = await loadConfig(context.configFile, context.environment)
         const choice = choiceOf(request, config)
         const { harness } = choice
-        const session = await noteSessionOf(context, config, choice)
+        const session = await noteSessionOf(context, config, choice, request.path)
         const handle = startRun(request, context)
         try {
           const edit = await editNote(

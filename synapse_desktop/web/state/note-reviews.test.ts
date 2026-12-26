@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteComment } from '../domain/note-review.ts'
+import { memoryStorage } from './memory-storage.ts'
 import {
   addNoteComment,
   clearNoteReview,
@@ -19,6 +20,10 @@ beforeEach(() => {
   clearNoteReview(B)
 })
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 describe('a note review', () => {
   it('adds comments in the order they are written, each with its own id', () => {
     addNoteComment(A, comment)
@@ -35,6 +40,17 @@ describe('a note review', () => {
     const [first] = noteReviewOf(A)
     editNoteComment(A, first!.id, 'Changed.')
     expect(noteReviewOf(A)).toEqual([{ ...first, text: 'Changed.' }])
+  })
+
+  it('keeps the quote over an edit and a reload', async () => {
+    vi.stubGlobal('sessionStorage', memoryStorage())
+    addNoteComment(A, { ...comment, quote: 'the widget\nfails' })
+    editNoteComment(A, noteReviewOf(A)[0]!.id, 'Changed.')
+    vi.resetModules()
+    const reloaded = await import('./note-reviews.ts')
+    expect(reloaded.noteReviewOf(A)).toMatchObject([
+      { quote: 'the widget\nfails', text: 'Changed.' },
+    ])
   })
 
   it('removes a comment', () => {

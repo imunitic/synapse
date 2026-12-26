@@ -4416,6 +4416,34 @@ a img.viewable {
   font: inherit;
 }
 
+/* The button under selected text of a note and the box its comment is written in, over the page */
+.page.note {
+  position: relative;
+}
+
+.note-selection-comment {
+  position: absolute;
+  z-index: 2;
+  font-size: 0.75rem;
+  user-select: none;
+}
+
+.note-comment-box[style] {
+  position: absolute;
+  z-index: 2;
+  width: min(36rem, 100%);
+}
+
+.comment-quote {
+  max-height: 6em;
+  overflow: auto;
+  margin: 2px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
 /* A vault image scales down to the page width and never past its own size. */
 .note-body img {
   max-width: 100%;

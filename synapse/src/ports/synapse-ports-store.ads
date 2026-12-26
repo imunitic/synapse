@@ -22,6 +22,10 @@ package Synapse.Ports.Store is
    --  There is nothing at the path a rename or delete was asked to act on.
    Node_Not_Found : exception;
 
+   --  A rename or delete of a note that may not be changed. A refused write
+   --  says so in its Write_Result instead.
+   Write_Refused : exception;
+
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  What a backend said about a write beyond plain success: an anticipated

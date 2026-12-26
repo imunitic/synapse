@@ -2001,6 +2001,7 @@ async fn a_note_is_written_with_the_prompt_of_its_kind_and_answered_with_the_not
     let sessions = rig.sessions.lock().unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].harness, Harness::Claude);
+    assert!(!sessions[0].env.contains_key("SYNAPSE_VAULT_ONLY_NOTE"));
     assert!(sessions[0].prompt.contains("synapse-design-note skill"));
     assert!(sessions[0].prompt.contains("Why keys are per branch"));
     // The session gets the environment the app runs programs in.
@@ -2220,6 +2221,10 @@ async fn a_note_is_changed_and_given_back_as_it_was_and_as_it_is() {
     let prompt = rig.sessions.lock().unwrap()[0].prompt.clone();
     assert!(prompt.contains("The note is `a.md`") && prompt.contains("Say new instead of old"));
     assert!(prompt.contains("change no other note"));
+    assert_eq!(
+        rig.sessions.lock().unwrap()[0].env["SYNAPSE_VAULT_ONLY_NOTE"],
+        "a.md"
+    );
 }
 
 #[tokio::test]
