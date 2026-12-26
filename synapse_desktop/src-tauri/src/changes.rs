@@ -4,7 +4,8 @@
 
 use crate::dispatch::HostError;
 use crate::messages::{
-    is_commit_id, AddedFile, ChangedFileBytes, Commit, CommitLog, FolderChanges, FolderPosition,
+    is_commit_id, AddedFile, Branch, BranchList, ChangedFileBytes, Commit, CommitLog,
+    FolderChanges, FolderPosition,
 };
 use crate::protocol::ErrorCode;
 use crate::vault::base64;
@@ -632,9 +633,59 @@ async fn search_commits(
     })
 }
 
+/// The most branches a list holds.
+const MAX_BRANCHES: usize = 500;
+
+pub async fn branch_list(folder: &Path) -> Result<BranchList, HostError> {
+    if !in_repository(folder).await? {
+        return Ok(BranchList { branches: vec![] });
+    }
+    let count = format!("--count={MAX_BRANCHES}");
+    let found = git(
+        folder,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            &count,
+            "--format=%(HEAD)%00%(committerdate:iso-strict)%00%(refname:lstrip=2)",
+            "refs/heads",
+        ],
+        None,
+    )
+    .await?;
+    if !found.ok {
+        return Err(HostError::unavailable(format!(
+            "git for-each-ref failed: {}",
+            found.stderr.trim()
+        )));
+    }
+    let branches = found
+        .stdout
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\0');
+            let (head, time, name) = (parts.next()?, parts.next()?, parts.next()?);
+            Some(Branch {
+                name: name.to_string(),
+                time: time.to_string(),
+                current: head == "*",
+            })
+        })
+        .collect();
+    Ok(BranchList { branches })
+}
+
+/// Whether a query is the whole name of a local branch.
+async fn is_branch(folder: &Path, query: &str) -> Result<bool, HostError> {
+    let name = format!("refs/heads/{query}");
+    let found = git(folder, &["show-ref", "--verify", "--quiet", &name], None).await?;
+    Ok(found.ok)
+}
+
 /// The commits of HEAD, newest first along the first parent, at most `limit`; with `before`, those
 /// after that one. A merge is one commit of the branch; what it brought in is not listed, and its
-/// lines are counted against its first parent. With `query`, only those that match it.
+/// lines are counted against its first parent. A `query` that names a local branch lists that
+/// branch's commits in place of HEAD's; with any other, only those of HEAD that match it.
 pub async fn commit_log(
     folder: &Path,
     limit: usize,
@@ -659,16 +710,18 @@ pub async fn commit_log(
     if !in_repository(folder).await? {
         return Ok(none(false));
     }
-    if let Some(query) = query {
-        return search_commits(folder, query, limit, before).await;
-    }
-    let head = git(folder, &["rev-parse", "--verify", "--quiet", "HEAD"], None).await?;
+    let tip = match query {
+        Some(query) if is_branch(folder, query).await? => format!("refs/heads/{query}"),
+        Some(query) => return search_commits(folder, query, limit, before).await,
+        None => "HEAD".to_string(),
+    };
+    let head = git(folder, &["rev-parse", "--verify", "--quiet", &tip], None).await?;
     if !head.ok {
         return Ok(none(true));
     }
     // One more than asked for says whether there are more; `before` itself comes first and is dropped.
     let count = (limit + 1 + usize::from(before.is_some())).to_string();
-    let from = before.unwrap_or("HEAD");
+    let from = before.unwrap_or(&tip);
     let log = git(
         folder,
         &[

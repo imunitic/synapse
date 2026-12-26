@@ -5,6 +5,7 @@
 import type { BrainMessage } from './brain.ts'
 import type {
   ChangedFileBytes,
+  BranchList,
   CommitLog,
   FolderChanges,
   FolderPosition,
@@ -586,6 +587,7 @@ export interface Transport {
   // it; and what one of them changed.
   listCommits(folder: string, before?: string, query?: string): Promise<CommitLog>
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges>
+  listBranches(folder: string): Promise<BranchList>
   // One version of a file, named from the root of the repository: the file on disk, or the
   // one in the commit or tree `at`, or with `parent` in its first parent.
   readChangedFile(

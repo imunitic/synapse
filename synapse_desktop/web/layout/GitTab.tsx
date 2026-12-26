@@ -4,7 +4,7 @@
 // to the agent.
 
 import { useState } from 'react'
-import type { Commit } from '../../shared/changes.ts'
+import type { Branch, Commit } from '../../shared/changes.ts'
 import {
   Counts,
   FileChanges,
@@ -57,8 +57,18 @@ function CommitRow({
 }
 
 // The box above the commit list. Enter searches for what is typed, and emptying the box ends the
-// search at once. The host takes at most 200 characters.
-function CommitSearch({ query, onSearch }: { query: string; onSearch: (query: string) => void }) {
+// search at once. The host takes at most 200 characters. While the box is in use the local branches
+// are offered below it, those whose name holds what is typed; choosing one searches for its name,
+// which lists its commits.
+function CommitSearch({
+  query,
+  onSearch,
+  loadBranches,
+}: {
+  query: string
+  onSearch: (query: string) => void
+  loadBranches: () => Promise<Branch[]>
+}) {
   const [draft, setDraft] = useState(query)
   // A search ended or changed elsewhere is what the box then says.
   const [seen, setSeen] = useState(query)
@@ -66,13 +76,37 @@ function CommitSearch({ query, onSearch }: { query: string; onSearch: (query: st
     setSeen(query)
     setDraft(query)
   }
+  const [open, setOpen] = useState(false)
+  const [branches, setBranches] = useState<Branch[]>([])
+  const offer = () => {
+    setOpen(true)
+    // Without the branches the box still searches.
+    loadBranches().then(setBranches, () => setBranches([]))
+  }
+  // What the box already searches for does not narrow the choice of another.
+  const typed = draft === query ? '' : draft.trim().toLowerCase()
+  const offered = open ? branches.filter((b) => b.name.toLowerCase().includes(typed)) : []
+  const search = (text: string) => {
+    setOpen(false)
+    onSearch(text)
+  }
+  const now = new Date()
+
   return (
     <form
       className="panel-search"
       role="search"
       onSubmit={(event) => {
         event.preventDefault()
-        onSearch(draft.trim())
+        search(draft.trim())
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !open) return
+        event.preventDefault()
+        setOpen(false)
       }}
     >
       <input
@@ -81,11 +115,40 @@ function CommitSearch({ query, onSearch }: { query: string; onSearch: (query: st
         placeholder="Hash, branch, message, author or path"
         maxLength={200}
         value={draft}
+        onFocus={offer}
+        onClick={() => {
+          if (!open) offer()
+        }}
         onChange={(event) => {
+          setOpen(true)
           setDraft(event.target.value)
           if (event.target.value.trim() === '') onSearch('')
         }}
       />
+      {offered.length > 0 && (
+        <ul className="git-branches" aria-label="Branches">
+          {offered.map((b) => (
+            <li key={b.name}>
+              <button
+                type="button"
+                className="git-branch"
+                // The box keeps the focus, so that the list is there for the click.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setDraft(b.name)
+                  search(b.name)
+                }}
+              >
+                <span className="git-branch-name">{b.name}</span>
+                <span className="muted small">
+                  {b.current ? 'checked out · ' : ''}
+                  {timeAgo(b.time, now)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </form>
   )
 }
@@ -103,6 +166,7 @@ export function GitTab({
   searchKey,
   onSearch,
   onLoadMore,
+  loadBranches,
   review,
   focusFile,
   shut,
@@ -125,6 +189,7 @@ export function GitTab({
   searchKey: string
   onSearch: (query: string) => void
   onLoadMore: () => void
+  loadBranches: () => Promise<Branch[]>
   // How the shown commit's diff is commented on, for a session's review; null for a run.
   review: DiffReview | null
   // A file of the shown commit to show, as a comment in the review asked.
@@ -195,7 +260,14 @@ export function GitTab({
 
   return (
     <>
-      {searchable && <CommitSearch key={searchKey} query={query} onSearch={onSearch} />}
+      {searchable && (
+        <CommitSearch
+          key={searchKey}
+          query={query}
+          onSearch={onSearch}
+          loadBranches={loadBranches}
+        />
+      )}
       {list.status === 'waiting' && <p className="panel-empty">The folder is not known yet.</p>}
       {list.status === 'loading' && (
         <p className="panel-empty">

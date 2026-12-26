@@ -269,6 +269,14 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
         .await
     });
 
+    handlers.on::<ChangesBranchesParams, BranchList, _, _>(
+        "changes.branches",
+        |params| async move {
+            let folder = absolute_folder(&params.folder)?;
+            crate::changes::branch_list(&folder).await
+        },
+    );
+
     handlers.on::<ChangesCommitParams, FolderChanges, _, _>(
         "changes.commit",
         |params| async move {

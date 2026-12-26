@@ -5,6 +5,7 @@ import { brainMessageSchema, type BrainMessage } from '../../shared/brain.ts'
 import type { Bus } from '../../shared/bus.ts'
 import type {
   ChangedFileBytes,
+  BranchList,
   CommitLog,
   FolderChanges,
   FolderPosition,
@@ -128,6 +129,10 @@ export class BusTransport implements Transport {
       ...(before === undefined ? {} : { before }),
       ...(query === undefined ? {} : { query }),
     })
+  }
+
+  listBranches(folder: string): Promise<BranchList> {
+    return this.bus.request('changes.branches', { folder })
   }
 
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges> {

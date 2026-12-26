@@ -9,6 +9,7 @@ import {
   type Shut,
 } from '../components/FileChanges.tsx'
 import { imageFiles, type ImageFiles } from '../domain/change-image.ts'
+import type { Branch } from '../../shared/changes.ts'
 import { baseName, groupTotals, pathMatches, repositoryName } from '../domain/changes.ts'
 import type { TextFiles } from '../domain/file-texts.ts'
 import { parseUnifiedDiff } from '../domain/unified-diff.ts'
@@ -98,6 +99,7 @@ export interface SessionGit {
   onSearch: (query: string) => void
   onLoadMore: () => void
   onRefresh: () => Promise<void>
+  loadBranches: () => Promise<Branch[]>
 }
 
 // The code indexes of the repositories in the folder bar: the Code tab.
@@ -449,6 +451,7 @@ export function ChangesSidebar({
           searchKey={git.searchKey}
           onSearch={git.onSearch}
           onLoadMore={git.onLoadMore}
+          loadBranches={git.loadBranches}
           review={commitReview(git.commit)}
           shut={shut}
           chosen={chosenFiles}
