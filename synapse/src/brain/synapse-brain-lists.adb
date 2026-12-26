@@ -1,84 +1,133 @@
 package body Synapse.Brain.Lists is
 
-   --  The index of Id in Part, or 0.
-   function Index_Of (Part : Member_Vectors.Vector; Id : String) return Natural
-   is
+   --  Takes Id, which is in the list, out of its part.
+   procedure Unlink (L : in out List; Id : Unbounded_String) is
+      Gone : constant Node := L.Nodes (Id);
    begin
-      for I in Part.First_Index .. Part.Last_Index loop
-         if Part (I).Id = Id then
-            return I;
-         end if;
+      if Gone.Before = "" then
+         L.Head (Gone.In_Front) := Gone.After;
+      else
+         L.Nodes (Gone.Before).After := Gone.After;
+      end if;
+      if Gone.After = "" then
+         L.Tail (Gone.In_Front) := Gone.Before;
+      else
+         L.Nodes (Gone.After).Before := Gone.Before;
+      end if;
+      L.Length (Gone.In_Front) := L.Length (Gone.In_Front) - 1;
+      L.Nodes.Delete (Id);
+   end Unlink;
+
+   --  Puts Id, which is not in the list, before Next in a part, or at its end
+   --  when Next is "".
+   procedure Link
+     (L        : in out List;
+      Id       : Unbounded_String;
+      Episode  : Unbounded_String;
+      In_Front : Boolean;
+      Next     : Unbounded_String)
+   is
+      --  A copy, because a caller may pass the head of the part, which
+      --  changes here.
+      After  : constant Unbounded_String := Next;
+      Before : constant Unbounded_String :=
+        (if After = "" then L.Tail (In_Front) else L.Nodes (After).Before);
+   begin
+      L.Nodes.Insert
+        (Id,
+         Node'(Episode => Episode, Before => Before, After => After,
+               In_Front => In_Front));
+      if Before = "" then
+         L.Head (In_Front) := Id;
+      else
+         L.Nodes (Before).After := Id;
+      end if;
+      if After = "" then
+         L.Tail (In_Front) := Id;
+      else
+         L.Nodes (After).Before := Id;
+      end if;
+      L.Length (In_Front) := L.Length (In_Front) + 1;
+   end Link;
+
+   --  Calls Visit for every id, from the head of the front part on.
+   procedure Walk
+     (L     : List;
+      Visit : not null access procedure
+        (Id : Unbounded_String; Member : Node)) is
+   begin
+      for In_Front in reverse Boolean loop
+         declare
+            Id : Unbounded_String := L.Head (In_Front);
+         begin
+            while Id /= "" loop
+               declare
+                  Member : constant Node := L.Nodes (Id);
+               begin
+                  Visit (Id, Member);
+                  Id := Member.After;
+               end;
+            end loop;
+         end;
       end loop;
-      return 0;
-   end Index_Of;
+   end Walk;
 
    procedure Add (L : in out List; Id, Episode : String) is
+      Key : constant Unbounded_String := To_Unbounded_String (Id);
    begin
-      if Position (L, Id) = 0 then
-         L.Rear.Prepend
-           (Member'(To_Unbounded_String (Id), To_Unbounded_String (Episode)));
+      if not L.Nodes.Contains (Key) then
+         Link
+           (L, Key, To_Unbounded_String (Episode), In_Front => False,
+            Next => L.Head (False));
       end if;
    end Add;
 
    procedure Used (L : in out List; Id, Episode : String) is
-      In_Front : constant Natural := Index_Of (L.Front, Id);
-      In_Rear  : constant Natural := Index_Of (L.Rear, Id);
-      Moved    : Member;
+      Key : constant Unbounded_String := To_Unbounded_String (Id);
    begin
-      if In_Front > 0 then
-         Moved := L.Front (In_Front);
-         L.Front.Delete (In_Front);
-         L.Front.Prepend (Moved);
-      elsif In_Rear > 0 then
-         Moved := L.Rear (In_Rear);
-         L.Rear.Delete (In_Rear);
-         if Moved.Episode = Episode then
-            L.Rear.Prepend (Moved);
-         else
-            L.Front.Prepend (Moved);
-         end if;
+      if L.Nodes.Contains (Key) then
+         declare
+            Member : constant Node := L.Nodes (Key);
+            To     : constant Boolean :=
+              Member.In_Front or else Member.Episode /= Episode;
+         begin
+            Unlink (L, Key);
+            Link (L, Key, Member.Episode, To, Next => L.Head (To));
+         end;
       end if;
    end Used;
 
    procedure Remove (L : in out List; Id : String) is
-      In_Front : constant Natural := Index_Of (L.Front, Id);
-      In_Rear  : constant Natural := Index_Of (L.Rear, Id);
+      Key : constant Unbounded_String := To_Unbounded_String (Id);
    begin
-      if In_Front > 0 then
-         L.Front.Delete (In_Front);
-      elsif In_Rear > 0 then
-         L.Rear.Delete (In_Rear);
+      if L.Nodes.Contains (Key) then
+         Unlink (L, Key);
       end if;
    end Remove;
 
    procedure Join (L : in out List; Id, Into : String) is
       Place : constant Natural := Position (L, Id);
       Own   : constant Natural := Position (L, Into);
-
-      --  Puts Moved where Id stands in Part, if it does.
-      procedure Replace (Part : in out Member_Vectors.Vector; Moved : Member)
-      is
-         Found : constant Natural := Index_Of (Part, Id);
-      begin
-         if Found > 0 then
-            Part.Replace_Element (Found, Moved);
-         end if;
-      end Replace;
-
-      Moved : Member;
    begin
       if Place = 0 or else Own = 0 or else Place = Own then
          return;
       elsif Own < Place then
          Remove (L, Id);
       else
-         Moved :=
-           (if Index_Of (L.Front, Into) > 0
-            then L.Front (Index_Of (L.Front, Into))
-            else L.Rear (Index_Of (L.Rear, Into)));
-         Remove (L, Into);
-         Replace (L.Front, Moved);
-         Replace (L.Rear, Moved);
+         declare
+            Old     : constant Unbounded_String := To_Unbounded_String (Id);
+            Key     : constant Unbounded_String := To_Unbounded_String (Into);
+            Episode : constant Unbounded_String := L.Nodes (Key).Episode;
+         begin
+            Unlink (L, Key);
+            declare
+               --  Read after the unlink: Into may have been the neighbour.
+               Spot : constant Node := L.Nodes (Old);
+            begin
+               Unlink (L, Old);
+               Link (L, Key, Episode, Spot.In_Front, Spot.After);
+            end;
+         end;
       end if;
    end Join;
 
@@ -88,57 +137,88 @@ package body Synapse.Brain.Lists is
    is
       use all type Eviction;
 
-      Gone : Positive;
+      Gone : Unbounded_String;
    begin
-      while Natural (L.Front.Length) > Size / 2 loop
-         L.Rear.Prepend (L.Front.Last_Element);
-         L.Front.Delete_Last;
+      while L.Length (True) > Size / 2 loop
+         declare
+            Last    : constant Unbounded_String := L.Tail (True);
+            Episode : constant Unbounded_String := L.Nodes (Last).Episode;
+         begin
+            Unlink (L, Last);
+            Link (L, Last, Episode, In_Front => False, Next => L.Head (False));
+         end;
       end loop;
-      if Natural (L.Front.Length) + Natural (L.Rear.Length) <= Size then
+      if L.Length (True) + L.Length (False) <= Size then
          return "";
       end if;
 
       --  The front part is no longer than Size, so the rear part is not empty.
-      Gone :=
-        (case How is
-            when Oldest => L.Rear.Last_Index,
-            when Random =>
-              L.Rear.First_Index + Seed mod Natural (L.Rear.Length));
-      return Id : constant String := To_String (L.Rear (Gone).Id) do
-         L.Rear.Delete (Gone);
-      end return;
+      case How is
+         when Oldest =>
+            Gone := L.Tail (False);
+         when Random =>
+            Gone := L.Head (False);
+            for Step in 1 .. Seed mod L.Length (False) loop
+               Gone := L.Nodes (Gone).After;
+            end loop;
+      end case;
+      Unlink (L, Gone);
+      return To_String (Gone);
    end Evict;
 
    function Position (L : List; Id : String) return Natural is
-      In_Front : constant Natural := Index_Of (L.Front, Id);
-      In_Rear  : constant Natural := Index_Of (L.Rear, Id);
+      Key    : constant Unbounded_String := To_Unbounded_String (Id);
+      Result : Natural := 1;
+      Other  : Unbounded_String;
    begin
+      if not L.Nodes.Contains (Key) then
+         return 0;
+      end if;
+      Other := L.Nodes (Key).Before;
+      while Other /= "" loop
+         Result := Result + 1;
+         Other := L.Nodes (Other).Before;
+      end loop;
       return
-        (if In_Front > 0 then In_Front
-         elsif In_Rear > 0 then Natural (L.Front.Length) + In_Rear
-         else 0);
+        (if L.Nodes (Key).In_Front then Result
+         else L.Length (True) + Result);
    end Position;
 
-   function Places (L : List) return Place_Vectors.Vector is
+   function Positions (L : List) return Position_Maps.Map is
+      Result : Position_Maps.Map;
+      Place  : Natural := 0;
+
+      procedure Count (Id : Unbounded_String; Member : Node) is
+         pragma Unreferenced (Member);
+      begin
+         Place := Place + 1;
+         Result.Insert (Id, Place);
+      end Count;
    begin
-      return Result : Place_Vectors.Vector do
-         for M of L.Front loop
-            Result.Append (Place'(M.Id, M.Episode, In_Front => True));
-         end loop;
-         for M of L.Rear loop
-            Result.Append (Place'(M.Id, M.Episode, In_Front => False));
-         end loop;
-      end return;
+      Walk (L, Count'Access);
+      return Result;
+   end Positions;
+
+   function Places (L : List) return Place_Vectors.Vector is
+      Result : Place_Vectors.Vector;
+
+      procedure Take (Id : Unbounded_String; Member : Node) is
+      begin
+         Result.Append (Place'(Id, Member.Episode, Member.In_Front));
+      end Take;
+   begin
+      Walk (L, Take'Access);
+      return Result;
    end Places;
 
    function From_Places (Items : Place_Vectors.Vector) return List is
    begin
       return L : List do
          for P of Items loop
-            if P.In_Front then
-               L.Front.Append (Member'(P.Id, P.Episode));
-            else
-               L.Rear.Append (Member'(P.Id, P.Episode));
+            if not L.Nodes.Contains (P.Id) then
+               Link
+                 (L, P.Id, P.Episode, P.In_Front,
+                  Next => Null_Unbounded_String);
             end if;
          end loop;
       end return;

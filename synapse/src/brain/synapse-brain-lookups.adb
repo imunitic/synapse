@@ -217,6 +217,24 @@ package body Synapse.Brain.Lookups is
              Is_For (T, R) and then Says_A_Word (T));
    end Wakes_By_Link;
 
+   --  Gives each of Items its position in the list, or 0.
+   procedure Set_Positions (B : Base.Base; Items : in out Candidate_Vectors.Vector) is
+   begin
+      if Items.Is_Empty then
+         return;
+      end if;
+      declare
+         Positions : constant Lists.Position_Maps.Map :=
+           Lists.Positions (B.List);
+      begin
+         for C of Items loop
+            if Positions.Contains (C.Id) then
+               C.Position := Positions (C.Id);
+            end if;
+         end loop;
+      end;
+   end Set_Positions;
+
    --  What Holders has of the layer K with a trigger that fits, best first.
    --  With By_Link also the fragments that a link wakes. Such a one has the
    --  trigger "", so that no trigger counts it.
@@ -259,12 +277,12 @@ package body Synapse.Brain.Lookups is
                   C.Id := F.Id;
                   C.Is_Home := Is_Home (F.Topic, R.Topic);
                   C.Changed := Changed_Of (B, K, F.Id);
-                  C.Position := Lists.Position (B.List, To_String (F.Id));
                   Result.Append (C);
                end if;
             end;
          end if;
       end loop;
+      Set_Positions (B, Result);
       Sorting.Sort (Result);
       return Result;
    end Woken;
@@ -719,7 +737,6 @@ package body Synapse.Brain.Lookups is
          C.Id := F.Id;
          C.Is_Home := Is_Home (F.Topic, Place);
          C.Changed := Changed_Of (B, K, F.Id);
-         C.Position := Lists.Position (B.List, To_String (F.Id));
          return C;
       end Rated;
 
@@ -747,6 +764,7 @@ package body Synapse.Brain.Lookups is
                Consider (E.What);
             end loop;
       end case;
+      Set_Positions (B, Found);
       Sorting.Sort (Found);
       for C of Found loop
          exit when Natural (Result.Length) = Limit;

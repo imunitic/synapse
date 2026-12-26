@@ -1,5 +1,7 @@
+with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
+with Ada.Strings.Unbounded.Hash;
 
 with Synapse.Adapters.Brain_Settings;
 
@@ -54,6 +56,13 @@ package Synapse.Brain.Lists is
    --  not in the list.
    function Position (L : List; Id : String) return Natural;
 
+   package Position_Maps is new Ada.Containers.Hashed_Maps
+     (Unbounded_String, Natural, Ada.Strings.Unbounded.Hash, "=");
+
+   --  The position of every id in the list, for a caller that needs many:
+   --  each Position walks the list.
+   function Positions (L : List) return Position_Maps.Map;
+
    --  A fragment in the list, with the episode that brought it in.
    type Place is record
       Id       : Unbounded_String;
@@ -71,18 +80,30 @@ package Synapse.Brain.Lists is
 
 private
 
-   type Member is record
-      Id : Unbounded_String;
-
+   --  A doubly linked list for each part, held in one map so that an id is
+   --  found in one step. The links are ids, not cursors, so that a copy of a
+   --  List stands on its own. No id is "", which stands for no neighbour.
+   type Node is record
       --  The episode that brought it in.
       Episode : Unbounded_String;
+
+      --  The neighbours in its part, towards the head and away from it.
+      Before, After : Unbounded_String;
+
+      In_Front : Boolean := False;
    end record;
 
-   package Member_Vectors is new Ada.Containers.Vectors (Positive, Member);
+   package Node_Maps is new Ada.Containers.Hashed_Maps
+     (Unbounded_String, Node, Ada.Strings.Unbounded.Hash, "=");
+
+   --  Both are indexed by In_Front.
+   type Ends is array (Boolean) of Unbounded_String;
+   type Lengths is array (Boolean) of Natural;
 
    type List is record
-      Front : Member_Vectors.Vector;
-      Rear  : Member_Vectors.Vector;
+      Nodes      : Node_Maps.Map;
+      Head, Tail : Ends;
+      Length     : Lengths := [others => 0];
    end record;
 
 end Synapse.Brain.Lists;
