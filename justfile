@@ -167,19 +167,19 @@ syntax:
     done
     echo "syntax ok: $n scripts"
 
-# The reference pages on note schemas, the npm package's own copies of docs/synapse/: the app gives them to an agent that writes a schema.
+# The reference pages on note schemas, copied from docs/synapse/ into the npm package for the app, and into the synapse-schema skill.
 reference_pages := "synapse-note-schema.md synapse-schema-rules.md"
+reference_dirs := "packages/synapse/reference packages/synapse/skills/synapse-schema/references"
 
-# Copy the reference pages from docs/synapse/ into packages/synapse/reference/.
+# Copy the reference pages from docs/synapse/ into each folder that ships them.
 sync-reference:
-    mkdir -p packages/synapse/reference
-    for f in {{ reference_pages }}; do cp "docs/synapse/$f" "packages/synapse/reference/$f"; done
+    for d in {{ reference_dirs }}; do mkdir -p "$d"; for f in {{ reference_pages }}; do cp "docs/synapse/$f" "$d/$f"; done; done
 
-# Verify the generated cli.md and rendered diagrams match their sources, that the package's reference pages match docs/synapse/, and that the desktop docs pages, screenshots and screenshot spec agree.
+# Verify the generated cli.md and rendered diagrams match their sources, that the package's copies of the reference pages match docs/synapse/, and that the desktop docs pages, screenshots and screenshot spec agree.
 docs-check:
     ./docs/synapse/generate-cli-reference.sh --check
     ./docs/synapse/generate-diagrams.sh --check
-    for f in {{ reference_pages }}; do cmp -s "docs/synapse/$f" "packages/synapse/reference/$f" || { echo "packages/synapse/reference/$f differs from docs/synapse/$f: run just sync-reference" >&2; exit 1; }; done
+    for d in {{ reference_dirs }}; do for f in {{ reference_pages }}; do cmp -s "docs/synapse/$f" "$d/$f" || { echo "$d/$f differs from docs/synapse/$f: run just sync-reference" >&2; exit 1; }; done; done
     ./docs/desktop/check-screenshots.sh
 
 # Verify the npm package actually includes every shipped schema document, that every shipped skill passes the Agent Skills reference validator (needs Python 3.11) and the frontmatter check, and the checks' own tests.
