@@ -5,7 +5,7 @@ import { PATTERN_NAMES, PATTERN_OPERATORS } from '../web/domain/pattern-referenc
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
 
 const source = read('synapse/src/core/language/synapse-core-patterns.ads')
-const page = read('docs/synapse/synapse-schema-rules.md')
+const page = read('docs/cli/synapse-schema-rules.md')
 
 // The rows of the table under a heading of the page, each as its cells.
 function documented(heading: string): string[][] {

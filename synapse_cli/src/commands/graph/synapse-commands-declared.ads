@@ -1,9 +1,9 @@
+with Synapse.Core.Links;
+
 --  `build-deps` and `build-namespaces`: the per-file facts a project declares
 --  about itself, written as tab separated files into the work directory. Both
 --  take their rules from a configuration file that ships empty, and write an
 --  empty file when it is.
-with Synapse.Core.Links;
-
 package Synapse.Commands.Declared is
 
    --  Each path of Paths, relative to Repo_Root, with the namespaces it

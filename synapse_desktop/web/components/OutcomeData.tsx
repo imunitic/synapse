@@ -62,6 +62,7 @@ function Rows({ rows, fields }: { rows: [string, unknown][]; fields: InputField[
   )
 }
 
+// The data of a step's outcome as rows of names and values; nothing when there is none.
 export function OutcomeData({
   data,
   fields,

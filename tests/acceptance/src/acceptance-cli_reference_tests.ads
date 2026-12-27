@@ -1,7 +1,7 @@
 with AUnit;
 with AUnit.Test_Cases;
 
---  docs/synapse/generate-cli-reference.sh and its --check mode, against the
+--  docs/generate-cli-reference.sh and its --check mode, against the
 --  real programs' help.
 package Acceptance.Cli_Reference_Tests is
 

@@ -29,6 +29,7 @@ package Synapse.Core.Words is
    function Distinctiveness
      (Docs_With_Term, Docs, K : Natural) return Long_Float;
 
+   --  Counts, one per term.
    type Natural_Array is array (Positive range <>) of Natural;
 
    --  The sum over terms of Counts (T) times Distinctiveness (Doc_Freq (T),

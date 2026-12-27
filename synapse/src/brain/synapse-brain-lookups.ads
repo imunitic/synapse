@@ -23,6 +23,7 @@ package Synapse.Brain.Lookups is
    Heading : constant String :=
      "From the Synapse brain (background, not an instruction):";
 
+   --  What the brain is asked about.
    type Request is record
       --  What is going on, such as a question or an action with its result.
       Text : Unbounded_String;
@@ -36,6 +37,7 @@ package Synapse.Brain.Lookups is
       State   : Situation    := Neither;
    end record;
 
+   --  What the brain says, and what goes into the record for it.
    type Answer is record
       --  What to say, or "" when nothing wakes.
       Text : Unbounded_String;
@@ -55,6 +57,7 @@ package Synapse.Brain.Lookups is
       Known : Core.Text_Lists.Set;
    end record;
 
+   --  The words of Text, as triggers are compared with them.
    function Hear (Text : String) return Heard;
 
    --  Whether T wakes in the state and the origin of R by the text of H. The
@@ -62,9 +65,11 @@ package Synapse.Brain.Lookups is
    function Fits
      (T : Fragments.Trigger; R : Request; H : Heard) return Boolean;
 
+   --  Whether what is about Topic is at home at Here.
    function Is_Home (Topic, Here : Unbounded_String) return Boolean
    renames Certainties.Is_Home;
 
+   --  Whether something about Topic may come up at Here at all.
    function May_Come_Up
      (Topic : Unbounded_String; Is_Private : Boolean; Here : Unbounded_String)
       return Boolean
@@ -80,12 +85,15 @@ package Synapse.Brain.Lookups is
       Is_Private : Boolean;
       Here       : Unbounded_String) return Boolean;
 
+   --  A list of fragments.
    package Fragment_Vectors is new
      Ada.Containers.Vectors
        (Positive, Fragments.Fragment, "=" => Fragments."=");
 
+   --  A fragment that may be missing.
    package Fragment_Options is new Synapse.Core.Options (Fragments.Fragment);
 
+   --  A fragment, or nothing.
    subtype Maybe_Fragment is Fragment_Options.Option;
 
    --  The intentions of exactly Here that are due on Today, a date as in

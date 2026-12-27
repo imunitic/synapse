@@ -11,6 +11,7 @@ package Synapse.Core.Byte_Window is
 
    Default_Block : constant := 65_536;
 
+   --  The cached block of one source.
    type Window is limited private;
 
    --  The Count bytes at From: fewer when the source ends first, none at or

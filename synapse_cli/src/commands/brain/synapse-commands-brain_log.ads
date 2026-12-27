@@ -17,6 +17,7 @@ with Synapse.Brain.Events;
 
 package Synapse.Commands.Brain_Log is
 
+   --  Which events `log` prints, and how.
    type Options is record
       --  In seconds, as Experiences.Instant gives it.
       Since      : Long_Long_Integer := 0;

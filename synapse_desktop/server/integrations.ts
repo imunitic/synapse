@@ -17,6 +17,7 @@ import { isDirectory } from './fs-checks.ts'
 const HOOK_NAME = 'synapse-hook'
 const EXE = process.platform === 'win32' ? '.exe' : ''
 
+// What inspecting the harnesses' installations looks at.
 export interface IntegrationDeps {
   env: Record<string, string | undefined>
   home: string
@@ -188,6 +189,7 @@ async function integration(
   return { harness, state, hook, version }
 }
 
+// The Synapse the app carries, and what each harness has installed.
 export async function inspectIntegrations(deps: IntegrationDeps): Promise<Integrations> {
   const have = await bundled(deps)
   const harnesses = await Promise.all(

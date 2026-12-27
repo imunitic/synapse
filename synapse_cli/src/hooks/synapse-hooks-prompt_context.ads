@@ -16,6 +16,8 @@ with Synapse.Brain.Agents;
 --  working directory, the project directory Claude Code starts hooks in.
 package Synapse.Hooks.Prompt_Context is
 
+   --  Runs the `prompt-context` hook on the payload on standard input. Harness
+   --  is the one that runs the hook.
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 

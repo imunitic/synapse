@@ -4,6 +4,7 @@
 // is the harness: in a shell, the harness started in it may have ended, and the shell would run the
 // lines as commands.
 
+// What a terminal view registers for its session.
 export interface TerminalInput {
   // Pastes the text into the session's terminal, and submits it when `submits` says it is safe to.
   send: (text: string) => void
@@ -41,6 +42,7 @@ export function registerTerminal(session: string, input: TerminalInput): () => v
   }
 }
 
+// Records whether a harness runs in the session, and tells the listeners if that changed.
 export function setHarness(session: string, harness: boolean): void {
   const input = inputs.get(session)
   if (input === undefined || input.harness === harness) return
@@ -48,6 +50,7 @@ export function setHarness(session: string, harness: boolean): void {
   told()
 }
 
+// How text is put into the session's terminal; null when it has none.
 export function terminalInput(session: string): TerminalInput | null {
   return inputs.get(session) ?? null
 }

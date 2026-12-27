@@ -34,8 +34,11 @@ pub enum EndSignal {
 
 /// A program that is running in a pty.
 pub trait Pty: Send + Sync {
+    /// Types `data` into the program.
     fn write(&self, data: &str);
+    /// Sets the size of the terminal.
     fn resize(&self, cols: u16, rows: u16);
+    /// Ends the program.
     fn kill(&self);
     /// Sends `signal` to the program's process group.
     fn signal(&self, signal: EndSignal);

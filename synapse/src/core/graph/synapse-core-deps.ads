@@ -34,8 +34,10 @@ package Synapse.Core.Deps is
       Library : Unbounded_String;
    end record;
 
+   --  A row, or none.
    package Maybe_Row_Options is new Synapse.Core.Options (Row);
 
+   --  What Parse_Row returns.
    subtype Maybe_Row is Maybe_Row_Options.Option;
 
    --  `path <TAB> library`. A truncated line is none and not an error, as for
@@ -48,6 +50,7 @@ package Synapse.Core.Deps is
    --  name comes back as one token either way.
    function Split_Libraries (Raw : String) return Text_Lists.Vector;
 
+   --  Rows of `_deps.tsv`.
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
 
    --  A row per declared dependency across every path of Kept whose extension

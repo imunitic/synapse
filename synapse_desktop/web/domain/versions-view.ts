@@ -4,6 +4,7 @@
 
 import type { Memory } from './recent.ts'
 
+// How two versions of a file are laid out.
 export type VersionsView = 'side-by-side' | 'unified'
 
 const KEY = 'synapse-desktop.versions-view'
@@ -16,6 +17,7 @@ function storage(): Memory | null {
   }
 }
 
+// The layout last chosen.
 export function versionsView(memory: Memory | null = storage()): VersionsView {
   try {
     return memory?.getItem(KEY) === 'unified' ? 'unified' : 'side-by-side'
@@ -24,6 +26,7 @@ export function versionsView(memory: Memory | null = storage()): VersionsView {
   }
 }
 
+// Keeps the chosen layout.
 export function rememberVersionsView(view: VersionsView, memory: Memory | null = storage()): void {
   try {
     memory?.setItem(KEY, view)

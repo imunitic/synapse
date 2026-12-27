@@ -17,6 +17,7 @@ interface Closed {
   kind: 'close'
 }
 
+// Opens a connection to the host and makes a ClientLink of it.
 export function tauriLink(): ClientLink {
   const handlers = new Set<(message: HostMessage) => void>()
   const closers = new Set<() => void>()

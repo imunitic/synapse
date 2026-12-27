@@ -1,0 +1,14 @@
+---
+title: Synapse — a hook event
+---
+sequenceDiagram
+    participant Harness
+    participant Hook as synapse-hook
+    participant Files as vault, code index, brain
+    Harness->>Hook: event, JSON payload on standard input
+    Hook->>Files: read
+    Files-->>Hook: what there is to say
+    Hook-->>Harness: context, a refusal or nothing (exit 0)
+    opt slow work
+        Hook->>Hook: start synapse detached
+    end

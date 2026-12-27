@@ -1,3 +1,5 @@
+// The choice of harness, model and effort for a run of an agent.
+
 import { useState, useSyncExternalStore } from 'react'
 import type { Harness } from '../../shared/transport.ts'
 import { useConfig } from '../state/config.tsx'

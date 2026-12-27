@@ -19,6 +19,7 @@ is
 
    use Ada.Strings.Unbounded;
 
+   --  One cluster and the facts computed about it.
    type Cluster is record
       --  The grouping key; `<key>#<stem>` for a part of a split flat group.
       Key             : Unbounded_String;
@@ -41,6 +42,7 @@ is
       Area            : Unbounded_String;
    end record;
 
+   --  Clusters in key order.
    package Cluster_Vectors is new Ada.Containers.Vectors (Positive, Cluster);
 
    --  A group of clusters cut from the folder tree above them, so that a
@@ -67,8 +69,10 @@ is
       Related       : Text_Lists.Vector;
    end record;
 
+   --  Areas in key order.
    package Area_Vectors is new Ada.Containers.Vectors (Positive, Area);
 
+   --  The whole index of one namespace.
    type Index is record
       Repo, Branch, Remote, Head : Unbounded_String;
       --  The absolute path of the checkout that built it; "" for an index
@@ -118,6 +122,7 @@ is
    --  Cluster_Key (one with no sub-areas), 0 when none does.
    function Area_Of (I : Index; Cluster_Key : String) return Natural;
 
+   --  Positions in a list of areas.
    package Position_Lists is new Ada.Containers.Vectors (Positive, Positive);
 
    --  The positions in I.Areas of the areas holding Cluster_Key, from the

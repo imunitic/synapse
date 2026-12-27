@@ -21,6 +21,7 @@ export interface ImportDefinition {
   written: boolean
 }
 
+// What importing a pipeline file answers.
 export interface ImportAnswer {
   pipeline: string
   exportedBy: string

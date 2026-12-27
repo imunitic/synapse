@@ -1,3 +1,5 @@
+// The schemas as the vault panel lists them.
+
 import { useCallback, type Dispatch } from 'react'
 import { PlusIcon } from '../components/icons.tsx'
 import { isShipped, listSchemas, type ListedSchema } from '../domain/schemas.ts'

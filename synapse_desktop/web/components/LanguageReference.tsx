@@ -31,6 +31,7 @@ export function LanguageReference({
   )
 }
 
+// A table of attributes: each with the value it takes and what it means.
 export function AttributeTable({
   label,
   first = 'Attribute',
@@ -65,6 +66,7 @@ export function AttributeTable({
   )
 }
 
+// A list of the rules a text is held to.
 export function RuleList({ rules }: { rules: readonly string[] }) {
   return (
     <ul className="dsl-rules">

@@ -14,6 +14,7 @@ import type { Sessions } from './terminal-sessions.ts'
 
 type Push = (data: unknown, cursor?: Cursor) => void
 
+// What the topics are made from and how often they look.
 export interface TopicOptions {
   context: Context
   // The terminals, for the ones the host starts by itself.
@@ -64,6 +65,7 @@ function concerns(place: string, name: string | null, context: Context): boolean
   return !ignored(name)
 }
 
+// What a subscription to each topic starts.
 export function createTopics(options: TopicOptions) {
   const debounceMs = options.debounceMs ?? 250
   const relookMs = options.relookMs ?? 10_000

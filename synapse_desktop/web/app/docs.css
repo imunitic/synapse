@@ -1,0 +1,367 @@
+/* The documentation's page: a top bar, a centred reading column and "On this page" beside it. */
+
+.page-slot:has(> .docs-view) {
+  padding: 0;
+}
+
+.docs-view {
+  --docs-bar: 56px;
+  container-type: inline-size;
+}
+
+.docs-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: var(--docs-bar);
+  padding: 0 20px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.docs-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 650;
+  color: var(--strong);
+}
+
+.docs-history {
+  display: flex;
+  gap: 2px;
+}
+
+.docs-history button {
+  display: flex;
+  padding: 6px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+
+.docs-history button:enabled:hover {
+  color: var(--strong);
+  background: var(--border);
+}
+
+.docs-history button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.docs-bar nav {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  gap: 4px;
+  height: 100%;
+}
+
+.docs-bar nav button,
+.docs-bar nav a {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.docs-bar nav [aria-current] {
+  color: var(--strong);
+  border-bottom-color: var(--accent-text);
+}
+
+.docs-search {
+  flex: 0 1 200px;
+  min-width: 7rem;
+}
+
+.docs-search input {
+  width: 100%;
+  padding: 3px 12px;
+  font-size: 0.8125rem;
+  color: var(--strong);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* Under the bar, which is what it is placed against. */
+.docs-results {
+  position: absolute;
+  top: 100%;
+  right: 20px;
+  width: min(35rem, calc(100% - 40px));
+  max-height: calc(100vh - var(--docs-bar) - 80px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  white-space: normal;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 12px 32px #0003;
+}
+
+.docs-results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-results-count,
+.docs-results small {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.docs-results-count {
+  padding: 2px 10px 6px;
+}
+
+.docs-results button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.docs-results button b {
+  margin-right: 8px;
+  color: var(--strong);
+}
+
+.docs-results button span {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.docs-results button:hover,
+.docs-results button[aria-current] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.docs-results mark {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.docs-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+}
+
+.docs-column {
+  width: 100%;
+  max-width: 47.5rem;
+  margin: 0 auto;
+  padding: 36px 32px 80px;
+}
+
+.docs-view.wide .docs-column {
+  max-width: none;
+  padding-inline: 48px;
+}
+
+.docs-crumb,
+.docs-on-page,
+.docs-pager small {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.docs-on-page {
+  position: sticky;
+  top: var(--docs-bar);
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--docs-bar) - 40px);
+  overflow: auto;
+  padding: 36px 16px;
+}
+
+.docs-on-page b {
+  margin-bottom: 8px;
+  color: var(--strong);
+}
+
+.docs-on-page button {
+  flex: none;
+  padding: 3px 0 3px 12px;
+  text-align: left;
+  color: var(--muted);
+  border-left: 2px solid var(--border);
+}
+
+.docs-on-page button.h3 {
+  padding-left: 24px;
+}
+
+.docs-on-page button[aria-current] {
+  color: var(--accent-text);
+  border-left-color: var(--accent-text);
+}
+
+.docs-column .markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--strong);
+  scroll-margin-top: calc(var(--docs-bar) + 16px);
+}
+
+.docs-column .markdown h1 {
+  margin-top: 6px;
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.docs-column .markdown h2 {
+  margin-top: 40px;
+  padding-bottom: 8px;
+  font-size: 1.375rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.docs-column .markdown h3 {
+  font-size: 1.0625rem;
+}
+
+.docs-column .markdown a.docs-anchor {
+  color: inherit;
+  text-decoration: none;
+}
+
+.docs-column .markdown blockquote {
+  margin: 20px 0;
+  padding: 2px 16px;
+  color: inherit;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-left-color: var(--accent-text);
+  border-radius: 0 8px 8px 0;
+}
+
+.docs-column figure {
+  margin: 24px 0;
+  padding: 18px;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.docs-column img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.docs-table {
+  margin: 16px 0;
+  overflow-x: auto;
+}
+
+.docs-column .markdown table {
+  display: table;
+  width: 100%;
+  font-size: 0.9375rem;
+}
+
+.docs-column .markdown :is(th, td) {
+  padding: 9px 10px;
+  text-align: left;
+  vertical-align: top;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  /* Words stay whole: a table too wide for the column scrolls in .docs-table. */
+  overflow-wrap: normal;
+}
+
+.docs-column .markdown th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.docs-pager {
+  display: flex;
+  gap: 12px;
+  margin-top: 48px;
+}
+
+.docs-pager button {
+  flex: 1;
+  max-width: 50%;
+  padding: 10px 16px;
+  text-align: left;
+  color: var(--strong);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.docs-pager small {
+  display: block;
+}
+
+.docs-pager button.docs-next {
+  margin-left: auto;
+  text-align: right;
+}
+
+@container (max-width: 830px) {
+  /* The sections take a row of their own, so that every one stays in view. */
+  .docs-view > * {
+    --docs-bar: 96px;
+  }
+
+  .docs-bar {
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding: 0 12px;
+  }
+
+  /* The height of the first row: with the sections' and the border it makes the bar's. */
+  .docs-history {
+    align-items: center;
+    height: 55px;
+  }
+
+  .docs-bar nav {
+    order: 1;
+    flex: 0 0 100%;
+    height: 40px;
+  }
+
+  .docs-search {
+    flex: 1 1 0;
+    max-width: 200px;
+    margin-left: auto;
+  }
+
+  .docs-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .docs-on-page {
+    display: none;
+  }
+
+  .docs-column,
+  .docs-view.wide .docs-column {
+    padding: 28px 16px 60px;
+  }
+}
+
+@container (max-width: 440px) {
+  .docs-brand {
+    display: none;
+  }
+}

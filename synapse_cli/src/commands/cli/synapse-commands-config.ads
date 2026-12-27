@@ -14,6 +14,8 @@
 
 package Synapse.Commands.Config is
 
+   --  Runs `synapse config` with Args, the arguments after the subcommand
+   --  name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Commands.Config;

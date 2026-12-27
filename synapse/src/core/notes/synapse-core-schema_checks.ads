@@ -13,19 +13,24 @@ with Synapse.Core.Unit;
 
 package Synapse.Core.Schema_Checks is
 
+   --  The JSON values schemas are given as.
    package JSON renames Synapse.Core.JSON;
 
    use type JSON.Kind;
 
+   --  Valid, or the first problem.
    subtype Check_Result is Note_Schema.Check_Result;
 
    Fine : constant Check_Result;
 
+   --  The result that reports Message.
    function Bad (Message : String) return Check_Result;
 
+   --  Whether V is an object with a member Key.
    function Has (V : JSON.Value; Key : String) return Boolean is
      (JSON.Kind_Of (V) = JSON.JSON_Object and then JSON.Has_Member (V, Key));
 
+   --  The member of V under Key.
    function Child (V : JSON.Value; Key : String) return JSON.Value is
      (JSON.Member_Value (V, Key)) with
      Pre => Has (V, Key);
@@ -34,6 +39,7 @@ package Synapse.Core.Schema_Checks is
    function String_At (V : JSON.Value; Key : String) return Boolean is
      (Has (V, Key) and then JSON.Kind_Of (Child (V, Key)) = JSON.JSON_String);
 
+   --  The string under Key.
    function Text_At (V : JSON.Value; Key : String) return String is
      (JSON.As_String (Child (V, Key))) with
      Pre => String_At (V, Key);

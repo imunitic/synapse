@@ -43,6 +43,7 @@ const bodySchema = z.object({
   input: z.string().optional(),
 })
 
+// What answering a request to `/agent-runs` needs.
 export interface AgentRunsDeps {
   sessions: Pick<Sessions, 'startRun'>
   owner: string
@@ -51,6 +52,7 @@ export interface AgentRunsDeps {
   configFile: string
 }
 
+// A new random runs token.
 export function newAgentRunsToken(): string {
   return randomBytes(24).toString('hex')
 }

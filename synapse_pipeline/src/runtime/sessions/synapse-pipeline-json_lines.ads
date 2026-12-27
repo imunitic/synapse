@@ -5,6 +5,7 @@ with Synapse.Core.JSON;
 
 package Synapse.Pipeline.Json_Lines is
 
+   --  The JSON values lines are read into.
    package JSON renames Synapse.Core.JSON;
 
    --  Calls Each with every line of Text that is a JSON object. A line that is

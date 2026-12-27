@@ -1,8 +1,3 @@
---  The files of a cluster in the order they are worth reading. Code is
---  ranked by how it is named after the cluster, then by how much other
---  clusters use it, then by its definitions per kilobyte from the tags cache,
---  never tagged here. Declarative files are ranked by the code that consumes
---  them.
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
@@ -12,6 +7,11 @@ with Synapse.Adapters.Tags_Cache;
 with Synapse.Core.Clustering;
 with Synapse.Core.Rank;
 
+--  The files of a cluster in the order they are worth reading. Code is
+--  ranked by how it is named after the cluster, then by how much other
+--  clusters use it, then by its definitions per kilobyte from the tags cache,
+--  never tagged here. Declarative files are ranked by the code that consumes
+--  them.
 package Synapse.Commands.Rank is
 
    --  The summary pool of Paths, the files of Repo_Root worth reading first:

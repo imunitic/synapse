@@ -1,3 +1,5 @@
+// The side panel of runs.
+
 import { useEffect, useState, type Dispatch } from 'react'
 import {
   DELETE_ONE_CONFIRM,
@@ -57,6 +59,7 @@ function deletable(runs: ExecutionSummary[]): string[] {
   return runs.filter((run) => run.status !== 'running').map((run) => run.id)
 }
 
+// Lists the runs, opens one, and removes the records of those selected or old.
 export function ExecutionsPanel({
   state,
   dispatch,

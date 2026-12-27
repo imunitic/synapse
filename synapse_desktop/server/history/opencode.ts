@@ -1,3 +1,5 @@
+// What OpenCode keeps of its own use, read from its database.
+
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PastSession, Workspace } from '../../shared/transport.ts'
@@ -72,6 +74,7 @@ export async function opencodeSessions(database: string): Promise<PastSession[]>
   }
 }
 
+// The history OpenCode keeps in the database under its data folder.
 export function opencodeHistory({ env, home }: Environment): HarnessHistory {
   const database = join(
     env.XDG_DATA_HOME || join(home, '.local', 'share'),

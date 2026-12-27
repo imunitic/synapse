@@ -1,3 +1,5 @@
+// The side panel of the vault.
+
 import { useCallback, useEffect, useRef, useState, type Dispatch } from 'react'
 import {
   buildTree,

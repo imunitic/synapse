@@ -1,7 +1,10 @@
+// The rail at the left edge of the window.
+
 import type { ComponentType, Dispatch } from 'react'
 import {
   BrainIcon,
   DefinitionsIcon,
+  DocsIcon,
   ExecutionsIcon,
   HomeIcon,
   SettingsIcon,
@@ -18,9 +21,11 @@ const SECTIONS: { section: RailSection; label: string; icon: ComponentType }[] =
   { section: 'executions', label: 'Executions', icon: ExecutionsIcon },
   { section: 'vault', label: 'Vault', icon: VaultIcon },
   { section: 'brain', label: 'Brain', icon: BrainIcon },
+  { section: 'docs', label: 'Documentation', icon: DocsIcon },
   { section: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
 
+// A button for each section of the side panel and for the pages reached directly.
 export function Rail({ state, dispatch }: { state: ShellState; dispatch: Dispatch<Action> }) {
   const { glows } = useBrain()
   const { state: config } = useConfig()
@@ -63,7 +68,9 @@ export function Rail({ state, dispatch }: { state: ShellState; dispatch: Dispatc
           aria-label={label}
           title={label}
           aria-pressed={state.panelOpen && state.section === section}
-          onClick={() => dispatch({ type: 'selectSection', section })}
+          onClick={() =>
+            dispatch(section === 'docs' ? { type: 'openDocs' } : { type: 'selectSection', section })
+          }
         >
           <Glyph />
         </button>

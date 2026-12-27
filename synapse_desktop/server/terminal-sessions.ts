@@ -67,6 +67,7 @@ export interface Sink {
   send(session: string, message: TerminalHostStream): void
 }
 
+// What the terminal sessions of a host need.
 export interface SessionsDeps extends TerminalDeps {
   // Runs `action` after `ms` and returns what cancels it. The clock of the 12 hours, injected so
   // that the tests do not wait for it.
@@ -125,6 +126,7 @@ export interface Ending {
   screen: string
 }
 
+// A pipeline run that the host starts in a terminal without a page asking.
 export interface StartedRun extends GivenRun {
   session: string
   title: string
@@ -132,6 +134,7 @@ export interface StartedRun extends GivenRun {
   pipeline?: string | undefined
 }
 
+// The terminal sessions of a host, which outlive the pages that show them.
 export interface Sessions {
   start(params: TerminalStartParams, owner: string, sink: Sink): Promise<TerminalInfo>
   // Starts a run no page asked for, in a session no page is attached to, and announces it.
@@ -151,6 +154,7 @@ export interface Sessions {
   shutdown(graceMs: number): Promise<void>
 }
 
+// An empty set of sessions.
 export function createSessions(deps: SessionsDeps): Sessions {
   const schedule = deps.schedule ?? defaultSchedule
   const sessions = new Map<string, Session>()

@@ -8,6 +8,7 @@ with Synapse.Ports.Variables;
 
 package Synapse.Adapters.Work_Dirs is
 
+   --  Where a variable comes from.
    subtype Variables is Synapse.Ports.Variables.Variables'Class;
 
    --  The setting that names the root.

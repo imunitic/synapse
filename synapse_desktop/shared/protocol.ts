@@ -25,6 +25,7 @@ export const errorCodeSchema = z.enum([
   'internal',
 ])
 
+// Why a request failed.
 export type ErrorCode = z.infer<typeof errorCodeSchema>
 
 // The id a client makes for a run of an agent, so it can watch and stop it.
@@ -41,11 +42,13 @@ export const topicSchema = z
     /^(usage|links|brain|terminals|files\.(work|definitions|vault|config)|run\.[A-Za-z0-9_-]{1,64}|note-run\.[A-Za-z0-9_-]{1,64})$/,
   )
 
+// The name of what a client subscribes to.
 export type Topic = z.infer<typeof topicSchema>
 
 // Where an event stream resumes: the index of the last event a client has.
 export const cursorSchema = z.number().int().nonnegative()
 
+// The index of an event of a topic.
 export type Cursor = z.infer<typeof cursorSchema>
 
 // What a host can do, which the frontend adapts to instead of assuming.
@@ -58,12 +61,14 @@ export const capabilitiesSchema = z.object({
   installActions: z.boolean(),
 })
 
+// What a host can do.
 export type Capabilities = z.infer<typeof capabilitiesSchema>
 
 // The bytes of a terminal and what is said about it. The messages are the ones of a terminal's
 // session, which have a schema of their own.
 export const streamDataSchema = z.record(z.string(), z.unknown())
 
+// One message of a stream.
 export type StreamData = z.infer<typeof streamDataSchema>
 
 const requestIdSchema = z.string().min(1).max(64)
@@ -97,6 +102,7 @@ export const clientMessageSchema = z.discriminatedUnion('kind', [
   }),
 ])
 
+// What a client sends to a host.
 export type ClientMessage = z.infer<typeof clientMessageSchema>
 
 export const hostMessageSchema = z.union([
@@ -120,4 +126,5 @@ export const hostMessageSchema = z.union([
   }),
 ])
 
+// What a host sends to a client.
 export type HostMessage = z.infer<typeof hostMessageSchema>

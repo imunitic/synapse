@@ -35,6 +35,7 @@ package Synapse.Core.Language.Parser is
 
    use type Lexer.Token_Kind;
 
+   --  A list of names or keywords.
    package Text_Vectors is new Ada.Containers.Vectors
      (Positive, Ada.Strings.Unbounded.Unbounded_String,
       Ada.Strings.Unbounded."=");
@@ -52,9 +53,11 @@ package Synapse.Core.Language.Parser is
       Item_Kinds : Text_Vectors.Vector;
    end record;
 
+   --  The kinds of definition a grammar allows.
    package Kind_Rule_Vectors is new Ada.Containers.Vectors
      (Positive, Kind_Rule);
 
+   --  What a language's definitions may hold.
    type Grammar is record
       --  In the order "expected A, B or C" names them.
       Kinds          : Kind_Rule_Vectors.Vector;
@@ -70,6 +73,7 @@ package Synapse.Core.Language.Parser is
       Reserved       : Text_Vectors.Vector;
    end record;
 
+   --  A definition, or the first error.
    package Parse_Results is new Synapse.Core.Results
      (Definition, Source_Errors.Source_Error);
 
@@ -92,6 +96,7 @@ package Synapse.Core.Language.Parser is
      (Source : String; Rules : Grammar) return Parse_Results.Result
    with Pre => Source'Last < Positive'Last;
 
+   --  The terms of a list of patterns, or the first error.
    package Term_Results is new Synapse.Core.Results
      (Term_Vectors.Vector, Source_Errors.Source_Error);
 

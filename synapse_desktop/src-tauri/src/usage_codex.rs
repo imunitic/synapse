@@ -26,8 +26,11 @@ pub struct CodexChild {
 pub trait CodexUsageDeps: Send + Sync {
     /// The program of that name on the host's PATH.
     fn find_program(&self, name: &str) -> Option<PathBuf>;
+    /// Starts `program` with its stdin and stdout piped.
     fn spawn(&self, program: PathBuf, args: Vec<String>) -> Result<CodexChild, String>;
+    /// The version the app-server is told its client has.
     fn client_version(&self) -> String;
+    /// The time a reading is taken.
     fn now(&self) -> SystemTime;
 }
 

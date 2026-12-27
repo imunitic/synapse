@@ -11,9 +11,12 @@ with Synapse.Hooks.Common;
 --  `synapse brain` gets nothing said, and acts on no fragment.
 package Synapse.Hooks.After_Command is
 
+   --  Runs the `after-command` hook on the payload on standard input. Harness
+   --  is the one that runs the hook.
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 
+   --  Something a command opened or found.
    type Opening is record
       --  A fragment id, the id of an experience, or a locator.
       Target   : Ada.Strings.Unbounded.Unbounded_String;
@@ -23,6 +26,7 @@ package Synapse.Hooks.After_Command is
       Found_By : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  A list of openings.
    package Opening_Vectors is new Ada.Containers.Vectors (Positive, Opening);
 
    --  What a command opened or found, each target once: the note of

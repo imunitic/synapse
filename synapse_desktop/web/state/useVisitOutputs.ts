@@ -8,6 +8,7 @@ import type { Visit } from '../domain/progress.ts'
 import { readVisitOutput, type VisitOutputRead } from '../domain/visit-outputs.ts'
 import { transport } from '../transport/index.ts'
 
+// The outputs of the visits read so far, and a call that reads one more.
 export function useVisitOutputs(
   id: string,
   visits: readonly Visit[],

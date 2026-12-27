@@ -328,6 +328,7 @@ function useOpenFile(onOpened: (file: OpenedFile) => void) {
   return { refused, open }
 }
 
+// The Code tab: the areas of a repository's code index, and the indexes that need a refresh.
 export function CodeTab({
   state,
   folders,

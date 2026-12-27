@@ -4,6 +4,7 @@
 import type { Activity } from './activity.ts'
 import type { ExecutionSummary, RunEvent } from './executions.ts'
 
+// The session of a run that is going on.
 export interface LiveSession {
   step: string
   visit: number

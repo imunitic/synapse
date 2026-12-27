@@ -1,8 +1,11 @@
+// Copying to the clipboard from a button.
+
 import { useCallback, useEffect, useState } from 'react'
 
 // How long a copy button says what came of a click.
 const SAID_MS = 1500
 
+// What a copy button says of the last click.
 export type CopySaid = 'copied' | 'failed' | null
 
 // Puts a text on the clipboard, and says for a moment whether that worked. `subject` is what the

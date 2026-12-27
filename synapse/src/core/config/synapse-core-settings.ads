@@ -11,8 +11,10 @@ package Synapse.Core.Settings is
      (Path_Kind, List_Kind, Number_Kind, Toggle_Kind, Switch_Kind,
       Choice_Kind);
 
+   --  A constant text of the settings table.
    type Text_Access is access constant String;
 
+   --  What is said about one setting.
    type Setting is record
       Name        : Text_Access;
       Description : Text_Access;
@@ -36,8 +38,10 @@ package Synapse.Core.Settings is
 
    Count : constant := 26;
 
+   --  The position of a setting in the list.
    subtype Index is Positive range 1 .. Count;
 
+   --  The setting at position I.
    function Item (I : Index) return Setting;
 
    --  The index of the key, or zero for a name that is not a setting.

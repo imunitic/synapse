@@ -48,6 +48,7 @@ const WAITS: Record<
   },
 }
 
+// What a waiting run asks, with the ways to answer it: by text, or by taking it over in a terminal.
 export function AnswerBox({
   executionId,
   wait,

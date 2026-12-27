@@ -29,6 +29,8 @@ with Synapse.Hooks.Common;
 --  hook only reads the vault.
 package Synapse.Hooks.Session_Start is
 
+   --  Runs the `session-start` hook on the payload on standard input. Harness
+   --  is the one that runs the hook.
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 

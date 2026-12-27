@@ -9,6 +9,7 @@ import type { OutlineHeading } from '../domain/outline.ts'
 import { transport } from '../transport/index.ts'
 import { followRun } from './run-lines.ts'
 
+// The agent's editing of one note.
 export interface NoteEditState {
   // Whether an agent is changing the note now.
   working: boolean
@@ -36,6 +37,7 @@ function set(path: string, state: NoteEditState): void {
   for (const listener of listeners) listener()
 }
 
+// The editing state of a note; idle when nothing has been asked.
 export function noteEditOf(path: string): NoteEditState {
   return states.get(path) ?? idle
 }

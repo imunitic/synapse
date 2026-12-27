@@ -10,6 +10,7 @@
 
 package Synapse.Commands.Now is
 
+   --  Runs `synapse now` with Args, the arguments after the subcommand name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Commands.Now;

@@ -1,0 +1,15 @@
+---
+title: Synapse Pipeline — the states of a run
+---
+stateDiagram-v2
+    [*] --> running
+    running --> running: a step's result takes an edge or goes on
+    running --> running: a failed step goes on at its handler
+    running --> asking: an edge needs a yes
+    asking --> running: yes, no or instructions
+    asking --> failed: an Ask edge answered no
+    running --> completed: past the last step
+    asking --> completed: no, and nothing is left
+    running --> failed: a failure nothing catches
+    completed --> [*]
+    failed --> [*]

@@ -5,8 +5,10 @@
 
 import type { ClientMessage, HostMessage } from './protocol.ts'
 
+// Ends what registering a handler started.
 export type Unsubscribe = () => void
 
+// One end of the pipe, sending `Out` and receiving `In`.
 export interface Link<Out, In> {
   // Sends a message. A message sent after the Link has closed is lost.
   send(message: Out): void
@@ -18,6 +20,7 @@ export interface Link<Out, In> {
 
 // What the frontend holds, and what a host holds of one connection.
 export type ClientLink = Link<ClientMessage, HostMessage>
+// The host's end.
 export type HostLink = Link<HostMessage, ClientMessage>
 
 // What goes over a real Link is JSON, so what does not survive it (a value that is `undefined`, a

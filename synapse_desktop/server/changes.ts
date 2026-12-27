@@ -401,6 +401,7 @@ async function searchCommits(
 // The most branches a list holds.
 const MAX_BRANCHES = 500
 
+// The local branches of the folder's repository; none outside a repository.
 export async function branchList(folder: string): Promise<BranchList> {
   if (!(await inRepository(folder))) return { branches: [] }
   const found = await git(folder, [

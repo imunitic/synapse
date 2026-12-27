@@ -471,6 +471,7 @@ pub struct CliRun {
 }
 
 impl CliRun {
+    /// A run of `binary` with `args`: no stdin, no variables of its own and no working folder.
     pub fn new(binary: CliBinary, args: &[&str], config: AppConfig) -> CliRun {
         CliRun {
             binary,
@@ -524,6 +525,7 @@ type Run = Pin<Box<dyn Future<Output = Result<CliResult, String>> + Send>>;
 pub struct CliRunner(Arc<dyn Fn(CliRun) -> Run + Send + Sync>);
 
 impl CliRunner {
+    /// A runner that runs each request with `run`.
     pub fn new<F, Fut>(run: F) -> CliRunner
     where
         F: Fn(CliRun) -> Fut + Send + Sync + 'static,
@@ -532,6 +534,8 @@ impl CliRunner {
         CliRunner(Arc::new(move |request| Box::pin(run(request))))
     }
 
+    /// Runs the request. An error says why the program gave no result; an exit code that is not zero is
+    /// in the result.
     pub fn run(&self, request: CliRun) -> Run {
         (self.0)(request)
     }
@@ -682,6 +686,7 @@ type BytesRun = Pin<Box<dyn Future<Output = Result<CliBytes, String>> + Send>>;
 pub struct CliBytesRunner(Arc<dyn Fn(CliRun) -> BytesRun + Send + Sync>);
 
 impl CliBytesRunner {
+    /// A runner that runs each request with `run`.
     pub fn new<F, Fut>(run: F) -> CliBytesRunner
     where
         F: Fn(CliRun) -> Fut + Send + Sync + 'static,
@@ -690,6 +695,7 @@ impl CliBytesRunner {
         CliBytesRunner(Arc::new(move |request| Box::pin(run(request))))
     }
 
+    /// Runs the request, keeping the output as bytes.
     pub fn run(&self, request: CliRun) -> BytesRun {
         (self.0)(request)
     }

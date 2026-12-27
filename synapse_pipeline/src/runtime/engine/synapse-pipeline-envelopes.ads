@@ -26,16 +26,20 @@ with Synapse.Core.Results;
 
 package Synapse.Pipeline.Envelopes is
 
+   --  The JSON values results are read from and written as.
    package JSON renames Synapse.Core.JSON;
 
+   --  A step's result.
    type Envelope is record
       Outcome : Ada.Strings.Unbounded.Unbounded_String;
       Summary : Ada.Strings.Unbounded.Unbounded_String;
       Data    : JSON.Value := JSON.Make_Object ([1 .. 0 => <>]);
    end record;
 
+   --  The result as an object with `outcome`, `summary` and `data`.
    function To_JSON (Item : Envelope) return JSON.Value;
 
+   --  The result as JSON text.
    function To_Text (Item : Envelope) return String;
 
    --  The envelope as a JSON Schema, for a harness that can be told what to
@@ -55,6 +59,7 @@ package Synapse.Pipeline.Envelopes is
    package Envelope_Results is new Synapse.Core.Results
      (Envelope, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  The envelope in Document, or what is wrong with it.
    function From_JSON
      (Document : JSON.Value) return Envelope_Results.Result;
 

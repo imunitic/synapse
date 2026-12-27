@@ -13,6 +13,7 @@ package Synapse.Brain.Source is
 
    use Ada.Strings.Unbounded;
 
+   --  A text, or nothing.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  One piece of written knowledge, such as a note.
@@ -31,23 +32,29 @@ package Synapse.Brain.Source is
       Changed : Unbounded_String;
    end record;
 
+   --  A list of items.
    package Item_Vectors is new Ada.Containers.Vectors (Positive, Item);
 
+   --  An item that may be missing.
    package Item_Options is new Synapse.Core.Options (Item);
 
+   --  An item, or nothing.
    subtype Maybe_Item is Item_Options.Option;
 
    --  An exact name names one thing, such as an id or a ticket number. A
    --  descriptive one is a title, of which only the rare words tell anything.
    type Name_Kind is (Exact, Descriptive);
 
+   --  One thing an item is called.
    type Name is record
       Kind : Name_Kind;
       Text : Unbounded_String;
    end record;
 
+   --  The names of one item.
    package Name_Vectors is new Ada.Containers.Vectors (Positive, Name);
 
+   --  What is new in a source since a time.
    type Changes is record
       --  The items changed at the given time or later.
       Changed : Item_Vectors.Vector;
@@ -57,6 +64,7 @@ package Synapse.Brain.Source is
       Present : Core.Text_Lists.Set;
    end record;
 
+   --  Anything the brain can get its knowledge from.
    type Source is limited interface;
 
    --  Since is RFC 3339; "" gives every item.

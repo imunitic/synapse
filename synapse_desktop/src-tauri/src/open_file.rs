@@ -21,6 +21,7 @@ type OpenRun = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 pub struct Opener(Arc<dyn Fn(PathBuf) -> OpenRun + Send + Sync>);
 
 impl Opener {
+    /// An opener that opens each file with `open`.
     pub fn new<F, Fut>(open: F) -> Opener
     where
         F: Fn(PathBuf) -> Fut + Send + Sync + 'static,
@@ -29,6 +30,7 @@ impl Opener {
         Opener(Arc::new(move |path| Box::pin(open(path))))
     }
 
+    /// Opens the file at `path` in its application.
     pub fn open(&self, path: PathBuf) -> OpenRun {
         (self.0)(path)
     }
@@ -43,6 +45,7 @@ impl Opener {
     }
 }
 
+/// The program that opens a file, and how to read what it answers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenCommand {
     pub file: String,
@@ -87,6 +90,8 @@ pub fn open_command(os: &str, path: &Path, env: &BTreeMap<String, String>) -> Op
 /// long as the application it starts.
 const OPEN_WAIT: Duration = Duration::from_secs(5);
 
+/// Runs the opening program and waits at most `wait` for it; a program that is still running then
+/// counts as having opened the file.
 pub async fn run_opener(
     request: OpenCommand,
     env: BTreeMap<String, String>,

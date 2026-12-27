@@ -1,0 +1,23 @@
+---
+title: Synapse — installing into a harness
+---
+flowchart LR
+    classDef program fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
+    classDef harness fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef files fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
+    classDef part fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
+
+    PKG[("npm package<br/>skills · hooks · plugin")]
+    CONF["synapse configure"]
+    CLAUDE["~/.claude<br/>skills · settings.json"]
+    CODEX["~/.codex<br/>skills · hooks.json"]
+    OPEN["~/.config/opencode<br/>skill · plugin"]
+
+    PKG --> CONF
+    CONF -->|"claude"| CLAUDE
+    CONF -->|"codex"| CODEX
+    CONF -->|"opencode"| OPEN
+
+    class CONF program
+    class CLAUDE,CODEX,OPEN harness
+    class PKG files

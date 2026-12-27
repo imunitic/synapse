@@ -14,6 +14,7 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Pipeline.Data_Shapes is
 
+   --  The JSON values the shapes are written in.
    package JSON renames Synapse.Core.JSON;
 
    --  Whether Value is the named form: a JSON array.

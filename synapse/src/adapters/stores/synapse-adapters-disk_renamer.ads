@@ -9,8 +9,10 @@ with Synapse.Ports.Renamer;
 
 package Synapse.Adapters.Disk_Renamer is
 
+   --  A renamer that works on the files of a vault directory.
    type Disk_Renamer is limited new Ports.Renamer.Renamer with private;
 
+   --  A renamer for the vault at Vault.
    function Create (Vault : String) return Disk_Renamer;
 
    --  Writes the note at its new path with links to itself rewritten and its

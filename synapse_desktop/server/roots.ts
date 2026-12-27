@@ -5,6 +5,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { delimiter, isAbsolute, join, sep } from 'node:path'
 import type { AppConfig } from '../shared/transport.ts'
 
+// The variables and home folder paths are worked out from, which a test sets.
 export interface Environment {
   env: Record<string, string | undefined>
   home: string
@@ -23,6 +24,7 @@ export function definitionDirs(config: AppConfig, environment: Environment): str
   return [...fromEnv, pipelineConfigDir(environment), ...config.definitionPaths]
 }
 
+// The folders the file messages may read.
 export function allowedRoots(config: AppConfig, environment: Environment): string[] {
   const roots = definitionDirs(config, environment)
   if (config.workDir !== null) {
@@ -31,6 +33,7 @@ export function allowedRoots(config: AppConfig, environment: Environment): strin
   return roots
 }
 
+// A path that is not absolute, not there or outside the allowed folders.
 export class OutsideRoots extends Error {}
 
 // The real path of target when it lies inside one of the roots, after

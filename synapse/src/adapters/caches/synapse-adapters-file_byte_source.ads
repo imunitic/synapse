@@ -8,6 +8,7 @@ with Synapse.Ports.Byte_Source;
 
 package Synapse.Adapters.File_Byte_Source is
 
+   --  A file opened for reading by position.
    type Source is
      limited new Ada.Finalization.Limited_Controlled and
        Ports.Byte_Source.Source with private;
@@ -18,6 +19,7 @@ package Synapse.Adapters.File_Byte_Source is
    --  Releases the file; the source can be opened again.
    procedure Close (S : in out Source);
 
+   --  The length of the file in bytes.
    overriding function Size
      (S : in out Source) return Ports.Byte_Source.Offset;
 
@@ -26,6 +28,7 @@ package Synapse.Adapters.File_Byte_Source is
      (S : in out Source; From : Ports.Byte_Source.Offset; Count : Positive)
       return String;
 
+   --  Closes the file.
    overriding procedure Finalize (S : in out Source);
 
 private

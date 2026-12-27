@@ -57,6 +57,7 @@ export function cardKind(card: HomeCard): 'pipeline' | 'view' | 'report' {
   return 'pipeline'
 }
 
+// The view, report or pipeline that a card shows.
 export function cardSource(card: HomeCard): string {
   if (isViewCard(card)) return card.vaultView
   if (isReportCard(card)) return card.vaultReport
@@ -86,6 +87,7 @@ function startedAt(run: ExecutionSummary): number {
   return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time
 }
 
+// The runs of a card that its face tells of.
 export interface CardRuns {
   running: ExecutionSummary | null
   lastCompleted: ExecutionSummary | null
@@ -93,6 +95,7 @@ export interface CardRuns {
   failedSince: ExecutionSummary | null
 }
 
+// Picks those runs out of all runs, which come newest first.
 export function cardState(runs: readonly ExecutionSummary[], card: PipelineHomeCard): CardRuns {
   const own = cardRuns(runs, card)
   const running = own.find((run) => run.status === 'running') ?? null
@@ -356,6 +359,7 @@ export async function readReportCard(
 // The colour a pipeline may give a badge or a tile. `neutral`, or any other word, gives none.
 export type Tone = 'good' | 'bad' | 'warn'
 
+// A row of a card that lays out a list.
 export interface ListRow {
   title: string
   subtitle?: string
@@ -371,12 +375,14 @@ export interface ListRow {
   note?: string
 }
 
+// A number of a card that lays out tiles.
 export interface LaidOutTile {
   label: string
   value: number
   tone?: Tone
 }
 
+// What a card shows, by its layout.
 export type LaidOut =
   | { layout: 'list'; groups: { heading: string | null; rows: ListRow[] }[] }
   | { layout: 'tiles'; tiles: LaidOutTile[] }

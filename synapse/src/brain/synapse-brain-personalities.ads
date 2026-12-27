@@ -30,8 +30,11 @@ package Synapse.Brain.Personalities is
    Largest_Seed  : constant := 2_000;
    Largest_Trait : constant := 200;
 
+   --  What a change does: it brings the seed, notes that a trait showed, lets
+   --  a trait enter or leave, or goes back.
    type Change_Kind is (Seeded, Noticed, Entered, Left, Reset);
 
+   --  One entry of the file of changes.
    type Change is record
       Kind    : Change_Kind := Noticed;
 
@@ -53,15 +56,20 @@ package Synapse.Brain.Personalities is
       To      : Unbounded_String;
    end record;
 
+   --  Changes, the oldest first.
    package Change_Vectors is new Ada.Containers.Vectors (Positive, Change);
+   --  A change that may be missing.
    package Change_Options is new Synapse.Core.Options (Change);
+   --  A change, or nothing.
    subtype Maybe_Change is Change_Options.Option;
 
    --  One line of JSON without a line feed, and back. A member that is
    --  unknown is ignored; a line that is no change gives nothing.
    function To_Line (C : Change) return String;
+   --  The change in Line, or nothing when it is none.
    function From_Line (Line : String) return Maybe_Change;
 
+   --  A trait or a candidate, as the changes leave it.
    type Trait is record
       Id         : Unbounded_String;
       Text       : Unbounded_String;
@@ -76,8 +84,10 @@ package Synapse.Brain.Personalities is
       Entered    : Unbounded_String;
    end record;
 
+   --  A list of traits.
    package Trait_Vectors is new Ada.Containers.Vectors (Positive, Trait);
 
+   --  The personality at one time.
    type Personality is record
       --  As it was given, also when nothing of it is left. "" when there is
       --  no personality.
@@ -99,9 +109,11 @@ package Synapse.Brain.Personalities is
    --  Why Text cannot be a trait or a seed, or "".
    function Why_No_Trait (Text : String) return String is
      (Fragments.Why_Not (Text, Largest_Trait));
+   --  Why Text cannot be a seed, or "".
    function Why_No_Seed (Text : String) return String is
      (Fragments.Why_Not (Text, Largest_Seed));
 
+   --  A trait that showed in an episode.
    type Sighting is record
       --  Of a trait or candidate that is known, or "" for a new one.
       Id      : Unbounded_String;
@@ -110,6 +122,7 @@ package Synapse.Brain.Personalities is
       Shown   : Unbounded_String;
    end record;
 
+   --  A list of sightings.
    package Sighting_Vectors is new
      Ada.Containers.Vectors (Positive, Sighting);
 

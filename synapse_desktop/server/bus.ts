@@ -56,6 +56,7 @@ function header(req: IncomingMessage, name: string): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
 
+// What a host needs to serve the bus to its clients.
 export interface BusDeps {
   policy: Policy
   context: Context

@@ -42,6 +42,7 @@ package Synapse.Pipeline.Quota_Runners is
    procedure Quota_Waiting
      (L : in out Listener; Step, Until_Time, Id : String) is abstract;
 
+   --  A runner that waits out used-up quotas of its inner runner.
    type Quota_Runner
      (Inner    : not null access Session_Runner.Runner'Class;
       Recorder : not null access Recorders.Recorder;
@@ -66,6 +67,8 @@ package Synapse.Pipeline.Quota_Runners is
       Poll  : Duration := 1.0;
    end record;
 
+   --  Runs the session with the inner runner, waiting and asking again while
+   --  its quota is used up.
    overriding
    function Run_Session
      (R       : in out Quota_Runner;

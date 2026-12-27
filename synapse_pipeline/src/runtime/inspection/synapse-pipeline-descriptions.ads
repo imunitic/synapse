@@ -67,6 +67,7 @@ package Synapse.Pipeline.Descriptions is
 
    Format : constant String := "synapse-pipeline-description/v1";
 
+   --  The description of Pipeline as it runs with Settings.
    function Describe
      (Pipeline : Resolved.Pipeline; Settings : Configs.Config)
       return Synapse.Core.JSON.Value;

@@ -32,6 +32,7 @@
 
 package Synapse.Commands.Brain is
 
+   --  Runs `synapse brain` with Args, the arguments after the subcommand name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Commands.Brain;

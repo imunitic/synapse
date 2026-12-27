@@ -1,0 +1,16 @@
+---
+title: Synapse Desktop — the messages of a connection
+---
+sequenceDiagram
+    participant Page as web app
+    participant Host
+    participant Terminal as terminal session
+    Host->>Page: hello (protocol, capabilities)
+    Page->>Host: request (id, name, params)
+    Host->>Page: reply (id, result or error)
+    Page->>Host: subscribe (topic, after)
+    Host->>Page: event (topic, cursor, data)
+    Page->>Host: stream (session, input or resize)
+    Host->>Terminal: keys, size
+    Terminal->>Host: output
+    Host->>Page: stream (session, snapshot, output, exit)

@@ -24,9 +24,11 @@ package Synapse.Pipeline.Definitions is
 
    Extension : constant String := ".synapse";
 
+   --  Problems found while loading.
    package Problem_Vectors is new Ada.Containers.Vectors
      (Positive, Source_Errors.Source_Error, Source_Errors."=");
 
+   --  The result of loading the definition directories.
    type Load_Report is record
       Definitions : Namespaces.Namespace;
 

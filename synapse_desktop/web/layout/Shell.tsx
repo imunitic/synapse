@@ -1,3 +1,5 @@
+// The frame of the app: the rail, the side panel, the tabs, the page and the status bar.
+
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useConfig } from '../state/config.tsx'
 import type { RunSelection } from '../../shared/transport.ts'
@@ -45,6 +47,7 @@ import { TabBar } from './TabBar.tsx'
 import { readExecution } from '../domain/executions.ts'
 import { childRunsOf } from '../domain/progress.ts'
 import '../app/shell.css'
+import '../app/docs.css'
 
 // A window this narrow, or narrower, has no room for the side panel beside a page.
 const NARROW_PX = 1000
@@ -96,6 +99,7 @@ function useRunningChildren(ids: readonly string[]): readonly string[] {
   return children
 }
 
+// Holds the shell's state and everything that acts on it from outside a page.
 export function Shell() {
   const [state, dispatch] = useReducer(reduce, startState)
   useEffect(() => {

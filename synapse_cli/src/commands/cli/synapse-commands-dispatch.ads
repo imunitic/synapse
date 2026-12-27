@@ -4,6 +4,7 @@
 
 package Synapse.Commands.Dispatch is
 
+   --  A subcommand, called with the arguments after its name.
    type Run_Access is
      access function (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
@@ -14,6 +15,7 @@ package Synapse.Commands.Dispatch is
    --  can compare the table with the usage text and the command map.
    function Count return Natural;
 
+   --  The name of the Index-th subcommand of the table.
    function Name_Of (Index : Positive) return String with
      Pre => Index <= Count;
 

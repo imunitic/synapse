@@ -97,20 +97,30 @@ const sitesSchema = z.object({
   symbols: z.boolean(),
 })
 
+// An area of the code index.
 export type CodeArea = z.infer<typeof areaSchema>
+// A cluster of files.
 export type CodeCluster = z.infer<typeof clusterSchema>
+// The top level of the code index of a repository.
 export type CodeMap = z.infer<typeof mapSchema>
+// What a search of the index finds: files, areas and clusters.
 export type CodeHits = z.infer<typeof findSchema>
+// The places a name is defined or called at.
 export type CodeSites = z.infer<typeof sitesSchema>
+// One such place.
 export type CodeSite = CodeSites['rows'][number]
 
+// An area as a row of the tree.
 export type AreaNode = { kind: 'area' } & CodeArea
+// A cluster as a row of the tree.
 export type ClusterNode = { kind: 'cluster' } & CodeCluster
+// A file as a row of the tree.
 export interface FileNode {
   kind: 'file'
   path: string
   readFirst: boolean
 }
+// Any row of the tree.
 export type CodeNode = AreaNode | ClusterNode | FileNode
 
 // What `index show` says an area or a cluster holds.

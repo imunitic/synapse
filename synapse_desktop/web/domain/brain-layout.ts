@@ -21,6 +21,7 @@ const FIRST_TOP = NAMES + 4
 const LAST_BOTTOM = MAP.height - 14
 const GAP_BELOW = 34
 
+// The layers of the brain map.
 export type LayerKey = 'pinned' | 'lessons' | 'intentions' | 'experiences' | 'sessions' | 'vault'
 
 const LAYERS: readonly { key: LayerKey; label: string; about: string; empty: string }[] = [
@@ -47,6 +48,7 @@ const LAYERS: readonly { key: LayerKey; label: string; about: string; empty: str
   { key: 'vault', label: 'Vault', about: 'notes', empty: 'Nothing here comes from a note yet.' },
 ]
 
+// One layer of the map, drawn as a plate.
 export interface Layer {
   key: LayerKey
   label: string
@@ -79,6 +81,7 @@ export interface Spot {
   r: number
 }
 
+// An entry's place on the map.
 export interface MapPoint extends Spot {
   entry: BrainEntry
   region: RegionKey
@@ -98,6 +101,7 @@ export interface MapLink {
   b: string
 }
 
+// Everything the map draws and where.
 export interface BrainLayout {
   layers: Layer[]
   regions: Region[]
@@ -301,6 +305,7 @@ export function withTitles(layout: BrainLayout, titles: ReadonlyMap<string, stri
   return { ...layout, roots }
 }
 
+// Whether the address is that of a root, which stands for where entries come from.
 export function isRootAddress(address: string): boolean {
   return address.startsWith('source:')
 }
@@ -340,6 +345,7 @@ function linksOf(entries: readonly BrainEntry[]): MapLink[] {
   )
 }
 
+// Works out the map of these entries, with each topic in the place `places` gives it.
 export function layoutOf(entries: readonly BrainEntry[], places: Places): BrainLayout {
   const byRegion = new Map<RegionKey, BrainEntry[]>()
   const counts = new Map<LayerKey, number>()
@@ -460,6 +466,7 @@ export function placeOfGone(
   return onPlate(layer, x, y)
 }
 
+// How far the map is zoomed, and what it is moved by.
 export interface View {
   scale: number
   left: number

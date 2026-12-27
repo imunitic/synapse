@@ -6,6 +6,7 @@ with Ada.Strings.Unbounded;
 
 package Synapse.Brain.Agents with Preelaborate is
 
+   --  The strings of the units below.
    package Unbounded renames Ada.Strings.Unbounded;
 
    --  The program a session runs in. Unknown is any other one, and none.
@@ -26,6 +27,7 @@ package Synapse.Brain.Agents with Preelaborate is
       elsif Text = Image (Opencode) then Opencode
       else Unknown);
 
+   --  The harness that Origin names, or Unknown.
    function Harness_Of
      (Origin : Unbounded.Unbounded_String) return Harness_Kind is
      (Harness_Of (Unbounded.To_String (Origin)));

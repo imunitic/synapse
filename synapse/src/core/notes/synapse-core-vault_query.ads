@@ -28,6 +28,7 @@ package Synapse.Core.Vault_Query is
 
    use Ada.Strings.Unbounded;
 
+   --  The values of a row, one per field asked for.
    package Value_Vectors is new Ada.Containers.Vectors
      (Positive, JSON.Value, JSON."=");
 
@@ -38,6 +39,7 @@ package Synapse.Core.Vault_Query is
       Values : Value_Vectors.Vector;
    end record;
 
+   --  Matching notes in the store's order.
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
 
    --  Runs Filter against every node the store lists, in list order. A note

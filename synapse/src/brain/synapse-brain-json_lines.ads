@@ -5,6 +5,7 @@ with Synapse.Core.JSON;
 
 package Synapse.Brain.Json_Lines is
 
+   --  The JSON values that lines are read as.
    package JSON renames Synapse.Core.JSON;
 
    use type JSON.Kind;
@@ -26,6 +27,7 @@ package Synapse.Brain.Json_Lines is
      (if JSON.Kind_Of (Item) = JSON.JSON_String then JSON.As_String (Item)
       else "");
 
+   --  The string member Key of Item, or "".
    function Text_Member (Item : JSON.Value; Key : String) return String is
      (Text_Of (Member (Item, Key)));
 

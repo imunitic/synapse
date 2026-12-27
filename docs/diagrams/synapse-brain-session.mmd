@@ -1,0 +1,26 @@
+---
+title: Synapse Brain — one session
+---
+sequenceDiagram
+    participant H as harness
+    participant K as synapse-hook
+    participant B as brain files
+    participant S as synapse, detached
+
+    H->>K: session starts
+    K->>B: open the brain, record what is shown
+    K-->>H: pinned fragments, where the topic stands, intentions
+    K--)S: brain nap, brain sleep, when due
+    H->>K: prompt
+    K->>B: look up
+    K-->>H: what fits
+    H->>K: before a shell command
+    K-->>H: stops it once, or nothing
+    H->>K: after a shell command
+    K->>B: record what was opened and used
+    K-->>H: what fits the result
+    H->>K: stop
+    K-->>H: every 25 turns, a check-in
+    K--)S: brain stand, with the deep sleep on
+    H->>K: session ends
+    K--)S: brain nap, and brain stand with the deep sleep on

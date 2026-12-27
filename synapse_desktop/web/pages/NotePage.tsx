@@ -1,3 +1,5 @@
+// The page of a note.
+
 import { TaskStatus } from '../components/TaskStatus.tsx'
 import {
   createContext,
@@ -370,6 +372,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
   const wide = isWide(path)
   const wideSwitch = (
     <WideSwitch
+      subject="note"
       wide={wide}
       onChange={(next) => {
         setWide(path, next)

@@ -33,12 +33,14 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
 
    use Ada.Strings.Unbounded;
 
+   --  The errors Read reports.
    package Source_Errors renames Synapse.Core.Language.Source_Errors;
 
    --  What a rule starts at: `:note` in a schema and a view, `:result` on an
    --  edge of a pipeline.
    type Rule_Kind is (Note_Rule, Result_Rule);
 
+   --  What a pattern can be about.
    type Thing is (A_Note, A_Section, A_Block, A_Result);
 
    --  A section is held as its heading path, so its value is a text that can
@@ -46,6 +48,7 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
    type Value_Type is
      (Text_Value, Number_Value, Flag_Value, Section_Value, Block_Value);
 
+   --  One name without quotes: what has it and what it gives.
    type Name_Row is record
       Of_Thing : Thing;
       Name     : Unbounded_String;
@@ -54,8 +57,10 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
       Many     : Boolean;
    end record;
 
+   --  A table of names.
    type Name_Table is array (Positive range <>) of Name_Row;
 
+   --  A table entry's text as an unbounded string.
    function "+" (Text : String) return Unbounded_String
      renames To_Unbounded_String;
 
@@ -86,16 +91,19 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
       (A_Result, +"outcome", Text_Value, Many => False),
       (A_Result, +"summary", Text_Value, Many => False)];
 
+   --  The operators a pattern can use.
    type Operator is
      (Is_Equal, Is_Not_Equal, Is_Less, Is_Less_Or_Equal, Is_Greater,
       Is_Greater_Or_Equal, Has_Text, Has_Prefix, Fits_Regex, Fits_Glob,
       Has_No_Fit);
 
+   --  An operator and how it is written.
    type Operator_Row is record
       Op   : Operator;
       Name : Unbounded_String;
    end record;
 
+   --  A table of operators.
    type Operator_Table is array (Positive range <>) of Operator_Row;
 
    Operators : constant Operator_Table :=
@@ -119,6 +127,7 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
       Fixed       : JSON.Value;
    end record;
 
+   --  The form of a pattern.
    type Pattern_Kind is
      (Name_Pattern, Property_Pattern, Operator_Pattern, Not_Pattern);
 
@@ -139,6 +148,7 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
       Last     : Positive := 1;
    end record;
 
+   --  The patterns of a rule, a not's own right after it.
    package Pattern_Vectors is new Ada.Containers.Vectors (Positive, Pattern);
 
    --  A rule that Read has checked. Variables are the ones with a value at
@@ -152,6 +162,7 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
       Inside_Not : Text_Lists.Vector;
    end record;
 
+   --  A rule, or the first error.
    package Rule_Results is new Synapse.Core.Results
      (Rule, Source_Errors.Source_Error);
 
@@ -164,6 +175,7 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
    function From_JSON
      (Item : JSON.Value; Kind : Rule_Kind) return Rule_Results.Result;
 
+   --  The rule in the JSON form From_JSON reads.
    function To_JSON (Item : Rule) return JSON.Value;
 
    --  The rule as it is written, on one line.
@@ -209,6 +221,7 @@ package Synapse.Core.Patterns with SPARK_Mode => Off is
       Line    : Natural := 0;
    end record;
 
+   --  The fits of a rule.
    package Fit_Vectors is new Ada.Containers.Vectors (Positive, Fit);
 
    --  Each different pair of message and line once, in the order found. In

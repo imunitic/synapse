@@ -8,6 +8,7 @@ with Synapse.Core.Text_Lists;
 --  outlives the command that started it and is never waited for.
 package Synapse.Adapters.System_Spawner is
 
+   --  A pusher spawner that runs Program.
    type System_Spawner is limited new Git_Store.Pusher_Spawner with record
       Program : Ada.Strings.Unbounded.Unbounded_String;
    end record;

@@ -1,0 +1,154 @@
+/* The colours, type and top bar of the documentation site, shared by the books and the API
+   references: those of Synapse Desktop. */
+
+:root {
+  --main: #fff;
+  --side: #fafafa;
+  --card: #fff;
+  --border: #e2e2e6;
+  --text: #18181b;
+  --strong: #09090b;
+  --muted: #5f5f6b;
+  --accent: #5443d1;
+  --soft: rgba(109, 92, 232, 0.12);
+  --code-bg: #f4f4f5;
+  --keyword: #8a2da5;
+  --type: #0b6e99;
+  --string: #2f7d32;
+  --comment: #7a7a85;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --bar: 56px;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --main: #1e1e22;
+  --side: #202024;
+  --card: #232328;
+  --border: #2e2e34;
+  --text: #e4e4e7;
+  --strong: #fff;
+  --muted: #a1a1aa;
+  --accent: #b0a6ff;
+  --soft: rgba(176, 166, 255, 0.14);
+  --code-bg: #18181b;
+  --keyword: #d8a1f0;
+  --type: #7fd0f5;
+  --string: #9be29f;
+  --comment: #7f7f8a;
+  color-scheme: dark;
+}
+
+/* What the bar takes from no other sheet, so that it looks the same over a generator's styles.
+   `:where` keeps these weaker than the rules of the bar's own controls. */
+
+.topbar,
+.topbar * {
+  box-sizing: border-box;
+}
+
+:where(.topbar) button {
+  font: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  color: var(--muted);
+}
+
+/* The top bar. */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  height: var(--bar);
+  padding: 0 20px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 650;
+  color: var(--strong);
+  text-decoration: none;
+}
+
+.topbar nav {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  height: 100%;
+}
+
+.topbar nav a {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 14px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.topbar nav a[aria-current] {
+  color: var(--strong);
+  border-bottom-color: var(--accent);
+}
+
+.tool {
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+
+#wide-switch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  font-size: 13px;
+}
+
+.track {
+  display: block;
+  width: 30px;
+  height: 17px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--border);
+}
+
+.track span {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px #0004;
+  transition: transform 0.15s;
+}
+
+#wide-switch[aria-checked="true"] .track {
+  background: var(--accent);
+}
+
+#wide-switch[aria-checked="true"] .track span {
+  transform: translateX(13px);
+}
+
+@media (max-width: 760px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 12px;
+    overflow-x: auto;
+  }
+}

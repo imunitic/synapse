@@ -28,10 +28,12 @@ function widened(memory: Memory | null): string[] {
   }
 }
 
+// Whether the note is shown at the full width.
 export function isWide(path: string, memory: Memory | null = storage()): boolean {
   return widened(memory).includes(path)
 }
 
+// Keeps whether the note is wide; only the latest wide notes are remembered.
 export function setWide(path: string, wide: boolean, memory: Memory | null = storage()): void {
   if (memory === null) return
   const others = widened(memory).filter((p) => p !== path)

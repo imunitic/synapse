@@ -8,6 +8,7 @@ with Synapse.Core.Optional_Text;
 
 package Synapse.Core.Field_Rules is
 
+   --  The JSON values rules and fields are given as.
    package JSON renames Synapse.Core.JSON;
 
    --  The first problem with Value under Rule (a field rule a schema

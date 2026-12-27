@@ -9,11 +9,14 @@ with Synapse.Commands;
 --  fails interrupts a turn about something the user can seldom act on.
 package Synapse.Hooks is
 
+   --  What a hook may reach for: a command's environment.
    subtype Environment is Synapse.Commands.Environment;
 
+   --  Text to standard output, exactly as given.
    procedure Say (Env : Environment; Text : String) renames
      Synapse.Commands.Say;
 
+   --  Text to standard error, exactly as given.
    procedure Complain (Env : Environment; Text : String) renames
      Synapse.Commands.Complain;
 

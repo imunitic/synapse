@@ -32,14 +32,17 @@ with Synapse.Ports.Variables;
 
 package Synapse.Adapters.Store_Resolve is
 
+   --  The port the built stack presents.
    package Port renames Synapse.Ports.Store;
 
    --  Eight is more than will ever exist.
    Max_Integrations : constant := 8;
 
+   --  The integration names, or the message saying why the value is refused.
    package Parse_Results is new Synapse.Core.Results
      (Core.Text_Lists.Vector, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  What Parse_Integrations answers.
    subtype Parse_Result is Parse_Results.Result;
 
    --  The names in a SYNAPSE_VAULT_INTEGRATIONS value, in order. Empty is no

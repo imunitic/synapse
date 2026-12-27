@@ -26,6 +26,7 @@ package Synapse.Ports.Store is
    --  says so in its Write_Result instead.
    Write_Refused : exception;
 
+   --  A node's content, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  What a backend said about a write beyond plain success: an anticipated
@@ -46,14 +47,17 @@ package Synapse.Ports.Store is
       Context : Unbounded_String;
    end record;
 
+   --  Hits, in the order the store gives them.
    package Hit_Vectors is new Ada.Containers.Vectors (Positive, Hit);
 
+   --  A place that holds nodes.
    type Store is limited interface;
 
    --  Nothing when the node does not exist.
    function Read (S : in out Store; Node : String) return Maybe_Text
    is abstract;
 
+   --  Creates or replaces Node with Content.
    function Write
      (S : in out Store; Node, Content : String) return Write_Result
    is abstract;

@@ -26,6 +26,7 @@ export async function listNotes(transport: Transport): Promise<string[]> {
   return lines(await vault(transport, ['vault-list']))
 }
 
+// What a row of the vault tree says of a note.
 export interface NoteDetails {
   id: string | null
   status: string | null
@@ -33,6 +34,7 @@ export interface NoteDetails {
   updated: string | null
 }
 
+// A note with its details.
 export interface NoteRow {
   path: string
   details: NoteDetails
@@ -147,12 +149,14 @@ export function titleOf(path: string): string {
   return name.endsWith('.md') ? name.slice(0, -3) : name
 }
 
+// A note in the vault tree.
 export interface TreeNote {
   name: string
   path: string
   details: NoteDetails
 }
 
+// A folder in the vault tree.
 export interface TreeFolder {
   name: string
   path: string
@@ -235,6 +239,7 @@ export function idMatches(rows: readonly NoteRow[], query: string): string[] {
   return [...equal.sort(byId), ...suffix.sort(byId)].map((match) => match.path)
 }
 
+// A note the ranked search found.
 export interface SearchHit {
   path: string
   score: number
@@ -279,6 +284,7 @@ export async function notesWithId(
   return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
 }
 
+// The notes a search found, grouped by how they match.
 export interface SearchGroups {
   // The notes whose id is the query, or ends in `-` and the query.
   id: string[]
@@ -340,6 +346,7 @@ export async function searchGroups(
   }
 }
 
+// A note as it is read.
 export interface Note {
   path: string
   title: string
@@ -365,6 +372,7 @@ export function parseNote(path: string, raw: string): Note {
   return { path, title, frontmatter, body: raw.slice(match[0].length) }
 }
 
+// Reads a note from the vault.
 export async function readNote(transport: Transport, path: string): Promise<Note> {
   return parseNote(path, await vault(transport, ['vault-read', path]))
 }
@@ -374,6 +382,7 @@ export async function noteLinks(transport: Transport, path: string): Promise<str
   return lines(await vault(transport, ['vault-links', path]))
 }
 
+// A note that links to this one, and how often.
 export interface Backlink {
   path: string
   count: number

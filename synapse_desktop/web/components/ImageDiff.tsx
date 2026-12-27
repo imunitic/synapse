@@ -164,6 +164,7 @@ function Version({
   )
 }
 
+// The versions of a changed picture, each shown and able to be opened large.
 export function ImageDiff({
   file,
   versions,

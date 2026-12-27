@@ -6,8 +6,10 @@ with Synapse.Core.Optional_Text;
 
 package Synapse.Pipeline.Working_Trees is
 
+   --  A text, or nothing when it cannot be had.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
+   --  The port to the working trees sessions change.
    type Working_Tree is limited interface;
 
    --  A snapshot of the working tree of Directory, which is empty for where

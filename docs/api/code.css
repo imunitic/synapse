@@ -1,0 +1,102 @@
+/* What the rustdoc and TypeDoc pages take of the site: its colours, type and Wide switch. The
+   layout is the generator's. `bar.css` goes before it. */
+
+body {
+  font-family: var(--font);
+}
+
+pre,
+code,
+kbd {
+  font-family: var(--mono);
+}
+
+/* rustdoc. */
+
+:root:root:root {
+  --main-background-color: var(--main);
+  --main-color: var(--text);
+  --sidebar-background-color: var(--side);
+  --sidebar-background-color-hover: var(--soft);
+  --sidebar-border-color: var(--border);
+  --sidebar-link-color: var(--text);
+  --sidebar-current-link-background-color: var(--soft);
+  --border-color: var(--border);
+  --headings-border-bottom-color: var(--border);
+  --code-block-background-color: var(--code-bg);
+  --link-color: var(--accent);
+  --mod-link-color: var(--accent);
+  --button-background-color: var(--card);
+  --target-background-color: var(--soft);
+  --target-border-color: var(--accent);
+}
+
+body.rustdoc {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  font-family: var(--font);
+}
+
+body.rustdoc > .topbar {
+  flex: 0 0 100%;
+  z-index: 200;
+}
+
+.rustdoc .sidebar,
+.rustdoc .sidebar-resizer {
+  top: var(--bar);
+  height: calc(100vh - var(--bar));
+}
+
+.rustdoc h1,
+.rustdoc h2,
+.rustdoc h3,
+.rustdoc h4,
+.rustdoc h5,
+.rustdoc h6,
+.rustdoc .sidebar,
+.rustdoc .docblock {
+  font-family: var(--font);
+}
+
+[data-wide] .rustdoc .width-limiter,
+[data-wide] body.rustdoc .width-limiter {
+  max-width: none;
+}
+
+/* TypeDoc. */
+
+:root:root:root {
+  --color-background: var(--main);
+  --color-background-secondary: var(--side);
+  --color-background-active: var(--soft);
+  --color-text: var(--text);
+  --color-text-aside: var(--muted);
+  --color-accent: var(--border);
+  --color-active-menu-item: var(--soft);
+  --color-link: var(--accent);
+}
+
+/* The bar stays at the top, and TypeDoc's own toolbar scrolls away under it. */
+.tsd-page-toolbar {
+  position: static;
+}
+
+[data-wide] .container {
+  max-width: none;
+}
+
+/* On a narrow window both have a header and a menu of their own at the top, so the bar scrolls
+   away with the page. */
+@media (max-width: 769px) {
+  .topbar {
+    position: static;
+  }
+}
+
+@media (max-width: 700px) {
+  .rustdoc .sidebar {
+    top: 0;
+    height: 100vh;
+  }
+}

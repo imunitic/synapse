@@ -1,3 +1,5 @@
+// The diagram of a pipeline.
+
 import type { KeyboardEvent } from 'react'
 import {
   fitText,

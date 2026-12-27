@@ -5,6 +5,7 @@ import type { Transport } from '../../shared/transport.ts'
 import { describeDefinition } from './definition-info.ts'
 import type { DefinitionKind } from './definitions.ts'
 
+// A definition that uses another one.
 export interface DefinitionUser {
   kind: 'pipeline' | 'system' | 'agent'
   name: string
@@ -12,6 +13,7 @@ export interface DefinitionUser {
   steps: string[]
 }
 
+// Who uses a definition.
 export interface DefinitionUse {
   users: DefinitionUser[]
   // Definitions that could not be read, so that nothing can be said of whether they use it.

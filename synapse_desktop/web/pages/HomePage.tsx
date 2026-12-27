@@ -1,3 +1,5 @@
+// The Home page.
+
 import { useCapabilities } from '../state/capabilities.ts'
 import {
   useCallback,

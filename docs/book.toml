@@ -1,0 +1,14 @@
+# The top page of the site, docs/README.md. Built by docs/generate-site.sh.
+[book]
+title = "Synapse"
+language = "en"
+
+[output.html]
+site-url = "/synapse/"
+smart-punctuation = false
+no-section-label = true
+additional-css = ["theme/site.css"]
+additional-js = ["theme/site.js"]
+
+[output.html.print]
+enable = false

@@ -34,6 +34,7 @@ function stored(memory: Memory | null): [string, string][] {
   }
 }
 
+// The name the person gave the session, if any.
 export function storedName(session: string, memory: Memory | null = storage()): string | null {
   return stored(memory).find(([id]) => id === session)?.[1] ?? null
 }

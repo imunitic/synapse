@@ -48,10 +48,12 @@ with Synapse.Pipeline.Syntax;
 
 package Synapse.Pipeline.Attributes is
 
+   --  The kind of place an attribute is written in.
    type Context is
      (Step_Context, Edge_Context, System_Context, Agent_Context,
       Pipeline_Context, Prompt_Context);
 
+   --  An error or none.
    package Error_Options renames Source_Errors.Error_Options;
 
    --  What is wrong with Item as an attribute of a Where, or nothing. The

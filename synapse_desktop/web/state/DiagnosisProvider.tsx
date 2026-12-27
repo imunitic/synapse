@@ -28,6 +28,7 @@ function writeDismissed(keys: ReadonlySet<string>): void {
   }
 }
 
+// Runs the diagnosis of the install and keeps which warnings are put aside.
 export function DiagnosisProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DiagnosisState>({ status: 'loading' })
   const [checking, setChecking] = useState(false)

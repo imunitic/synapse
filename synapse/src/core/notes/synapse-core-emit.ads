@@ -37,6 +37,7 @@ package Synapse.Core.Emit is
 
    LF : constant Character := Character'Val (10);
 
+   --  A directive or a part of a text, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  A file name the vault can store. A wikilink resolves by file name, so
@@ -57,8 +58,10 @@ package Synapse.Core.Emit is
      (Of_Span.Last - Of_Span.First + 1) with
      Pre => Of_Span.Last >= Of_Span.First;
 
+   --  A span, or none.
    package Maybe_Span_Options is new Synapse.Core.Options (Span);
 
+   --  What Parse_Span returns.
    subtype Maybe_Span is Maybe_Span_Options.Option;
 
    --  What a `crux:` directive said. `none` is a real answer: a node whose
@@ -116,11 +119,14 @@ package Synapse.Core.Emit is
    function Cap (Of_Kind : Span_Kind) return Positive is
      (case Of_Kind is when Crux => 20, when Grounded => 40);
 
+   --  The directive word of a span kind.
    function Keyword (Of_Kind : Span_Kind) return String is
      (case Of_Kind is when Crux => Kind_Crux, when Grounded => Kind_Grounded);
 
+   --  What can be wrong with a span.
    type Problem_Kind is (None, Not_Claimed, Out_Of_Range, Too_Long);
 
+   --  A problem, with the line count that caused it.
    type Span_Problem (Kind : Problem_Kind := None) is record
       case Kind is
          when Out_Of_Range =>

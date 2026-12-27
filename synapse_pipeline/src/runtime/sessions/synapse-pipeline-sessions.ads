@@ -143,12 +143,14 @@ package Synapse.Pipeline.Sessions is
       end case;
    end record;
 
+   --  A successful session with the result Item.
    function Success
      (Item       : Envelopes.Envelope;
       Used       : Usage_Report := (others => <>);
       Transcript : Synapse.Core.Optional_Text.Option :=
         Synapse.Core.Optional_Text.None) return Session_Result;
 
+   --  A failed session with the failure Item.
    function Failed
      (Item       : Failures.Failure;
       Used       : Usage_Report := (others => <>);

@@ -1,3 +1,5 @@
+// The page a terminal is started from.
+
 import { useCallback, useId, useState, type ReactNode } from 'react'
 import type { Harness, PastSession, TerminalKind, Workspace } from '../../shared/transport.ts'
 import { timeAgo } from '../domain/format.ts'

@@ -8,6 +8,7 @@ import { BUILT_IN_FONT, appRootPixels, fontStack } from '../domain/fonts.ts'
 import { ConfigContext, type ConfigState } from './config.tsx'
 import { useWatch } from './useWatch.ts'
 
+// Reads the app's settings, follows their changes and saves them.
 export function ConfigProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ConfigState>({ status: 'loading' })
 

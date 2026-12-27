@@ -10,6 +10,7 @@ package Synapse.Core.JSON_Indent with
   SPARK_Mode => Off
 is
 
+   --  V as indented text.
    function Indented (V : JSON.Value) return String;
 
 end Synapse.Core.JSON_Indent;

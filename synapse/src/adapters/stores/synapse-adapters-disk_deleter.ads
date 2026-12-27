@@ -6,8 +6,10 @@ with Synapse.Ports.Deleter;
 
 package Synapse.Adapters.Disk_Deleter is
 
+   --  A deleter that works on the files of a vault directory.
    type Disk_Deleter is limited new Ports.Deleter.Deleter with private;
 
+   --  A deleter for the vault at Vault.
    function Create (Vault : String) return Disk_Deleter;
 
    --  Turns every link to the note into plain text (its alias, else its bare

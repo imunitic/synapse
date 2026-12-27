@@ -192,6 +192,7 @@ fn claude_paths(environment: &Environment) -> (PathBuf, PathBuf) {
     (file, projects)
 }
 
+/// The folders Claude Code has worked in, the most recently used first.
 pub fn claude_workspaces_of(environment: &Environment) -> Vec<Workspace> {
     let (file, projects) = claude_paths(environment);
     let found = claude_workspaces(&fs::read_to_string(file).unwrap_or_default());
@@ -212,6 +213,7 @@ pub fn claude_workspaces_of(environment: &Environment) -> Vec<Workspace> {
     workspaces_first(&timed)
 }
 
+/// The newest sessions Claude Code kept, the most recently used first.
 pub fn claude_sessions_of(environment: &Environment) -> Vec<PastSession> {
     let (_, projects) = claude_paths(environment);
     let mut files: Vec<(String, PathBuf, std::time::SystemTime)> = Vec::new();
@@ -372,6 +374,7 @@ fn newest_rollouts(
 
 const CODEX_HEAD_BYTES: usize = 512 * 1024;
 
+/// The newest rollout file of the Codex session `id` under `sessions`.
 pub(crate) fn codex_session_file(sessions: &Path, id: &str) -> Option<PathBuf> {
     let suffix = format!("-{id}.jsonl");
     newest_rollouts(sessions, 1, |name, path| {
@@ -392,12 +395,14 @@ fn codex_home(environment: &Environment) -> PathBuf {
         .unwrap_or_else(|| environment.home.join(".codex"))
 }
 
+/// The folders Codex's configuration names.
 pub fn codex_workspaces_of(environment: &Environment) -> Vec<Workspace> {
     codex_workspaces(
         &fs::read_to_string(codex_home(environment).join("config.toml")).unwrap_or_default(),
     )
 }
 
+/// The newest sessions Codex kept, without the headless ones.
 pub fn codex_sessions_of(environment: &Environment) -> Vec<PastSession> {
     let home = codex_home(environment);
     let files = newest_rollouts(&home.join("sessions"), usize::MAX, |_, _| true);
@@ -434,6 +439,7 @@ fn session_table(db: &rusqlite::Connection) -> &'static str {
     }
 }
 
+/// The database OpenCode keeps its sessions in, whether or not it is there.
 pub fn opencode_database(environment: &Environment) -> PathBuf {
     environment
         .var("XDG_DATA_HOME")

@@ -32,6 +32,7 @@ package Synapse.Core.Kind_Synonyms is
       Kind      : Unbounded_String;
    end record;
 
+   --  The rules in the order they are tried.
    package Rule_Vectors is new Ada.Containers.Vectors (Positive, Rule);
 
    --  The rules of a configuration file, in file order.
@@ -53,6 +54,7 @@ package Synapse.Core.Kind_Synonyms is
    function Is_Empty (List : Rule_List) return Boolean is
      (List.Rules.Is_Empty);
 
+   --  The kind a spelling maps to, or none.
    subtype Maybe_Kind is Synapse.Core.Optional_Text.Option;
 
    --  The kind of the first rule whose `match` is Spelling and whose scope is

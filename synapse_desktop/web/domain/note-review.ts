@@ -5,6 +5,7 @@
 
 import type { OutlineHeading } from './outline.ts'
 
+// A comment on a note, kept until it is sent to an agent.
 export interface NoteComment {
   id: string
   // The heading path the comment is on, as the doc-map names it; null for the whole note.

@@ -1,3 +1,5 @@
+// Following changes to the files the host watches.
+
 import { useEffect, useRef, useState } from 'react'
 import type { WatchPlace } from '../../shared/transport.ts'
 import { hiddenReads } from '../domain/hidden-reads.ts'

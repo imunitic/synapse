@@ -7,8 +7,10 @@ import type { RunPrefill } from '../domain/app-link.ts'
 import { titleOf } from '../domain/notes.ts'
 import { clampIndex } from '../domain/tabs.ts'
 
-export type RailSection = 'definitions' | 'executions' | 'vault' | 'brain' | 'settings'
+// The sections of the rail.
+export type RailSection = 'definitions' | 'executions' | 'vault' | 'brain' | 'docs' | 'settings'
 
+// The kinds of definition that have pages.
 export type DefinitionKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
 // The terminals, without the ended ones of a run that has a live one: its page shows that one.
@@ -144,6 +146,7 @@ export function isLiveRun(session: TerminalSession): boolean {
   return session.kind === 'Pipeline' && session.ended !== true
 }
 
+// What a tab shows.
 export type Page =
   // The page the app opens on: what needs attention, and where things stand.
   | { kind: 'home' }
@@ -174,11 +177,15 @@ export type Page =
   | { kind: 'brain-entry'; id: string; title: string }
   // The map of the brain.
   | { kind: 'brain-map' }
+  // The documentation, at the page with this repository path; none for its first page. A heading
+  // is the id of the one the page is shown from.
+  | { kind: 'docs'; path?: string; heading?: string }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
   | { kind: 'launch' }
 
+// An open tab.
 export interface Tab {
   id: string
   page: Page
@@ -191,6 +198,7 @@ export interface ChosenFile {
   path: string
 }
 
+// The state of the app's frame: tabs, panels and what each shows.
 export interface ShellState {
   section: RailSection
   panelOpen: boolean
@@ -282,6 +290,7 @@ export const startState: ShellState = {
   activeId: 'home',
 }
 
+// The changes that can be made to the frame's state.
 export type Action =
   | { type: 'selectSection'; section: RailSection }
   | { type: 'togglePanel' }
@@ -301,6 +310,9 @@ export type Action =
   | { type: 'showChanges'; path?: string }
   | { type: 'selectDefinitionKind'; kind: DefinitionKind }
   | { type: 'openPage'; page: Page }
+  // The rail's button of the documentation: its tab comes to show, with the panel on its table of
+  // contents. Choosing it while both show hides the panel.
+  | { type: 'openDocs' }
   | { type: 'activateTab'; id: string }
   | { type: 'closeTab'; id: string }
   // The records of these runs were deleted: the tabs of their execution pages close.
@@ -380,6 +392,7 @@ export function openRunTerminal(
   }
 }
 
+// The id of a page's tab: the same page has the same id, so it opens once.
 export function pageId(page: Page): string {
   switch (page.kind) {
     case 'home':
@@ -412,6 +425,8 @@ export function pageId(page: Page): string {
       return `brain-entry:${page.id}`
     case 'brain-map':
       return 'brain-map'
+    case 'docs':
+      return 'docs'
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -419,6 +434,7 @@ export function pageId(page: Page): string {
   }
 }
 
+// The title on a page's tab.
 export function pageTitle(page: Page): string {
   switch (page.kind) {
     case 'home':
@@ -451,6 +467,8 @@ export function pageTitle(page: Page): string {
       return page.title
     case 'brain-map':
       return 'Brain'
+    case 'docs':
+      return 'Documentation'
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -488,6 +506,8 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
     case 'brain-entry':
     case 'brain-map':
       return { section: 'brain' }
+    case 'docs':
+      return { section: 'docs' }
     case 'execution':
       return { section: 'executions' }
     case 'definition':
@@ -608,10 +628,22 @@ function step(state: ShellState, action: Action): ShellState {
 
     case 'openPage': {
       const id = pageId(action.page)
-      const tabs = state.tabs.some((t) => t.id === id)
-        ? state.tabs
-        : [...state.tabs, { id, page: action.page }]
+      // The documentation has one tab, which goes to the page asked for.
+      const moves = action.page.kind === 'docs' && action.page.path !== undefined
+      const tabs = !state.tabs.some((t) => t.id === id)
+        ? [...state.tabs, { id, page: action.page }]
+        : moves
+          ? state.tabs.map((t) => (t.id === id ? { id, page: action.page } : t))
+          : state.tabs
       return { ...state, tabs, activeId: id }
+    }
+
+    case 'openDocs': {
+      if (state.activeId === 'docs' && state.section === 'docs' && state.panelOpen) {
+        return { ...state, panelOpen: false }
+      }
+      const opened = step(state, { type: 'openPage', page: { kind: 'docs' } })
+      return { ...opened, section: 'docs', panelOpen: true }
     }
 
     case 'activateTab':

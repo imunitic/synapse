@@ -19,23 +19,36 @@ package Synapse.Pipeline.Syntax is
    --  The right-hand side of `=>`.
    subtype Value_Kind is Synapse.Core.Language.Value_Kind;
 
+   --  A value that is a name.
    function Name_Value return Value_Kind
      renames Synapse.Core.Language.Name_Value;
+
+   --  A value that is a string.
    function String_Value return Value_Kind
      renames Synapse.Core.Language.String_Value;
+
+   --  A value that is an integer.
    function Integer_Value return Value_Kind
      renames Synapse.Core.Language.Integer_Value;
+
+   --  A value that is a JSON value.
    function JSON_Value return Value_Kind
      renames Synapse.Core.Language.JSON_Value;
+
+   --  A value that is a list of patterns.
    function Pattern_Value return Value_Kind
      renames Synapse.Core.Language.Pattern_Value;
 
+   --  An attribute's value: its kind, what it holds and where it is.
    subtype Value is Synapse.Core.Language.Value;
 
+   --  References, in order.
    package Reference_Vectors renames Synapse.Core.Language.Reference_Vectors;
 
+   --  `Name => value`, with where it was written.
    subtype Attribute is Synapse.Core.Language.Attribute;
 
+   --  The attributes of one list, in the order written.
    package Attribute_Vectors renames Synapse.Core.Language.Attribute_Vectors;
 
    --  `Name [attributes];` inside a pipeline.
@@ -44,6 +57,7 @@ package Synapse.Pipeline.Syntax is
       Attributes : Attribute_Vectors.Vector;
    end record;
 
+   --  The steps of a pipeline, in the order written.
    package Step_Vectors is new Ada.Containers.Vectors (Positive, Step);
 
    --  `From -> To [attributes];`. A chain `A -> B -> C` is read as the edges
@@ -54,8 +68,10 @@ package Synapse.Pipeline.Syntax is
       Attributes : Attribute_Vectors.Vector;
    end record;
 
+   --  The edges of a pipeline, in the order written.
    package Edge_Vectors is new Ada.Containers.Vectors (Positive, Edge);
 
+   --  Which of the four keywords opens a definition.
    type Definition_Kind is
      (Pipeline_Definition, System_Definition, Agent_Definition,
       Prompt_Definition);

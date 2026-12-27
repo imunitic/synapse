@@ -33,6 +33,8 @@ package Synapse.Adapters.Docstring_Cache is
    --  is no boolean parsing.
    function Enabled (V : Conf_Files.Variables) return Boolean;
 
+   --  Why Open did not use the file it found; None when it did, or there is
+   --  none.
    type Issue is
      (None, Not_A_Cache, Version_Mismatch, Truncated, Checksum_Mismatch,
       Offset_Out_Of_Range,
@@ -69,15 +71,19 @@ package Synapse.Adapters.Docstring_Cache is
       Decl_End        : Natural := 0;
    end record;
 
+   --  One key and the value to store for it.
    type Update is record
       Where : Key;
       Which : Value;
    end record;
 
+   --  The rows a commit writes, or a caller asks about.
    package Update_Vectors is new Ada.Containers.Vectors (Positive, Update);
 
+   --  The keys a commit removes.
    package Key_Vectors is new Ada.Containers.Vectors (Positive, Key);
 
+   --  An open docstring index.
    type Cache is limited private;
 
    --  The index at Path. A missing, damaged or other-version file opens as an
@@ -85,16 +91,22 @@ package Synapse.Adapters.Docstring_Cache is
    --  migration. Discarded says why.
    procedure Open (C : in out Cache; Path : String);
 
+   --  Releases the file the index was opened from.
    procedure Close (C : in out Cache);
 
+   --  Why the file was not used.
    function Discarded (C : Cache) return Issue;
 
+   --  The number of tracked triples.
    function Count (C : Cache) return Natural;
 
+   --  A tracked value, or none.
    package Maybe_Value_Options is new Synapse.Core.Options (Value);
 
+   --  What Get finds.
    subtype Maybe_Value is Maybe_Value_Options.Option;
 
+   --  What is held for Where, or none when it is not tracked.
    function Get (C : in out Cache; Where : Key) return Maybe_Value;
 
    --  Every tracked triple of one file, in the order stored: what a per-file
@@ -107,9 +119,11 @@ package Synapse.Adapters.Docstring_Cache is
       Which : Value;
    end record;
 
+   --  The triples of one file.
    package File_Entry_Vectors is new Ada.Containers.Vectors
      (Positive, File_Entry);
 
+   --  The entries held for Path.
    function Entries_For_Path
      (C : in out Cache; Path : String) return File_Entry_Vectors.Vector;
 

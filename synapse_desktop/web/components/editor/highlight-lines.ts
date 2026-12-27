@@ -12,6 +12,7 @@ export interface LineToken {
   classes: string
 }
 
+// A line's text and the coloured stretches in it.
 export interface LineColours {
   text: string
   tokens: readonly LineToken[]

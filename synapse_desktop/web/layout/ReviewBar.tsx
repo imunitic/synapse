@@ -112,6 +112,7 @@ function CommentItem({
   )
 }
 
+// The review comments on a session's changes, to be sent to its agent or copied.
 export function ReviewBar({
   session,
   comments,

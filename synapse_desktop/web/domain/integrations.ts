@@ -20,6 +20,7 @@ const LABELS: Record<IntegrationState, string> = {
   newer: "Installed, newer than this app's Synapse",
 }
 
+// The words for an integration's state.
 export function stateLabel(state: IntegrationState): string {
   return LABELS[state]
 }

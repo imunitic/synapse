@@ -18,6 +18,7 @@ pub struct ChannelSink {
 }
 
 impl ChannelSink {
+    /// A sink that sends a session's output to the connection that reads `out`.
     pub fn sink(out: UnboundedSender<HostMessage>) -> Arc<dyn Sink> {
         Arc::new(ChannelSink { out })
     }

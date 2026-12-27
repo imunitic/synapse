@@ -1,3 +1,5 @@
+// Choosing the effort of a run's model.
+
 import { useState } from 'react'
 import { effortsOf, VARIANT_NAME } from '../../shared/efforts.ts'
 import type { Harness } from '../../shared/transport.ts'

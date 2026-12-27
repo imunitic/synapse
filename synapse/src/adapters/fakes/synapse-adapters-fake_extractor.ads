@@ -9,8 +9,10 @@ with Synapse.Ports.Extractor;
 
 package Synapse.Adapters.Fake_Extractor is
 
+   --  The port this fake implements.
    package Port renames Synapse.Ports.Extractor;
 
+   --  A scripted extractor.
    type Fake is limited new Port.Locating_Extractor with private;
 
    --  What to answer for Path.
@@ -30,6 +32,7 @@ package Synapse.Adapters.Fake_Extractor is
    --  Every path asked about, in call order.
    function Seen (F : Fake) return Core.Text_Lists.Vector;
 
+   --  The scripted answer for each path, in the order of Paths.
    overriding function Extract
      (F : in out Fake; Root : String; Paths : Core.Text_Lists.Vector)
       return Port.Outcome_Vectors.Vector;

@@ -13,10 +13,13 @@ package Synapse.Core.Edit is
 
    use Ada.Strings.Unbounded;
 
+   --  1-based line numbers.
    package Line_Lists is new Ada.Containers.Vectors (Positive, Positive);
 
+   --  How a replacement ended.
    type Status is (Replaced, Empty_Old_Text, No_Match, Several_Matches);
 
+   --  The result of Replace.
    type Outcome is record
       Kind  : Status := No_Match;
       --  The whole new note, when Replaced.

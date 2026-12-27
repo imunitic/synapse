@@ -12,9 +12,11 @@ package Synapse.Adapters.Fake_Extractors is
 
    use type Synapse.Ports.Docstring_Pairs.Finding;
 
+   --  Docstring findings, keyed by the text of a file.
    package Finding_Maps is new Ada.Containers.Indefinite_Hashed_Maps
      (String, Synapse.Ports.Docstring_Pairs.Finding, Ada.Strings.Hash, "=");
 
+   --  A factory of one scripted extractor.
    type Fake_Factory is
    limited new Synapse.Ports.Extractor_Factory.Factory with record
       Source : aliased Synapse.Adapters.Fake_Extractor.Fake;
@@ -25,10 +27,12 @@ package Synapse.Adapters.Fake_Extractors is
       Asked  : Natural := 0;
    end record;
 
+   --  The finding scripted for Source.
    overriding function Find_Pairs
      (F : in out Fake_Factory; S : Synapse.Ports.Extractor_Factory.Settings;
       Extension, Source : String) return Synapse.Ports.Docstring_Pairs.Finding;
 
+   --  The scripted extractor.
    overriding function Locating
      (F : in out Fake_Factory; S : Synapse.Ports.Extractor_Factory.Settings)
       return not null access Synapse.Ports.Extractor.Locating_Extractor'Class;

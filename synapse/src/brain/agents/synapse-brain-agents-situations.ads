@@ -6,6 +6,7 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Brain.Agents.Situations is
 
+   --  Commands, each as the list of its words.
    package Command_Vectors is new
      Ada.Containers.Vectors
        (Positive,

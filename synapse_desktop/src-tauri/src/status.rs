@@ -88,6 +88,7 @@ pub struct LoginPath {
 }
 
 impl LoginPath {
+    /// Reads the PATH with `read`, with no usual places to add.
     pub fn new<F, Fut>(read: F) -> LoginPath
     where
         F: Fn() -> Fut + Send + Sync + 'static,
@@ -119,10 +120,13 @@ impl LoginPath {
         }
     }
 
+    /// The usual folders of programs that the system's short PATH leaves out; none where no login shell is
+    /// asked.
     pub fn system_places(&self) -> &'static [&'static str] {
         self.system_places
     }
 
+    /// The login shell's PATH; `None` when it cannot be read.
     pub async fn read(&self) -> Option<String> {
         (self.read)().await
     }
@@ -233,6 +237,7 @@ type Captured = Pin<Box<dyn Future<Output = Option<BTreeMap<String, String>>> + 
 pub struct LoginEnvironment(Arc<dyn Fn() -> Captured + Send + Sync>);
 
 impl LoginEnvironment {
+    /// Reads the environment with `read`.
     pub fn new<F, Fut>(read: F) -> LoginEnvironment
     where
         F: Fn() -> Fut + Send + Sync + 'static,
@@ -257,6 +262,7 @@ impl LoginEnvironment {
         })
     }
 
+    /// The login shell's variables; `None` when they cannot be read.
     pub async fn read(&self) -> Option<BTreeMap<String, String>> {
         (self.0)().await
     }
@@ -326,6 +332,7 @@ type Version = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 pub struct VersionOf(Arc<dyn Fn(PathBuf) -> Version + Send + Sync>);
 
 impl VersionOf {
+    /// Asks a program for its version with `read`.
     pub fn new<F, Fut>(read: F) -> VersionOf
     where
         F: Fn(PathBuf) -> Fut + Send + Sync + 'static,

@@ -23,12 +23,14 @@ const { bySession, listeners } = global.__synapseConversations
 
 const NONE: readonly FollowedConversation[] = []
 
+// Replaces the conversations followed in a session, and tells the listeners.
 export function setConversations(session: string, followed: readonly FollowedConversation[]): void {
   if (followed.length === 0) bySession.delete(session)
   else bySession.set(session, followed)
   for (const listener of listeners) listener()
 }
 
+// The conversations followed in a session.
 export function conversationsOf(session: string): readonly FollowedConversation[] {
   return bySession.get(session) ?? NONE
 }

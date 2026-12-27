@@ -4,6 +4,7 @@ import type { BrainEvent } from '../../shared/brain.ts'
 
 export const GLOW_MS = 3000
 
+// How long an entry glows after something happened to it.
 export interface Glow {
   // In milliseconds, as `Date.now()` counts them.
   until: number

@@ -37,6 +37,7 @@ interface Subscription {
   cursor: Cursor | undefined
 }
 
+// The frontend's end of a Link, which keeps the requests waiting and the subscriptions.
 export class Bus {
   private link: ClientLink | null = null
   private detach: (() => void)[] = []
@@ -81,17 +82,20 @@ export class Bus {
     return this.known
   }
 
+  // Calls the handler with what the host can do, at once when that is known already.
   onHello(handler: (capabilities: Capabilities) => void): () => void {
     this.hellos.add(handler)
     if (this.known !== null) handler(this.known)
     return () => this.hellos.delete(handler)
   }
 
+  // Calls the handler when the current Link closes.
   onClose(handler: () => void): () => void {
     this.closers.add(handler)
     return () => this.closers.delete(handler)
   }
 
+  // Asks the host and gives its answer, checked against the message's schema.
   request<N extends MessageName>(name: N, params: Params<N>): Promise<Result<N>> {
     const link = this.link
     if (link === null) {
@@ -108,6 +112,7 @@ export class Bus {
     })
   }
 
+  // Calls the handler with each event of the topic; returns what ends this subscription.
   subscribe(topic: Topic, handler: EventHandler, after?: Cursor): () => void {
     let subscription = this.subscriptions.get(topic)
     const first = subscription === undefined
@@ -130,10 +135,12 @@ export class Bus {
     }
   }
 
+  // Sends data on the stream of a session.
   stream(session: string, data: StreamData): void {
     this.link?.send({ kind: 'stream', session, data })
   }
 
+  // Calls the handler with what arrives on the stream of a session; returns what ends that.
   onStream(session: string, handler: (data: StreamData) => void): () => void {
     let handlers = this.streams.get(session)
     if (handlers === undefined) {
@@ -144,6 +151,7 @@ export class Bus {
     return () => this.streams.get(session)?.delete(handler)
   }
 
+  // Closes the current Link.
   close(): void {
     this.link?.close()
   }

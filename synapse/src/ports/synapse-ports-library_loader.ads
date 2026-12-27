@@ -12,8 +12,10 @@ package Synapse.Ports.Library_Loader is
 
    No_Library : constant Library;
 
+   --  How opening a library ended.
    type Open_Status is (Opened, Not_Found, Not_A_Library);
 
+   --  The shared library loading of an operating system.
    type Loader is limited interface;
 
    --  Not_Found: nothing exists at Path. Not_A_Library: something does, but it
@@ -37,6 +39,7 @@ package Synapse.Ports.Library_Loader is
    --  For adapters: wrap and unwrap the system's own handle.
    function To_Library (Handle : System.Address) return Library;
 
+   --  The system's handle inside Lib.
    function Handle_Of (Lib : Library) return System.Address;
 
 private

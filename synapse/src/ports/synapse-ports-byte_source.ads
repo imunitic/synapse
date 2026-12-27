@@ -4,8 +4,10 @@
 
 package Synapse.Ports.Byte_Source is
 
+   --  A position in a source, or a number of bytes.
    subtype Offset is Long_Long_Integer range 0 .. Long_Long_Integer'Last;
 
+   --  Anything whose bytes can be read at a position.
    type Source is limited interface;
 
    --  A source cannot be opened or read.

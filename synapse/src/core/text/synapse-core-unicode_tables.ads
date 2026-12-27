@@ -9,8 +9,11 @@ package Synapse.Core.Unicode_Tables with SPARK_Mode is
 
    Unicode_Version : constant String := "18.0.0";
 
+   --  A Unicode code point.
    subtype Code_Point is UTF8.Code_Point;
    Max_Decomposition : constant := 4;
+
+   --  A non-zero canonical combining class.
    subtype Combining_Class is Natural range 1 .. 254;
 
    Ccc_Count      : constant := 1002;
@@ -19,6 +22,7 @@ package Synapse.Core.Unicode_Tables with SPARK_Mode is
    Compose_Count  : constant := 961;
    Fold_Count     : constant := 1533;
 
+   --  A code point's combining class.
    type Ccc_Entry is record
       CP  : Code_Point;
       Ccc : Combining_Class;
@@ -32,10 +36,12 @@ package Synapse.Core.Unicode_Tables with SPARK_Mode is
       Length : Positive range 1 .. Max_Decomposition;
    end record;
 
+   --  A pair and the code point it composes to.
    type Compose_Entry is record
       A, B, Composed : Code_Point;
    end record;
 
+   --  A code point and its simple case folding.
    type Fold_Entry is record
       CP, Folded : Code_Point;
    end record;

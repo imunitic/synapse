@@ -5,11 +5,13 @@
 /// How many lines above the screen are kept.
 pub const SCROLLBACK_LINES: usize = 100;
 
+/// The screen and the scrollback of one terminal.
 pub struct Screen {
     parser: vt100::Parser,
 }
 
 impl Screen {
+    /// An empty screen of `cols` by `rows`.
     pub fn new(cols: u16, rows: u16) -> Screen {
         Screen {
             parser: vt100::Parser::new(rows, cols, SCROLLBACK_LINES),

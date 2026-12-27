@@ -18,6 +18,7 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Pipeline.Guards is
 
+   --  The JSON values guards are written in.
    package JSON renames Synapse.Core.JSON;
 
    --  The result of a step as a guard sees it.
@@ -39,6 +40,7 @@ package Synapse.Pipeline.Guards is
    function Data_Fields_Read (Guard : JSON.Value)
       return Synapse.Core.Text_Lists.Vector;
 
+   --  Whether a guard holds, or why it cannot be evaluated.
    package Guard_Results is new Synapse.Core.Results
      (Boolean, Ada.Strings.Unbounded.Unbounded_String);
 

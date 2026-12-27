@@ -17,6 +17,7 @@ package Synapse.Ports.Extractor is
    --  every call.
    type Outcome_Kind is (With_Tags, Unsupported);
 
+   --  What one file gave: its tags, or that it has no grammar.
    type Outcome (Kind : Outcome_Kind := Unsupported) is record
       case Kind is
          when With_Tags =>
@@ -27,8 +28,10 @@ package Synapse.Ports.Extractor is
       end case;
    end record;
 
+   --  One outcome per path.
    package Outcome_Vectors is new Ada.Containers.Vectors (Positive, Outcome);
 
+   --  Anything that turns files into tags.
    type Extractor is limited interface;
 
    --  One outcome per path, in the order of Paths. A path is relative to Root
@@ -54,9 +57,11 @@ package Synapse.Ports.Extractor is
       Where : Span;
    end record;
 
+   --  The located tags of one file.
    package Located_Vectors is new Ada.Containers.Vectors
      (Positive, Located_Tag);
 
+   --  As Outcome, with each tag's position.
    type Located_Outcome (Kind : Outcome_Kind := Unsupported) is record
       case Kind is
          when With_Tags =>
@@ -67,12 +72,14 @@ package Synapse.Ports.Extractor is
       end case;
    end record;
 
+   --  One located outcome per path.
    package Located_Outcome_Vectors is new Ada.Containers.Vectors
      (Positive, Located_Outcome);
 
    --  An extractor that can also say where each tag is.
    type Locating_Extractor is limited interface and Extractor;
 
+   --  As Extract, each tag with the span of its name.
    function Extract_Located
      (E     : in out Locating_Extractor; Root : String;
       Paths :        Core.Text_Lists.Vector)

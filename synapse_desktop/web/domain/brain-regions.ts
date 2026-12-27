@@ -4,6 +4,7 @@
 import { z } from 'zod'
 import type { BrainEntry } from './brain.ts'
 
+// A region of the map: one topic, or one of the two that gather entries.
 export type RegionKey = 'everywhere' | 'others' | `topic:${string}`
 
 // Which of the seven places a topic, or the others, has. By `RegionKey`.
@@ -99,6 +100,7 @@ export function readPlaces(storage: Pick<Storage, 'getItem'>): Places {
   }
 }
 
+// Keeps the places of the topics.
 export function writePlaces(storage: Pick<Storage, 'setItem'>, places: Places): void {
   try {
     storage.setItem(PLACES_KEY, JSON.stringify(places))

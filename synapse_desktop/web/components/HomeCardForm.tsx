@@ -1,3 +1,5 @@
+// The form of a Home card.
+
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
 import type { HomeCard, HomeView } from '../../shared/transport.ts'
 import { listDefinitions } from '../domain/definitions.ts'
@@ -136,6 +138,7 @@ function FieldChoice({
   )
 }
 
+// Makes a card or changes one; `onSave` writes it and `onCancel` leaves it as it was.
 export function HomeCardForm({
   card,
   section,

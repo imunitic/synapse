@@ -35,6 +35,7 @@ package Synapse.Brain.Agents.Sleep_Prompts is
       Turn     : Natural := 0;
    end record;
 
+   --  A list of drafts.
    package Draft_Vectors is new Ada.Containers.Vectors (Positive, Draft);
 
    ---------------------------------------------------------------------------
@@ -85,6 +86,7 @@ package Synapse.Brain.Agents.Sleep_Prompts is
       Triggers : Fragments.Trigger_Vectors.Vector;
    end record;
 
+   --  A list of proposed experiences.
    package Memory_Vectors is new Ada.Containers.Vectors (Positive, Memory);
 
    --  A trait that showed at a turn of the agent.
@@ -97,12 +99,14 @@ package Synapse.Brain.Agents.Sleep_Prompts is
       Turn : Positive := 1;
    end record;
 
+   --  A list of traits that showed.
    package Seen_Trait_Vectors is new
      Ada.Containers.Vectors (Positive, Seen_Trait);
 
    --  The most new traits that are taken from one answer.
    Most_New_Traits : constant := 3;
 
+   --  What is taken from the answer to Replay.
    type Replay_Answer (Ok : Boolean := False) is record
       case Ok is
          when True =>
@@ -172,6 +176,7 @@ package Synapse.Brain.Agents.Sleep_Prompts is
       Before : String;
       Older  : Natural := 0) return String;
 
+   --  What is taken from the answer to Stand.
    type Stand_Answer (Ok : Boolean := False) is record
       case Ok is
          when True =>
@@ -196,6 +201,7 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    --  A text of more than Largest_Data bytes is cut.
    function Condense (Title, Text : String) return String;
 
+   --  What is taken from the answer to Condense or Dream.
    type Condensed_Answer (Ok : Boolean := False) is record
       case Ok is
          when True =>
@@ -222,6 +228,7 @@ package Synapse.Brain.Agents.Sleep_Prompts is
       T             : Fragments.Trigger;
       Examples      : Core.Text_Lists.Vector) return String;
 
+   --  What is taken from the answer to Narrow.
    type Narrowed_Answer (Ok : Boolean := False) is record
       case Ok is
          when True =>
@@ -243,10 +250,12 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    --  Comparing fragments
    ---------------------------------------------------------------------------
 
+   --  Two fragments to be compared.
    type Fragment_Pair is record
       Left, Right : Fragments.Fragment;
    end record;
 
+   --  The pairs of one question.
    package Fragment_Pairs is new
      Ada.Containers.Vectors (Positive, Fragment_Pair);
 
@@ -257,8 +266,10 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    function Compare (Pairs : Fragment_Pairs.Vector) return String
    with Pre => Natural (Pairs.Length) <= Most_Pairs;
 
+   --  Numbers in a list of the question, counted from 1.
    package Pair_Numbers is new Ada.Containers.Vectors (Positive, Positive);
 
+   --  What is taken from the answer to Compare.
    type Compared_Answer (Ok : Boolean := False) is record
       case Ok is
          when True =>
@@ -287,10 +298,12 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    function Same_Matter
      (Items : Experiences.Experience_Vectors.Vector) return String;
 
+   --  Groups of numbers of one question.
    package Group_Vectors is new
      Ada.Containers.Vectors
        (Positive, Pair_Numbers.Vector, "=" => Pair_Numbers."=");
 
+   --  What is taken from the answer to Same_Matter.
    type Same_Answer (Ok : Boolean := False) is record
       case Ok is
          when True =>
@@ -314,12 +327,15 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    --  The most bytes of each note in the question.
    Largest_Dream : constant := 12 * 1_024;
 
+   --  The title and text of a note to dream of.
    type Dream_Note is record
       Title, Text : Unbounded_String;
    end record;
 
+   --  The three notes of one dream.
    type Dream_Notes is array (1 .. 3) of Dream_Note;
 
+   --  Asks whether the three Notes share a pattern.
    function Dream (Notes : Dream_Notes) return String;
 
    --  As Read_Condensed, with one fragment at most: the pattern. It has no

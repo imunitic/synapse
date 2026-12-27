@@ -9,6 +9,8 @@ with Synapse.Brain.Agents;
 --  it off.
 package Synapse.Hooks.Before_Command is
 
+   --  Runs the `before-command` hook on the payload on standard input. Harness
+   --  is the one that runs the hook.
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 

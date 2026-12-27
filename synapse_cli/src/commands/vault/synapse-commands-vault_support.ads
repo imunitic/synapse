@@ -7,6 +7,7 @@ with Synapse.Adapters.Store_Resolve;
 --  `--help`, take its one path, find the vault and open the stores over it.
 package Synapse.Commands.Vault_Support is
 
+   --  The package that builds the stores over a vault.
    package Store_Resolve renames Synapse.Adapters.Store_Resolve;
 
    --  The vault the environment names, or false after saying `Prog: no vault`

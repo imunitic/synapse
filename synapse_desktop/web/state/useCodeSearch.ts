@@ -14,6 +14,7 @@ import {
 } from '../domain/code-index.ts'
 import { transport } from '../transport/index.ts'
 
+// What the code search looks for.
 export type SearchMode = 'files' | 'areas' | 'symbols' | 'callers'
 
 // A repository that is searched: its folder in the bar, and where its index is.
@@ -23,6 +24,7 @@ export interface SearchedRepository {
   namespace: string
 }
 
+// What one repository answers to a search.
 export type SearchAnswer =
   | { kind: 'searching' }
   | { kind: 'failed'; error: string }
@@ -33,11 +35,13 @@ export type SearchAnswer =
   // `defines` is the name that is defined at these places; null when they are calls.
   | { kind: 'sites'; hits: CodeSite[]; more: boolean; defines: string | null }
 
+// The answer of one repository.
 export interface SearchGroup {
   repository: SearchedRepository
   answer: SearchAnswer
 }
 
+// The code search and what can be done to it.
 export interface CodeSearch {
   mode: SearchMode
   text: string

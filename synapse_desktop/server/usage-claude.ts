@@ -33,6 +33,7 @@ export const CLAUDE_USAGE_ARGS = [
 ]
 export const CLAUDE_USAGE_TIMEOUT_MS = 30_000
 
+// What reading Claude's usage runs and looks at.
 export interface ClaudeUsageDeps {
   findProgram: (name: string) => Promise<string | null>
   run: (
@@ -97,6 +98,7 @@ export function runProgram(
   })
 }
 
+// The limits in what `claude` printed for `/usage`, or why there are none.
 export function parseClaudeUsage(json: string, now: Date): UsageReading {
   let output: unknown
   try {

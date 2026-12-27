@@ -27,6 +27,7 @@ export function shownActions(
   return { actions, folder }
 }
 
+// The part of an activity row that a search looks in.
 export type RowPart = 'title' | 'target' | 'detail'
 
 // What a row shows of an action's parts; '' for a part it does not have.
@@ -45,6 +46,7 @@ export function rowTexts(action: Action, folder: string): Record<RowPart, string
   }
 }
 
+// One place where the searched text occurs.
 export interface Match {
   // The row's place among those shown.
   row: number

@@ -28,6 +28,7 @@ export function refuseImagePath(path: string): string | null {
   return null
 }
 
+// An image of the vault, refused when the path is not one of an image or the file is too large.
 export async function vaultImage(
   path: string,
   config: AppConfig,

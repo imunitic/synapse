@@ -1,0 +1,24 @@
+---
+title: Synapse Brain — nap and the two sleeps
+---
+flowchart TB
+    classDef step fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef model fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
+
+    subgraph LIGHT["light sleep · no model"]
+        direction LR
+        JOIN["join the same"] --> LINK["link what is used together"] --> LEARN["learn cues from searches"] --> DROP["drop cues that never help"]
+    end
+
+    subgraph DEEP["deep sleep · asks the harness's model"]
+        direction LR
+        REPLAY["replay transcripts"] --> CONDENSE["condense notes"] --> TEST["test new triggers"] --> COMPARE["compare fragments"] --> FACTS["look for facts"] --> DREAM["dream"]
+    end
+
+    LIGHT --> DEEP
+    DEEP --> NAP["nap: build the base again"]
+    NAP --> REPORT["report"]
+    LIGHT -.->|"deep off"| REPORT
+
+    class JOIN,LINK,LEARN,DROP,TEST,NAP,REPORT step
+    class REPLAY,CONDENSE,COMPARE,FACTS,DREAM model

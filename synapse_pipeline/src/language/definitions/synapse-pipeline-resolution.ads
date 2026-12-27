@@ -31,9 +31,11 @@ with Synapse.Pipeline.Source_Errors;
 
 package Synapse.Pipeline.Resolution is
 
+   --  The resolved pipeline, or why it cannot be resolved.
    package Resolve_Results is new Synapse.Core.Results
      (Resolved.Pipeline, Source_Errors.Source_Error);
 
+   --  The pipeline called Name of Defs, resolved.
    function Resolve
      (Defs            : Namespaces.Namespace;
       Name            : String;

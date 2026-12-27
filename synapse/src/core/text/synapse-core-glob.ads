@@ -5,6 +5,7 @@
 
 package Synapse.Core.Glob with SPARK_Mode is
 
+   --  Whether Pattern matches Text.
    function Glob_Match (Pattern, Text : String) return Boolean
    with Pre => Pattern'Last < Positive'Last and then Text'Last < Positive'Last;
 

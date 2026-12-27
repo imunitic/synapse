@@ -48,6 +48,7 @@ const nullResult = z.null()
 
 // What a task note's `status` may be.
 export const noteStatusSchema = z.enum(['TODO', 'IN-PROGRESS', 'REVIEW', 'DONE', 'CANCELED'])
+// The status of a task note.
 export type NoteStatus = z.infer<typeof noteStatusSchema>
 
 // What the request says about a model and a harness to run it.
@@ -584,12 +585,16 @@ export const messages = {
   integrations: { params: z.object({}), result: integrationsSchema },
 } as const satisfies Record<string, Message>
 
+// The name of a message.
 export type MessageName = keyof typeof messages
 
+// What a caller gives for a message.
 export type Params<N extends MessageName> = z.input<(typeof messages)[N]['params']>
 
+// What a message is answered with.
 export type Result<N extends MessageName> = z.output<(typeof messages)[N]['result']>
 
+// Whether a string names a message.
 export function isMessageName(name: string): name is MessageName {
   return Object.hasOwn(messages, name)
 }

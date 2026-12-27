@@ -15,8 +15,10 @@ with Synapse.Core.Graph_Model;
 
 package Synapse.Core.Tag_Line is
 
+   --  A tag, or none.
    package Maybe_Tag_Options is new Synapse.Core.Options (Graph_Model.Tag);
 
+   --  What Parse returns.
    subtype Maybe_Tag is Maybe_Tag_Options.Option;
 
    --  One line of batch output as a tag. None for what is not one, which is

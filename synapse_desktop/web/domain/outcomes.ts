@@ -2,6 +2,7 @@
 
 import { outcomeOf, ruleText, type PipelineDescription } from './pipelines.ts'
 
+// An edge of a step, as the step's details list it.
 export interface Route {
   edgeIndex: number
   to: string

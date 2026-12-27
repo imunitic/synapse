@@ -13,6 +13,7 @@ package Synapse.Adapters.Brain_Settings is
    --  a model.
    type Sleep_Kind is (Off, Light, Deep);
 
+   --  The settings of the brain and of each of its parts.
    type Settings is record
       --  The brain as a whole.
       Enabled      : Boolean  := True;

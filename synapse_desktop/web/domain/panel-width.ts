@@ -6,6 +6,7 @@ export const MAIN_MIN_PX = 360
 export const KEY_STEP_PX = 16
 export const KEY_STEP_SHIFT_PX = 64
 
+// How narrow and wide a panel can be, and how wide it starts.
 export interface WidthLimits {
   min: number
   max: number

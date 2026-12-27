@@ -1,3 +1,5 @@
+// Following a run of an agent from the page that started it.
+
 import { useEffect, useRef, useState } from 'react'
 import type { Harness } from '../../shared/transport.ts'
 import { actionOf, formatElapsed } from '../domain/note-run.ts'
@@ -20,6 +22,7 @@ export interface RunHandle {
   end(): void
 }
 
+// Holds one run at a time: `begin` gives a new id to start it under, `end` closes it.
 export function useRun(): RunHandle {
   const [state, setState] = useState<{
     run: string | null

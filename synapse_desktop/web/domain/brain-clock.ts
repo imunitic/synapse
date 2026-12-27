@@ -3,6 +3,7 @@
 
 import { MINUTE_MS, PLAY_MS, type DayRange } from './brain-day.ts'
 
+// The time of the day the brain map shows: now, a chosen moment, or the day playing.
 export type Clock =
   | { mode: 'live' }
   // `isAtEnd` when it was put at the end of what there was then. The end of today moves on, so the
@@ -50,6 +51,7 @@ export function play(clock: Clock, range: DayRange, now: number): Clock {
   return { mode: 'playing', from: isAtEnd ? range.start : time, began: now }
 }
 
+// Stops the playing at the moment it has reached; a clock that does not play stays as it is.
 export function pause(clock: Clock, range: DayRange, now: number): Clock {
   return clock.mode === 'playing' ? stillAt(timeOf(clock, range, now), range, now) : clock
 }

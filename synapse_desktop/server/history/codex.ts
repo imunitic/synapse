@@ -1,3 +1,5 @@
+// What Codex keeps of its own use: its `config.toml` and the rollout files under `sessions`.
+
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Workspace } from '../../shared/transport.ts'
@@ -113,6 +115,7 @@ async function newestRollouts(
 
 const HEAD_BYTES = 512 * 1024
 
+// The rollout file of the session with that id, or null when there is none.
 export async function codexSessionFile(sessions: string, id: string): Promise<string | null> {
   const suffix = `-${id}.jsonl`
   const [path] = await newestRollouts(sessions, 1, async (name, path) => {
@@ -122,6 +125,7 @@ export async function codexSessionFile(sessions: string, id: string): Promise<st
   return path ?? null
 }
 
+// The history Codex keeps, from `CODEX_HOME` when it is set.
 export function codexHistory({ env, home }: Environment): HarnessHistory {
   const codexHome = env.CODEX_HOME || join(home, '.codex')
   const file = join(codexHome, 'config.toml')

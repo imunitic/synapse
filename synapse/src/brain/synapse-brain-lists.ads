@@ -21,6 +21,7 @@ package Synapse.Brain.Lists is
 
    use Ada.Strings.Unbounded;
 
+   --  Which fragment of the rear part is forgotten.
    subtype Eviction is Adapters.Brain_Settings.Eviction;
 
    --  Empty by default.
@@ -56,6 +57,7 @@ package Synapse.Brain.Lists is
    --  not in the list.
    function Position (L : List; Id : String) return Natural;
 
+   --  A position by fragment id.
    package Position_Maps is new Ada.Containers.Hashed_Maps
      (Unbounded_String, Natural, Ada.Strings.Unbounded.Hash, "=");
 
@@ -70,6 +72,7 @@ package Synapse.Brain.Lists is
       In_Front : Boolean := False;
    end record;
 
+   --  Places in the order of the list.
    package Place_Vectors is new Ada.Containers.Vectors (Positive, Place);
 
    --  Everything in the list, in its order.
@@ -93,13 +96,16 @@ private
       In_Front : Boolean := False;
    end record;
 
+   --  The nodes of a list, by fragment id.
    package Node_Maps is new Ada.Containers.Hashed_Maps
      (Unbounded_String, Node, Ada.Strings.Unbounded.Hash, "=");
 
    --  Both are indexed by In_Front.
    type Ends is array (Boolean) of Unbounded_String;
+   --  The number of ids in each part.
    type Lengths is array (Boolean) of Natural;
 
+   --  Both parts of the list.
    type List is record
       Nodes      : Node_Maps.Map;
       Head, Tail : Ends;

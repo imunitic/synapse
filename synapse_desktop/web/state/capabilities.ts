@@ -1,3 +1,5 @@
+// What the connected host offers.
+
 import { useEffect, useState } from 'react'
 import type { Capabilities } from '../../shared/protocol.ts'
 import { bus } from '../transport/index.ts'

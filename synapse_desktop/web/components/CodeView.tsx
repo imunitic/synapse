@@ -4,6 +4,7 @@ import { CodeEditor } from './CodeEditor.tsx'
 import { languageOfPath } from './editor/languages.ts'
 import { WindowDialog } from './WindowDialog.tsx'
 
+// One version of a file in a window over the app, read only and coloured.
 export function CodeView({
   path,
   repository,

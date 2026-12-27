@@ -9,6 +9,7 @@ generic
    type Value_Type is private;
 package Synapse.Core.Options is
 
+   --  A value when Found, else nothing.
    type Option (Found : Boolean := False) is record
       case Found is
          when True =>
@@ -21,6 +22,7 @@ package Synapse.Core.Options is
 
    None : constant Option := (Found => False);
 
+   --  The option holding Item.
    function Of_Value (Item : Value_Type) return Option is
      (Found => True, Value => Item);
 

@@ -49,8 +49,10 @@ package Synapse.Pipeline.Commands.Children is
    --  or the app is level 1.
    Deepest : constant := 5;
 
+   --  Gives a new execution id.
    type Id_Source is access function return String;
 
+   --  The child runner of a run that records itself.
    type Runner
      (Env      : not null access constant Environment;
       Recorder : not null access Recorders.Recorder)
@@ -89,6 +91,8 @@ package Synapse.Pipeline.Commands.Children is
    --  waits for an answer.
    procedure Recall (R : in out Runner; Id : String);
 
+   --  Runs the step's child as this program, waits for it and returns how it
+   --  ended, as the package comment describes.
    overriding
    function Run_Child
      (R : in out Runner; Request : Child_Runs.Child_Request)

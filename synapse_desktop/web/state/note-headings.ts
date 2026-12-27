@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from 'react'
 
+// What a shown note does for its headings.
 export interface NoteHeadings {
   // Scrolls the note body to the heading with this doc-map path.
   scrollTo: (section: string) => void
@@ -28,6 +29,7 @@ export function registerNoteHeadings(path: string, headings: NoteHeadings): () =
   }
 }
 
+// The headings' actions of a note; null when the note is not shown.
 export function noteHeadings(path: string): NoteHeadings | null {
   return registered.get(path) ?? null
 }
@@ -69,6 +71,7 @@ function onNoteTextChange(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
+// The text of a note that is shown, kept current; null when there is none.
 export function useNoteText(path: string): string | null {
   return useSyncExternalStore(onNoteTextChange, () => noteText(path))
 }

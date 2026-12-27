@@ -62,6 +62,7 @@ package Synapse.Pipeline.Commands is
    function Usage_Error
      (Env : Environment; Usage_Text : String) return Exit_Code;
 
+   --  The list of texts a command takes its arguments in.
    package Lists renames Synapse.Core.Text_Lists;
 
 end Synapse.Pipeline.Commands;

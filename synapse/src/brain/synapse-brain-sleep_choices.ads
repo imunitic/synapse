@@ -19,6 +19,7 @@ package Synapse.Brain.Sleep_Choices is
       Since : Positive := 1;
    end record;
 
+   --  A list of pairs.
    package Pair_Vectors is new Ada.Containers.Vectors (Positive, Pair);
 
    --  The pairs that nobody compared since one of the two got its text, the

@@ -73,6 +73,7 @@ export function isPrivateFolder(folder: string, uid: number): boolean {
   }
 }
 
+// Nothing is listening on the run's socket.
 export class NotListening extends Error {}
 
 // Rejects with NotListening when nothing answers: the run is over, or it died.

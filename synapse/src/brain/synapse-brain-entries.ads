@@ -12,6 +12,7 @@ package Synapse.Brain.Entries is
 
    use Ada.Strings.Unbounded;
 
+   --  What an entry records.
    type Entry_Kind is
      (
       --  An episode began, or went on with an empty context.
@@ -102,6 +103,7 @@ package Synapse.Brain.Entries is
    subtype Intention_End is
      Entry_Kind range Intention_Done .. Intention_Missed;
 
+   --  Numbers of steps in a trace, counted from 1.
    package Step_Numbers is new Ada.Containers.Vectors (Positive, Positive);
 
    --  One entry, with the members its kind uses. The default is there so that
@@ -194,10 +196,13 @@ package Synapse.Brain.Entries is
       end case;
    end record;
 
+   --  Entries in the order of the record.
    package Entry_Vectors is new Ada.Containers.Vectors (Positive, Item);
 
+   --  An entry that may be missing.
    package Item_Options is new Synapse.Core.Options (Item);
 
+   --  An entry, or nothing.
    subtype Maybe_Item is Item_Options.Option;
 
    --  The name of a severity in the record: "warn" or "ask".

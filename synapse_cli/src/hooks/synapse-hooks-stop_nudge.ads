@@ -23,9 +23,12 @@ with Synapse.Hooks.Brain_Support;
 --  per session, started detached by `session-start`.
 package Synapse.Hooks.Stop_Nudge is
 
+   --  Runs the `stop-nudge` hook on the payload on standard input. Harness is
+   --  the one that runs the hook.
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 
+   --  What a turn that Tick counted calls for.
    type Tick_Result is record
       --  The nudge, when this call just re-armed it.
       Nudge : Ada.Strings.Unbounded.Unbounded_String;

@@ -2700,6 +2700,23 @@ button.activity-file:hover {
   font-weight: 600;
 }
 
+/* The table of contents of the documentation. */
+.docs-chapters {
+  padding-inline: 6px;
+}
+
+.docs-chapters .tree-item {
+  flex: none;
+}
+
+.docs-group {
+  margin: 12px 0 4px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--strong);
+}
+
 .properties-box {
   background: var(--card);
   border: 1px solid var(--border);

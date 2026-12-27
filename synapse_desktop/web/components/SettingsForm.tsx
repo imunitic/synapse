@@ -1,3 +1,5 @@
+// The inputs of the settings.
+
 import { useState } from 'react'
 import {
   clearSetting,

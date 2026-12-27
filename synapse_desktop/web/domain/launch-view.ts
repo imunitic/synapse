@@ -6,6 +6,7 @@
 import type { Harness } from '../../shared/transport.ts'
 import type { Memory } from './recent.ts'
 
+// What a harness's card of the launch page lists.
 export type LaunchView = 'folders' | 'sessions'
 
 const key = (harness: Harness) => `synapse-desktop.launch-view.${harness}`
@@ -18,6 +19,7 @@ function storage(): Memory | null {
   }
 }
 
+// The view last chosen for this harness.
 export function launchView(harness: Harness, memory: Memory | null = storage()): LaunchView {
   try {
     return memory?.getItem(key(harness)) === 'sessions' ? 'sessions' : 'folders'
@@ -26,6 +28,7 @@ export function launchView(harness: Harness, memory: Memory | null = storage()):
   }
 }
 
+// Keeps the view chosen for this harness.
 export function rememberLaunchView(
   harness: Harness,
   view: LaunchView,
@@ -38,6 +41,7 @@ export function rememberLaunchView(
   }
 }
 
+// A card of the launch page.
 export type LaunchCard = 'Shell' | Harness
 
 const openKey = (card: LaunchCard) => `synapse-desktop.launch-open.${card}`
@@ -53,6 +57,7 @@ export function launchOpen(card: LaunchCard, memory: Memory | null = storage()):
   }
 }
 
+// Keeps whether the card is open.
 export function rememberLaunchOpen(
   card: LaunchCard,
   open: boolean,

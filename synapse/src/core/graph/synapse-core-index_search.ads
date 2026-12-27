@@ -12,6 +12,7 @@ is
 
    use Ada.Strings.Unbounded;
 
+   --  A file that matched, with its cluster and area.
    type File_Hit is record
       Path         : Unbounded_String;
       Cluster_Key  : Unbounded_String;
@@ -21,9 +22,11 @@ is
       Area_Name    : Unbounded_String;
    end record;
 
+   --  Matching files, the likeliest first.
    package File_Hit_Vectors is new Ada.Containers.Vectors
      (Positive, File_Hit);
 
+   --  Everything a search found.
    type Hits is record
       Files         : File_Hit_Vectors.Vector;
       --  Positions in the index's Areas and Clusters.

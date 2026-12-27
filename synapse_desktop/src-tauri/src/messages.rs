@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 /// The rules of a request's parameters beyond their types: lengths, and the forms of names. A request
 /// that breaks them is refused before its handler sees it, as the Node host refuses it.
 pub trait Validate {
+    /// The first rule the parameters break, in words.
     fn check(&self) -> Result<(), String> {
         Ok(())
     }
@@ -41,6 +42,7 @@ fn named(field: &str, ok: bool, text: &str) -> Result<(), String> {
 
 const DRAFT: usize = 200_000;
 
+/// A coding agent the app works with.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Harness {
     Claude,
@@ -56,6 +58,7 @@ pub struct Nothing {}
 // Files, and the programs of Synapse
 // ---------------------------------------------------------------------------------------------
 
+/// One file or folder, by its path.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PathParams {
     pub path: String,
@@ -164,6 +167,7 @@ pub struct CodeRefreshParams {
     pub folder: String,
 }
 
+/// How an index stands.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum CodeIndexStatus {
@@ -194,6 +198,7 @@ pub struct CodeIndexState {
     pub error: Option<String>,
 }
 
+/// The index of each folder that was asked for.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CodeStates {
     pub states: Vec<CodeIndexState>,
@@ -252,6 +257,7 @@ pub struct AddedFile {
     pub lines: Option<u64>,
 }
 
+/// What a folder's working tree has changed since a snapshot.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct FolderChanges {
     pub repository: bool,
@@ -263,11 +269,13 @@ pub struct FolderChanges {
     pub head: Option<String>,
 }
 
+/// The text of a file.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Text {
     pub text: String,
 }
 
+/// One entry of a folder.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DirEntry {
@@ -276,11 +284,13 @@ pub struct DirEntry {
     pub mtime_ms: f64,
 }
 
+/// What a folder holds.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Entries {
     pub entries: Vec<DirEntry>,
 }
 
+/// A program of Synapse that the page may have run.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum CliBinary {
@@ -288,6 +298,7 @@ pub enum CliBinary {
     Synapse,
 }
 
+/// A run of a program of Synapse: its arguments and what it reads.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CliParams {
     pub binary: CliBinary,
@@ -296,6 +307,7 @@ pub struct CliParams {
     pub stdin: Option<String>,
 }
 
+/// How a run of a program ended and what it printed.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CliResult {
     pub code: i32,
@@ -307,6 +319,7 @@ pub struct CliResult {
 // Settings
 // ---------------------------------------------------------------------------------------------
 
+/// The settings of the app.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -432,6 +445,7 @@ pub enum HomeView {
     Text,
 }
 
+/// One number on a `Tiles` card.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct HomeTile {
     pub field: String,
@@ -514,6 +528,7 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
+/// The folders the settings lead to.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppPaths {
@@ -521,12 +536,14 @@ pub struct AppPaths {
     pub records_dir: Option<String>,
 }
 
+/// The settings and the folders that follow from them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConfigAnswer {
     pub config: AppConfig,
     pub paths: AppPaths,
 }
 
+/// A change of the settings.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConfigSet {
     pub patch: AppConfigPatch,
@@ -536,18 +553,21 @@ pub struct ConfigSet {
 // The projects and the conventions
 // ---------------------------------------------------------------------------------------------
 
+/// A project the vault's notes belong to: its name and the prefix of its ids.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Project {
     pub name: String,
     pub prefix: String,
 }
 
+/// The projects and the file that lists them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ProjectList {
     pub projects: Vec<Project>,
     pub file: String,
 }
 
+/// The part of Synapse a convention belongs to.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum ConventionGroup {
     Vault,
@@ -556,6 +576,7 @@ pub enum ConventionGroup {
     Prompts,
 }
 
+/// One entry of a convention's file.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConventionEntry {
     pub text: String,
@@ -563,6 +584,7 @@ pub struct ConventionEntry {
     pub detail: Option<String>,
 }
 
+/// A list Synapse keeps in the configuration folder, with what it holds.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Convention {
     pub id: String,
@@ -576,11 +598,13 @@ pub struct Convention {
     pub problem: Option<String>,
 }
 
+/// Every convention.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConventionList {
     pub conventions: Vec<Convention>,
 }
 
+/// Which of the two registries.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RegistryKind {
@@ -588,11 +612,13 @@ pub enum RegistryKind {
     Conventions,
 }
 
+/// The registry that is asked for.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RegistryListParams {
     pub kind: RegistryKind,
 }
 
+/// A project to add, or an entry to add to a convention.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum RegistryAddParams {
@@ -600,6 +626,7 @@ pub enum RegistryAddParams {
     Conventions { id: String, entry: String },
 }
 
+/// An entry to take out of the registry.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RegistryRemoveParams {
     pub kind: RegistryKind,
@@ -607,6 +634,7 @@ pub struct RegistryRemoveParams {
     pub entry: String,
 }
 
+/// A registry as it stands.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum RegistryAnswer {
@@ -614,6 +642,7 @@ pub enum RegistryAnswer {
     Conventions { list: ConventionList },
 }
 
+/// The conventions after an entry was taken out.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConventionsAnswer {
     pub kind: RegistryKind,
@@ -624,6 +653,7 @@ pub struct ConventionsAnswer {
 // What the harnesses know
 // ---------------------------------------------------------------------------------------------
 
+/// The harness whose models are asked for; with `refresh` they are read from it again.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ModelsParams {
     pub harness: Harness,
@@ -631,6 +661,7 @@ pub struct ModelsParams {
     pub refresh: Option<bool>,
 }
 
+/// A model a harness can be asked for.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ModelOption {
     pub id: String,
@@ -639,6 +670,7 @@ pub struct ModelOption {
     pub detail: Option<String>,
 }
 
+/// The models of a harness.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCatalog {
@@ -647,6 +679,7 @@ pub struct ModelCatalog {
     pub read_at: Option<String>,
 }
 
+/// What of a harness's history is asked for.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum HistoryKind {
@@ -654,11 +687,13 @@ pub enum HistoryKind {
     Workspaces,
 }
 
+/// A request for the history of every harness.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct HistoryParams {
     pub what: HistoryKind,
 }
 
+/// A session a harness kept, and the folder it ran in.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PastSession {
@@ -668,6 +703,7 @@ pub struct PastSession {
     pub last_used: Option<String>,
 }
 
+/// A folder a harness has worked in.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
@@ -675,6 +711,7 @@ pub struct Workspace {
     pub last_used: Option<String>,
 }
 
+/// A list for each harness.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub struct ByHarness<T> {
@@ -683,6 +720,7 @@ pub struct ByHarness<T> {
     pub opencode: Vec<T>,
 }
 
+/// The sessions or the folders that were asked for.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "what", rename_all = "lowercase")]
 pub enum HistoryAnswer {
@@ -694,6 +732,7 @@ pub enum HistoryAnswer {
 // An agent writes something
 // ---------------------------------------------------------------------------------------------
 
+/// The kinds of definition that can be previewed before they are saved.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum DefinitionDraftKind {
@@ -703,6 +742,7 @@ pub enum DefinitionDraftKind {
     Prompt,
 }
 
+/// The kinds of definition an agent can be asked to write.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum DefinitionKind {
@@ -715,6 +755,7 @@ pub enum DefinitionKind {
     Schema,
 }
 
+/// The kind of note an agent is asked to write.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum NoteKind {
@@ -723,12 +764,15 @@ pub enum NoteKind {
     Design,
 }
 
+/// A definition that another can name.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DefinitionName {
     pub name: String,
     pub kind: DefinitionKind,
 }
 
+/// What an agent is asked to write. `run` is the client's id of the run, by which it is watched and
+/// stopped.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum AgentRunParams {
@@ -803,13 +847,16 @@ pub struct StopRunParams {
     pub run: String,
 }
 
+/// A note before and after an agent's change, and the other notes that moved with it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NoteEdit {
     pub before: String,
     pub after: String,
+    /// The other notes that changed, appeared or went while the agent ran.
     pub touched: Vec<String>,
 }
 
+/// What the agent wrote, by the kind of the request.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum AgentRunAnswer {
@@ -835,6 +882,7 @@ pub enum NoteStatus {
 }
 
 impl NoteStatus {
+    /// The status as a note's frontmatter has it.
     pub fn as_str(self) -> &'static str {
         match self {
             NoteStatus::Todo => "TODO",
@@ -853,6 +901,7 @@ pub struct NoteStatusParams {
     pub status: NoteStatus,
 }
 
+/// An agent's change of a note to take back: the text before it and the text it left.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NoteRestoreParams {
     pub path: String,
@@ -864,6 +913,7 @@ pub struct NoteRestoreParams {
 // Definitions
 // ---------------------------------------------------------------------------------------------
 
+/// A definition that is not saved.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DraftDefinition {
     pub kind: DefinitionDraftKind,
@@ -871,17 +921,20 @@ pub struct DraftDefinition {
     pub text: String,
 }
 
+/// The draft to preview.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PreviewParams {
     pub draft: DraftDefinition,
 }
 
+/// A file of a definition that is to be made.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum NewDefinition {
     Definition { name: String, text: String },
 }
 
+/// A change to the files of the definitions.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "mode", rename_all = "lowercase")]
 pub enum DefinitionWriteParams {
@@ -899,6 +952,7 @@ pub enum DefinitionWriteParams {
     Delete { path: String },
 }
 
+/// The path of the file that was written.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct WrittenPath {
     pub path: String,
@@ -993,6 +1047,7 @@ pub struct HomeFolderParams {
 // Runs of a pipeline
 // ---------------------------------------------------------------------------------------------
 
+/// A pipeline to run.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RunStartParams {
     pub pipeline: String,
@@ -1008,6 +1063,7 @@ pub struct RunStartParams {
     pub records: Option<String>,
 }
 
+/// A run, by the id the engine gave it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionId {
@@ -1053,6 +1109,7 @@ pub enum RunRequest {
     },
 }
 
+/// A question for a run.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunAskParams {
@@ -1085,6 +1142,7 @@ fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<V
 // The folder of a vault
 // ---------------------------------------------------------------------------------------------
 
+/// What the folder of a vault holds.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultInfo {
@@ -1113,6 +1171,7 @@ pub struct VaultImage {
 // The host itself
 // ---------------------------------------------------------------------------------------------
 
+/// How one check of `doctor` went.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum FindingStatus {
@@ -1121,6 +1180,7 @@ pub enum FindingStatus {
     Fail,
 }
 
+/// One check of `doctor`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DoctorFinding {
     pub key: String,
@@ -1130,6 +1190,7 @@ pub struct DoctorFinding {
     pub value: String,
 }
 
+/// How many checks went each way.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Counts {
     pub ok: u64,
@@ -1137,12 +1198,14 @@ pub struct Counts {
     pub fail: u64,
 }
 
+/// Every check of `doctor` and the counts of them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Diagnosis {
     pub findings: Vec<DoctorFinding>,
     pub counts: Counts,
 }
 
+/// The Synapse this app would install.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BundledSynapse {
@@ -1152,17 +1215,22 @@ pub struct BundledSynapse {
     pub pipeline_root: Option<String>,
 }
 
+/// What a harness has installed of Synapse, against the Synapse of this app.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum IntegrationState {
     Absent,
     Current,
+    /// Another Synapse than the app's, not a newer one.
     Different,
+    /// The hook it names is not there.
     Broken,
+    /// Installed, with no Synapse of the app to compare it with.
     Installed,
     Newer,
 }
 
+/// One harness and what it has installed.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Integration {
     pub harness: Harness,
@@ -1171,6 +1239,7 @@ pub struct Integration {
     pub version: Option<String>,
 }
 
+/// The Synapse of the app and what every harness has.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Integrations {
     pub bundled: BundledSynapse,
@@ -1181,6 +1250,7 @@ pub struct Integrations {
 // Terminal sessions
 // ---------------------------------------------------------------------------------------------
 
+/// What a terminal session runs.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TerminalKind {
     Shell,
@@ -1193,6 +1263,7 @@ pub enum TerminalKind {
     Attach,
 }
 
+/// A terminal session to start.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TerminalStartParams {
     pub session: String,
@@ -1224,6 +1295,7 @@ pub struct TerminalStartParams {
     pub rows: u16,
 }
 
+/// The session to attach to, and the size of the client's terminal.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TerminalAttachParams {
     pub session: String,
@@ -1231,6 +1303,7 @@ pub struct TerminalAttachParams {
     pub rows: u16,
 }
 
+/// A terminal session as a client sees it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalInfo {
@@ -1242,16 +1315,20 @@ pub struct TerminalInfo {
     pub pipeline: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_id: Option<String>,
+    /// Whether the app loaded its own Synapse into the harness.
     pub loaded: bool,
+    /// What the person is told of how the session was started; empty when there is nothing to say.
     pub note: String,
     pub exited: Option<i32>,
 }
 
+/// The sessions of the client.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TerminalList {
     pub sessions: Vec<TerminalInfo>,
 }
 
+/// The session to close.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TerminalCloseParams {
     pub session: String,
@@ -1854,6 +1931,7 @@ messages! {
     "integrations" => Nothing, Integrations;
 }
 
+/// The run to stop.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionIdParams {

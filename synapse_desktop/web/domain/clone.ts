@@ -4,6 +4,7 @@
 import { definitionNameSchema } from '../../shared/calls.ts'
 import type { DefinitionKind } from './definitions.ts'
 
+// The name a copy of a definition is offered.
 export function cloneName(name: string): string {
   return `${name}_Copy`
 }

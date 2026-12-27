@@ -32,6 +32,7 @@ package Synapse.Core.Node_Types is
       Has_Name_Field : Boolean := False;
    end record;
 
+   --  Guesses in file order.
    package Guess_Vectors is new Ada.Containers.Vectors (Positive, Guess);
 
    --  The kind of a declaration that matches a suffix and no prefix word.

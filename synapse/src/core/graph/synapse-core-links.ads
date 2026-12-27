@@ -52,8 +52,10 @@ package Synapse.Core.Links is
       Symbols : Text_Lists.Vector;
    end record;
 
+   --  Edges between nodes.
    package Edge_Vectors is new Ada.Containers.Vectors (Positive, Edge);
 
+   --  The caps on what Compute returns.
    type Options is record
       --  Edges kept per From node, strongest first. 0 means no cap.
       Top           : Natural := 8;

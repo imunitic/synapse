@@ -1,7 +1,10 @@
+// Loading data for a component.
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hiddenReads } from '../domain/hidden-reads.ts'
 import { usePageVisible } from './page-visible.tsx'
 
+// Data that is loading, loaded or failed.
 export type LoadState<T> =
   { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: string }
 

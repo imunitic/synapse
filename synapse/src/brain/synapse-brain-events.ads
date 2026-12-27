@@ -19,6 +19,7 @@ package Synapse.Brain.Events is
 
    use Ada.Strings.Unbounded;
 
+   --  What happened, as a person would name it.
    type Event_Kind is
      (Came_Up, Used, Stopped, Asked, Found_Nothing, Learned, Corrected,
       Remembered, Forgotten, Pinned, Unpinned, Cue_Added, Cue_Dropped,
@@ -27,6 +28,7 @@ package Synapse.Brain.Events is
    --  In lower case, as in "came_up".
    function Image (K : Event_Kind) return String;
 
+   --  One thing that happened.
    type Event is record
       Kind    : Event_Kind := Came_Up;
 
@@ -52,6 +54,7 @@ package Synapse.Brain.Events is
       Query   : Unbounded_String;
    end record;
 
+   --  Events in the order they happened.
    package Event_Vectors is new Ada.Containers.Vectors (Positive, Event);
 
    --  What happened to one fragment, experience or intention so far.
@@ -99,11 +102,14 @@ private
       Waiting : Core.Text_Lists.Vector;
    end record;
 
+   --  Wakings by episode and id.
    package Waking_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Waking);
+   --  Stories by id.
    package Story_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Story);
 
+   --  What a reader holds between two calls of Take.
    type Reader is record
       B : Base.Base;
 

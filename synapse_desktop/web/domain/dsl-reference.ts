@@ -2,11 +2,13 @@
 // the rules it is held to. It is the language reference of the documentation, cut to the kind
 // being written, and a test holds it to the attribute table of the language's own source.
 
+// The kind of definition a person writes.
 export type DslKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
 // Where an attribute may be written: `pipeline` is the attribute list of a pipeline itself.
 export type DslWhere = 'pipeline' | 'step' | 'edge' | 'system' | 'agent' | 'prompt'
 
+// An attribute of the definition language.
 export interface DslAttribute {
   name: string
   on: readonly DslWhere[]
@@ -173,6 +175,7 @@ const WHERE: Record<DslKind, readonly DslWhere[]> = {
   prompt: ['prompt'],
 }
 
+// The attributes that can be written in a definition of this kind.
 export function attributesFor(kind: DslKind): DslAttribute[] {
   return DSL_ATTRIBUTES.filter((a) => a.on.some((where) => WHERE[kind].includes(where)))
 }

@@ -36,6 +36,7 @@ const HOUR_MS = 60 * 60 * 1000
 // watched, so its run's end is found by reading.
 const RUNNING_POLL_MS = 3000
 
+// A Home card with all its face shows.
 export interface HomeCardView {
   card: HomeCard
   runs: CardRuns
@@ -152,6 +153,7 @@ export function HomeCardsProvider({ children }: { children: ReactNode }): JSX.El
   return createElement(HomeCardsContext, { value: api }, children)
 }
 
+// The cards of the surrounding provider.
 export function useHomeCards(): HomeCardsApi {
   const api = useContext(HomeCardsContext)
   if (api === null) throw new Error('useHomeCards needs a HomeCardsProvider')

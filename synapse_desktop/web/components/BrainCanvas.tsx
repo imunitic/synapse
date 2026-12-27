@@ -92,6 +92,7 @@ function stillOf(
   return { canvas, layout, key }
 }
 
+// The map of the brain drawn on a canvas, with what happens in it; a point can be marked.
 export function BrainCanvas({
   layout,
   places,

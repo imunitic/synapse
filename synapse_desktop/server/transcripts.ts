@@ -12,6 +12,7 @@ import { promisify } from 'node:util'
 import { z } from 'zod'
 import { codexSessionFile } from './history/codex.ts'
 
+// A conversation of a harness that is being followed.
 export interface Source {
   id: string
   harness: 'Claude' | 'Codex' | 'Opencode'
@@ -22,6 +23,7 @@ export interface Source {
   model?: string
 }
 
+// What following the conversations tells.
 export interface TranscriptEvents {
   onSource(source: Source): void
   // Complete lines of a session file, in order, as they were appended.
@@ -46,8 +48,10 @@ const registrationSchema = z.object({
   startedAt: z.number(),
 })
 
+// What a run in a terminal writes down so that its conversation can be found.
 export type Registration = z.infer<typeof registrationSchema>
 
+// Follows the conversations registered in a folder.
 export interface Watcher {
   // Looks at the folder and at the files once.
   poll(): Promise<void>
@@ -316,6 +320,7 @@ function batches(lines: readonly string[]): string[][] {
   return result
 }
 
+// Starts following the conversations registered in `dir`.
 export function watchTranscripts(options: {
   // The folder the registrations are written in.
   dir: string

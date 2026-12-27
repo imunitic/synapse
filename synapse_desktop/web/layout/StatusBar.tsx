@@ -12,6 +12,7 @@ import {
 import { useConfig } from '../state/config.tsx'
 import { useUsage } from '../state/useUsage.ts'
 
+// The bar at the foot of the window: the work directory, settings trouble and the harnesses' usage.
 export function StatusBar() {
   const { state, reloadError } = useConfig()
   const workDir =

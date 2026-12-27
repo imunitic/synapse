@@ -22,6 +22,7 @@ package Synapse.Brain.Intentions is
       Command : Unbounded_String;
    end record;
 
+   --  Something to do once, and when.
    type Intention is record
       --  Its Id is "i-" and 8 hex digits, its Title the matter, its Triggers
       --  the cues, and its Source the episode that wrote it last.
@@ -33,11 +34,14 @@ package Synapse.Brain.Intentions is
       When_Due : Trigger;
    end record;
 
+   --  A list of intentions.
    package Intention_Vectors is new
      Ada.Containers.Vectors (Positive, Intention);
 
+   --  An intention that may be missing.
    package Intention_Options is new Synapse.Core.Options (Intention);
 
+   --  An intention, or nothing.
    subtype Maybe_Intention is Intention_Options.Option;
 
    --  Whether the last day of I is over on Today, a date as in `2026-01-31`.

@@ -10,6 +10,8 @@
 
 package Synapse.Pipeline.Commands.Info is
 
+   --  Runs `synapse-pipeline info` with the arguments after the subcommand and
+   --  returns the exit code.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Pipeline.Commands.Info;

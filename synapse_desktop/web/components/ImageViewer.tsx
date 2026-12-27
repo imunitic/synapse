@@ -15,6 +15,7 @@ import {
 } from 'react'
 import { WindowDialog } from './WindowDialog.tsx'
 
+// A picture the viewer can show.
 export interface ViewedPicture {
   // What tells it from the others, on its switch button.
   label: string
@@ -44,6 +45,7 @@ export function viewable(open: () => void): ImgHTMLAttributes<HTMLImageElement> 
   }
 }
 
+// One picture at a time over the whole window, out of those given.
 export function ImageViewer({
   pictures,
   shown,
@@ -137,6 +139,7 @@ export function ImageViewer({
 
 const ShowPicture = createContext<(picture: ViewedPicture) => void>(() => undefined)
 
+// Opens a picture in the viewer of the nearest `PictureViewing`; does nothing without one.
 export const useShowPicture = () => useContext(ShowPicture)
 
 // Gives what is inside it a viewer for one picture at a time. The viewer's state is here, so that

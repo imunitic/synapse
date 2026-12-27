@@ -37,6 +37,7 @@ type RunProgram = dyn Fn(String, Vec<String>, BTreeMap<String, String>) -> Runni
 pub struct ProgramRunner(Arc<RunProgram>);
 
 impl ProgramRunner {
+    /// A runner that runs each program with `run`, given its name, arguments and environment.
     pub fn new<F, Fut>(run: F) -> ProgramRunner
     where
         F: Fn(String, Vec<String>, BTreeMap<String, String>) -> Fut + Send + Sync + 'static,
@@ -47,6 +48,7 @@ impl ProgramRunner {
         }))
     }
 
+    /// Runs `program` with `args` in the environment `env`.
     pub async fn run(
         &self,
         program: &str,
@@ -161,6 +163,8 @@ pub fn connected_providers(auth_list: &str) -> BTreeSet<String> {
 /// The provider that serves a model on OpenCode itself, which needs no credentials of the person's.
 const OWN_PROVIDER: &str = "opencode";
 
+/// The catalogue of OpenCode, from what it prints of its models and of the providers it is signed in
+/// to.
 pub fn opencode_catalog(models_output: &str, auth_output: &str) -> ModelCatalog {
     let connected = connected_providers(auth_output);
     let mut models: Vec<ModelOption> = parse_opencode_models(models_output)
@@ -215,6 +219,7 @@ pub fn parse_claude_models(stdout: &str) -> (Option<String>, Vec<String>) {
     (current, names)
 }
 
+/// The catalogue of Claude Code, from what `/model` answered.
 pub fn claude_catalog(stdout: &str) -> ModelCatalog {
     let (current, names) = parse_claude_models(stdout);
     let note = if names.is_empty() {

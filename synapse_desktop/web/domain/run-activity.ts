@@ -3,6 +3,7 @@
 import type { ExecutionSummary, RunEvent } from './executions.ts'
 import { visitsOf, withoutContinuedStarts, type Visit } from './progress.ts'
 
+// A step visit with its sessions, as the run's activity shows it.
 export interface RunVisit {
   n: number
   step: string

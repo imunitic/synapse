@@ -1,3 +1,5 @@
+// The dialog that imports a pipeline.
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   importPipeline,

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html class='main' lang='en' xmlns="http://www.w3.org/1999/xhtml" xmlns:tal="http://xml.adacore.com/namespaces/tal">
+  <head>
+    <meta charset='utf-8'/>
+    <meta name='viewport' content='width=device-width, initial-scale=1'/>
+    <title>Ada API reference</title>
+    <link rel='icon' href='../../../logo.svg'/>
+    <link rel='stylesheet' href='gnatdoc.css'/>
+    <script src='api.js'></script>
+  </head>
+  <body class='main'>
+    <header class='topbar'>
+      <a class='brand' href='../../../index.html'>
+        <img src='../../../logo.svg' alt='' width='26' height='26'/>
+        Synapse
+      </a>
+      <nav aria-label='Sections'>
+        <a href='../../../user/index.html'>User guide</a>
+        <a href='../../../cli/index.html'>CLI</a>
+        <a href='../../index.html' aria-current='page'>Developer</a>
+      </nav>
+      <button type='button' id='wide-switch' role='switch' aria-checked='false'>
+        <span class='track' aria-hidden='true'><span></span></span>
+        Wide
+      </button>
+      <button type='button' id='theme-button' class='tool'>Dark</button>
+    </header>
+    <div class='api'>
+      <nav class='side-navigation' aria-label='Units'>
+        <ul>
+          <li tal:repeat='item gnatdoc/toc'>
+            <a href='error.html' target='document-content' tal:content='item/qualified_name' tal:attributes='href item/full_href'/>
+          </li>
+        </ul>
+      </nav>
+      <iframe name='document-content' title='Unit'></iframe>
+    </div>
+  </body>
+</html>

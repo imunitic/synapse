@@ -5,8 +5,10 @@ import { z } from 'zod'
 import type { Transport } from '../../shared/transport.ts'
 import { runsFolder } from './executions.ts'
 
+// The kinds of definition.
 export type DefinitionKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
+// A definition found in the definition directories.
 export interface Definition {
   name: string
   kind: DefinitionKind
@@ -24,6 +26,7 @@ export interface LoadProblem {
   message: string
 }
 
+// The definitions, and what could not be loaded.
 export interface DefinitionListing {
   definitions: Definition[]
   problems: LoadProblem[]
@@ -114,10 +117,12 @@ export async function loadDefinitions(transport: Transport): Promise<DefinitionL
   }
 }
 
+// The definitions alone, without the load problems.
 export async function listDefinitions(transport: Transport): Promise<Definition[]> {
   return (await loadDefinitions(transport)).definitions
 }
 
+// The definitions a run recorded that it ran with.
 export interface RecordedDefinitions {
   definitions: Definition[]
 }

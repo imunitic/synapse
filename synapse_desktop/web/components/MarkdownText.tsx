@@ -15,6 +15,7 @@ const COMPONENTS: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
 }
 
+// A Markdown text, with its links and code blocks as the app shows them.
 export function MarkdownText({ text }: { text: string }) {
   return (
     <div className="markdown">

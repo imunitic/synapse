@@ -1,3 +1,5 @@
+// Changing a note through an agent, and reading and undoing what it changed.
+
 import { RunChoice, useRunChoice } from './RunChoice.tsx'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { NoteEdit } from '../../shared/transport.ts'

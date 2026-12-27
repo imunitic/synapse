@@ -2,8 +2,10 @@
 // their numbers. It is the text of `git diff --no-color --find-renames`, which is what the host
 // answers a request for changes with.
 
+// What a diff did to a file.
 export type FileStatus = 'modified' | 'added' | 'deleted' | 'renamed'
 
+// A line of a hunk.
 export interface PatchLine {
   kind: 'context' | 'add' | 'remove' | 'note'
   text: string
@@ -12,12 +14,14 @@ export interface PatchLine {
   newNumber: number | null
 }
 
+// A run of changed lines with their context.
 export interface Hunk {
   // The `@@ -a,b +c,d @@` line, with the name of the section git adds to it.
   header: string
   lines: PatchLine[]
 }
 
+// The diff of one file.
 export interface FileDiff {
   path: string
   // Where a renamed file was.

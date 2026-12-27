@@ -1,9 +1,10 @@
 // What a person needs to write a view or a report by hand: its shape, and the attributes of a view,
-// a report and a section of a report. It is the reference of `docs/synapse/synapse-vault-views.md`,
+// a report and a section of a report. It is the reference of `docs/cli/synapse-vault-views.md`,
 // cut to what the editor needs.
 
 import type { ViewKind } from './views.ts'
 
+// An attribute of a view or report definition.
 export interface ViewAttribute {
   name: string
   value: string

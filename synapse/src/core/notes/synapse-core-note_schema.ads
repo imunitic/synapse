@@ -1,6 +1,11 @@
 with Synapse.Core.Unit;
 with Synapse.Core.Results;
 with Synapse.Core.Options;
+with Ada.Strings.Unbounded;
+
+with Synapse.Core.JSON;
+with Synapse.Core.JSON_Logic;
+
 --  Note schemas: checking that a schema document is itself well formed.
 --
 --  A schema document (a JSON value, read from a `.synapse` file by
@@ -9,22 +14,19 @@ with Synapse.Core.Options;
 --  apply to it. Validate_Schema checks the
 --  document against the v1 schema language and reports the first problem as a
 --  one-line diagnostic; a schema that passes can be used to check notes.
-
-with Ada.Strings.Unbounded;
-
-with Synapse.Core.JSON;
-with Synapse.Core.JSON_Logic;
-
 package Synapse.Core.Note_Schema is
 
+   --  The JSON values schema documents are given as.
    package JSON renames Synapse.Core.JSON;
 
    --  What a `lints:` rule's finding does: Ignore skips the rule, Warn is
    --  advisory, Error_Level blocks a write the way a failed check does.
    type Severity is (Ignore, Warn, Error_Level);
 
+   --  A severity, or none.
    package Maybe_Severity_Options is new Synapse.Core.Options (Severity);
 
+   --  What Parse_Severity returns.
    subtype Maybe_Severity is Maybe_Severity_Options.Option;
 
    --  `ignore`, `warn` or `error`.
@@ -34,6 +36,7 @@ package Synapse.Core.Note_Schema is
    package Check_Results is new Synapse.Core.Results
      (Synapse.Core.Unit.Unit, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  What Validate_Schema returns.
    subtype Check_Result is Check_Results.Result;
 
    --  Checks Root against the v1 schema language, in this order: the header

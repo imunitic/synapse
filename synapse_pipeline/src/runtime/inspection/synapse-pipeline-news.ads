@@ -21,6 +21,7 @@ package Synapse.Pipeline.News is
      (Nothing, Question, Edge, Command, Steps, Paused, Quota, Step_Finished,
       Resumed, Completed, Failed, Interrupted);
 
+   --  One thing to report about a run.
    type News is record
       Kind     : News_Kind := Nothing;
       Id       : Ada.Strings.Unbounded.Unbounded_String;

@@ -6,6 +6,7 @@ with Synapse.Ports.Process_Runner;
 
 package Synapse.Brain.Agents.Transcript_Files is
 
+   --  A transcript, or nothing.
    subtype Maybe_Text is Core.Optional_Text.Option;
 
    --  The transcript of the session that Started began, for

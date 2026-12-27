@@ -22,12 +22,15 @@ with Synapse.Ports.Variables;
 
 package Synapse.Adapters.View_Loader is
 
+   --  The views and reports being loaded.
    package Vault_Views renames Synapse.Core.Vault_Views;
 
+   --  Problems of view and report files.
    package Problem_Vectors is new Ada.Containers.Vectors
      (Positive, Vault_Views.Source_Errors.Source_Error,
       Vault_Views.Source_Errors."=");
 
+   --  What Load found.
    type Loaded is record
       --  The vault's, then the shipped ones not replaced, each in the
       --  order of their file names.

@@ -24,7 +24,9 @@ const infoSchema = z.object({
   used_by: z.array(userSchema),
 })
 
+// A system, an agent or a prompt as `show` describes it.
 export type DefinitionInfo = z.infer<typeof infoSchema>
+// Something that uses the definition.
 export type DefinitionUser = DefinitionInfo['used_by'][number]
 
 // One attribute's value for a line of text.

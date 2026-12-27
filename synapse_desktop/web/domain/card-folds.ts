@@ -3,6 +3,7 @@
 
 const cardKey = (card: string) => `card-open:${card}`
 
+// Whether a Home card is open: as the person left it, else as is usual for the card.
 export function readCardOpen(
   storage: Pick<Storage, 'getItem'>,
   card: string,

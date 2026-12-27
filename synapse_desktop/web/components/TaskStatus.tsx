@@ -1,3 +1,5 @@
+// Marking a task note as done.
+
 import { useState } from 'react'
 import type { NoteStatus } from '../../shared/messages.ts'
 import { transport } from '../transport/index.ts'

@@ -3,6 +3,7 @@
 
 package Synapse.Ports.Clock is
 
+   --  Anything that can tell the time.
    type Clock is limited interface;
 
    --  The local time as RFC 3339 with a numeric, colon-separated offset

@@ -22,6 +22,7 @@ export interface TouchTerminal {
 export type WheelAction =
   { kind: 'scroll'; lines: number } | { kind: 'send'; data: string } | { kind: 'nothing' }
 
+// What scrolling by this many lines does in the terminal.
 export function wheelAction(
   lines: number,
   screen: 'normal' | 'alternate',

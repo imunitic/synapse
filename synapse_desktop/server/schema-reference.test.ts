@@ -6,7 +6,7 @@ import { SCHEMA_PARTS } from '../web/domain/schema-reference.ts'
 // without a part belongs to the one above it.
 function documented(): { part: string; attribute: string; required: boolean }[] {
   const doc = readFileSync(
-    new URL('../../docs/synapse/synapse-note-schema.md', import.meta.url),
+    new URL('../../docs/cli/synapse-note-schema.md', import.meta.url),
     'utf8',
   )
   const section = doc.slice(doc.indexOf('\n## Parts\n'), doc.indexOf('\n### Fields\n'))

@@ -1,3 +1,5 @@
+// The page of one entry of the brain.
+
 import { useState } from 'react'
 import { EntryActions, EntryCues, EntrySource } from '../components/BrainEntryParts.tsx'
 import { BrainOff } from '../components/BrainOff.tsx'

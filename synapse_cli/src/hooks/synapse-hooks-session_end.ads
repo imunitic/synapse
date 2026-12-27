@@ -9,6 +9,8 @@ with Synapse.Brain.Agents;
 --  something came after the last write, and asks nobody when nothing did.
 package Synapse.Hooks.Session_End is
 
+   --  Runs the `session-end` hook on the payload on standard input. Harness is
+   --  the one that runs the hook.
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 

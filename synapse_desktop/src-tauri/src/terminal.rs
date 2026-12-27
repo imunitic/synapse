@@ -81,6 +81,7 @@ pub enum TerminalClientStream {
 
 /// Where a session's output goes: one for each connection that is attached to it.
 pub trait Sink: Send + Sync {
+    /// Passes on a message of the session `session`.
     fn send(&self, session: &str, message: TerminalHostStream);
 }
 
@@ -167,6 +168,7 @@ fn tokio_schedule() -> Schedule {
     })
 }
 
+/// What the terminal sessions are made with.
 #[derive(Clone)]
 pub struct TerminalDeps {
     pub environment: Environment,
@@ -221,6 +223,7 @@ impl TerminalDeps {
     }
 }
 
+/// `bytes` random bytes, as hexadecimal text.
 pub(crate) fn random_hex(bytes: usize) -> String {
     let mut buffer = vec![0u8; bytes];
     getrandom::fill(&mut buffer).expect("the system gives random bytes");
@@ -611,6 +614,7 @@ struct Inner {
     next_subscriber: AtomicU64,
 }
 
+/// Every terminal session of the host. A clone holds the same sessions.
 #[derive(Clone)]
 pub struct Sessions(Arc<Inner>);
 
@@ -644,6 +648,7 @@ impl Session {
 }
 
 impl Sessions {
+    /// No sessions.
     pub fn new(deps: TerminalDeps) -> Sessions {
         Sessions(Arc::new(Inner {
             deps,
@@ -1051,6 +1056,7 @@ impl Sessions {
         Ok(())
     }
 
+    /// Sets the size of the session's terminal, when `sink` is attached to it and the program runs.
     pub fn resize(
         &self,
         id: &str,
@@ -1097,6 +1103,7 @@ impl Sessions {
         }
     }
 
+    /// The sessions of `owner`, in the order of their ids.
     pub fn list(&self, owner: &str) -> Vec<TerminalInfo> {
         let mut found: Vec<TerminalInfo> = self
             .0

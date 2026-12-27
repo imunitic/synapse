@@ -6,8 +6,11 @@ import type { HomeLayout } from '../../shared/transport.ts'
 
 export { defaultHomeLayout }
 
+// A list that Home cards are arranged in.
 export type HomeList = 'wide' | 'left' | 'right'
+// A part of the page: the wide cards, or the two columns.
 export type HomeSection = 'wide' | 'columns'
+// A key that moves a card.
 export type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
 
 // The layout as the page draws it. Ids that are not in `cardIds` are dropped. Cards no list names

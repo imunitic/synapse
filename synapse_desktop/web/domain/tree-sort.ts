@@ -7,6 +7,7 @@ const KEY = 'synapse-desktop.tree-sort'
 
 export const DEFAULT_TREE_SORT: TreeSort = { key: 'updated', descending: true }
 
+// The order last chosen for the vault tree, else the default.
 export function readTreeSort(storage: Pick<Storage, 'getItem'>): TreeSort {
   try {
     const [key, direction] = (storage.getItem(KEY) ?? '').split(':')
@@ -19,6 +20,7 @@ export function readTreeSort(storage: Pick<Storage, 'getItem'>): TreeSort {
   }
 }
 
+// Keeps the order.
 export function writeTreeSort(storage: Pick<Storage, 'setItem'>, sort: TreeSort): void {
   try {
     storage.setItem(KEY, `${sort.key}:${sort.descending ? 'desc' : 'asc'}`)

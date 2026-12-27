@@ -45,11 +45,13 @@ package Synapse.Pipeline.Prompts is
         when Continue_Part   => "continue",
         when Contract_Part   => "contract");
 
+   --  One part of a prompt and its text.
    type Part is record
       Kind : Part_Kind;
       Text : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  The parts of a prompt, in order.
    package Part_Vectors is new Ada.Containers.Vectors (Positive, Part);
 
    --  Role and Assignment may be empty. Pipeline and Step are the names of

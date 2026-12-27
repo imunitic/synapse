@@ -1,3 +1,5 @@
+// The card beside the brain's map about one entry.
+
 import type { ReactNode } from 'react'
 import { wokenText } from '../domain/brain-entry.ts'
 import type { Happening } from '../domain/brain-day.ts'

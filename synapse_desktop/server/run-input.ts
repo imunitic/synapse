@@ -45,6 +45,7 @@ function saysSomething(current: string | undefined): current is string {
   }
 }
 
+// The prompt asking for a pipeline's input, from a description and the input it declares.
 export function runInputPrompt(
   pipeline: string,
   declaration: unknown,
@@ -111,6 +112,7 @@ export interface RunInputDeps {
   stopped?: () => boolean
 }
 
+// A request to fill in the input of a pipeline.
 export interface RunInputAsk {
   pipeline: string
   prompt: string

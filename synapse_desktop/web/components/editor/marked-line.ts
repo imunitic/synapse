@@ -12,6 +12,7 @@ export function lineStart(doc: Text, line: number): number {
   return doc.line(Math.min(Math.max(line, 1), doc.lines)).from
 }
 
+// The editor extension that marks `line`; null marks nothing.
 export function markedLine(line: number | null): Extension {
   if (line === null) return []
   return StateField.define<DecorationSet>({

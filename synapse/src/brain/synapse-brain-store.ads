@@ -30,12 +30,16 @@ package Synapse.Brain.Store is
 
    --  Where things are under Root.
    function Folder (Root : String) return String is (Root & "/brain");
+   --  The file of the record.
    function Record_Path (Root : String) return String is
      (Folder (Root) & "/record.jsonl");
+   --  The file of the base.
    function Base_Path (Root : String) return String is
      (Folder (Root) & "/base.bin");
+   --  The lock a nap holds.
    function Nap_Lock (Root : String) return String is
      (Folder (Root) & "/nap.lock");
+   --  The lock a sleep holds.
    function Sleep_Lock (Root : String) return String is
      (Folder (Root) & "/sleep.lock");
 
@@ -51,18 +55,25 @@ package Synapse.Brain.Store is
    --  because it has the id of the old one.
    Stand_Stale_After : constant Duration := 600.0;
 
+   --  The file of the experiences.
    function Experience_Path (Root : String) return String is
      (Folder (Root) & "/experience.jsonl");
+   --  The lock for changing the experiences.
    function Experience_Lock (Root : String) return String is
      (Folder (Root) & "/experience.lock");
+   --  The file of the intentions.
    function Intention_Path (Root : String) return String is
      (Folder (Root) & "/intention.jsonl");
+   --  The lock for changing the intentions.
    function Intention_Lock (Root : String) return String is
      (Folder (Root) & "/intention.lock");
+   --  The file of the changes of the personality.
    function Personality_Path (Root : String) return String is
      (Folder (Root) & "/personality.jsonl");
+   --  The lock for changing the personality.
    function Personality_Lock (Root : String) return String is
      (Folder (Root) & "/personality.lock");
+   --  The folder of the reports.
    function Reports (Root : String) return String is
      (Folder (Root) & "/reports");
 
@@ -70,6 +81,7 @@ package Synapse.Brain.Store is
    function Report_Path (Root, Date : String) return String is
      (Reports (Root) & "/" & Date & ".md");
 
+   --  What there is of a brain under a root.
    type State is
      (
       --  There is a base, a record or intentions.
@@ -82,6 +94,7 @@ package Synapse.Brain.Store is
       --  builds it again.
       Unreadable);
 
+   --  The brain as it was read.
    type Opened is record
       State : Store.State := No_Brain;
 
@@ -95,6 +108,7 @@ package Synapse.Brain.Store is
       Next : Natural := 0;
    end record;
 
+   --  Reads the brain under Root.
    function Open
      (Root : String; Settings : Adapters.Brain_Settings.Settings)
       return Opened;

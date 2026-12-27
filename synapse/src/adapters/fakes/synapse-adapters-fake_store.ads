@@ -7,11 +7,14 @@ with Synapse.Ports.Store;
 
 package Synapse.Adapters.Fake_Store is
 
+   --  The port this fake implements.
    package Port renames Synapse.Ports.Store;
 
+   --  Node contents by node name.
    package Node_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, String);
 
+   --  A store that keeps its nodes in Nodes and counts the calls made to it.
    type Fake_Store is limited new Port.Store with record
       Nodes : Node_Maps.Map;
       Reads, Writes, Lists : Natural := 0;
@@ -20,13 +23,16 @@ package Synapse.Adapters.Fake_Store is
       Fail_Next : Boolean := False;
    end record;
 
+   --  The content of Node, or nothing.
    overriding
    function Read (S : in out Fake_Store; Node : String) return Port.Maybe_Text;
 
+   --  Stores Content under Node.
    overriding
    function Write
      (S : in out Fake_Store; Node, Content : String) return Port.Write_Result;
 
+   --  The name of every node held.
    overriding
    function List (S : in out Fake_Store) return Core.Text_Lists.Vector;
 

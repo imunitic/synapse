@@ -9,6 +9,7 @@ import { TERMINAL_LABELS, terminalName, type Page, type TerminalSession } from '
 // A sentence, which is sent as a JSON string, or JSON for a pipeline that expects an object.
 export type InputMode = 'text' | 'json'
 
+// The input typed for a run, or why it is not usable.
 export type RunInput = { ok: true; value: unknown } | { ok: false; error: string }
 
 // The input the text stands for. A text box with nothing in it is no input, which is not the
@@ -48,6 +49,7 @@ export function interactiveProblem(result: CliResult): string | null {
 // of the terminals where none was kept.
 const folderKey = (pipeline: string) => `run-folder:${pipeline}`
 
+// The folder last used for this pipeline, else `fallback`.
 export function readFolder(
   storage: Pick<Storage, 'getItem'>,
   pipeline: string,
@@ -60,6 +62,7 @@ export function readFolder(
   }
 }
 
+// Keeps the folder for this pipeline; an empty one is forgotten.
 export function writeFolder(
   storage: Pick<Storage, 'setItem' | 'removeItem'>,
   pipeline: string,

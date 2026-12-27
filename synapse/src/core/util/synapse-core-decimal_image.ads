@@ -4,8 +4,10 @@ package Synapse.Core.Decimal_Image with
   SPARK_Mode => Off
 is
 
+   --  N in decimal.
    function Image (N : Long_Long_Integer) return String;
 
+   --  N in decimal.
    function Image (N : Integer) return String;
 
 end Synapse.Core.Decimal_Image;

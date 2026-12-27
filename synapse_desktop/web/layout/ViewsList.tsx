@@ -1,3 +1,5 @@
+// The views and reports as the vault panel lists them.
+
 import { useCallback, useEffect, useRef, useState, type Dispatch } from 'react'
 import { PlusIcon } from '../components/icons.tsx'
 import {

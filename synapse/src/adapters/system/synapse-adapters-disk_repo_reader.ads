@@ -10,10 +10,13 @@ package Synapse.Adapters.Disk_Repo_Reader is
 
    Largest_File : constant := 4 * 1_024 * 1_024;
 
+   --  A reader of the files under one repository root.
    type Reader is limited new Ports.Repo_Reader.Reader with private;
 
+   --  A reader of the repository at Root.
    function Create (Root : String) return Reader;
 
+   --  The content of the file at Path under the root, or none.
    overriding function Read
      (R : in out Reader; Path : String) return Ports.Repo_Reader.Maybe_Content;
 

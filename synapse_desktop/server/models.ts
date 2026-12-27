@@ -58,6 +58,7 @@ export function connectedProviders(authList: string): Set<string> {
 // The provider that serves a model on OpenCode itself, which needs no credentials of the person's.
 const OWN_PROVIDER = 'opencode'
 
+// The models OpenCode lists, those of a connected provider first.
 export function opencodeCatalog(modelsOutput: string, authOutput: string): ModelCatalog {
   const connected = connectedProviders(authOutput)
   const models: ModelOption[] = parseOpencodeModels(modelsOutput).map(({ id, provider }) => ({
@@ -97,6 +98,7 @@ export function parseClaudeModels(stdout: string): { current: string | null; nam
   return { current, names: [...new Set(names)] }
 }
 
+// The models Claude Code names, with a note of the current one.
 export function claudeCatalog(stdout: string): ModelCatalog {
   const { current, names } = parseClaudeModels(stdout)
   return {
@@ -172,6 +174,7 @@ const defaultRun: RunProgram = (program, args, env) =>
     )
   })
 
+// What reading the models of a harness runs and looks at.
 export interface ModelDeps {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform

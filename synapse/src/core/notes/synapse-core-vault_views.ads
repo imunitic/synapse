@@ -36,11 +36,16 @@ with Synapse.Ports.Store;
 
 package Synapse.Core.Vault_Views is
 
+   --  The errors Read and Resolve report.
    package Source_Errors renames Synapse.Core.Language.Source_Errors;
+
+   --  A list of field paths.
    package Text_Vectors renames Synapse.Core.Language.Parser.Text_Vectors;
 
+   --  The order rows are sorted in.
    type Sort_Order is (Ascending, Descending);
 
+   --  One view, or the rule of one report section.
    type View is record
       Id, Description, File : Ada.Strings.Unbounded.Unbounded_String;
       --  Whether it comes with Synapse rather than from the vault.
@@ -57,6 +62,7 @@ package Synapse.Core.Vault_Views is
       Limit   : Natural := 0;
    end record;
 
+   --  A list of views.
    package View_Vectors is new Ada.Containers.Vectors (Positive, View);
 
    --  One section of a report. With Uses_View, View_Name names a view, and
@@ -71,18 +77,23 @@ package Synapse.Core.Vault_Views is
       Uses_View   : Boolean := False;
    end record;
 
+   --  The sections of a report, in order.
    package Section_Vectors is new Ada.Containers.Vectors (Positive, Section);
 
+   --  A named set of sections.
    type Report is record
       Id, Description, File : Ada.Strings.Unbounded.Unbounded_String;
       Shipped  : Boolean := False;
       Sections : Section_Vectors.Vector;
    end record;
 
+   --  A list of reports.
    package Report_Vectors is new Ada.Containers.Vectors (Positive, Report);
 
+   --  What a file can define.
    type Definition_Kind is (View_Definition, Report_Definition);
 
+   --  A view or a report.
    type Definition (Kind : Definition_Kind := View_Definition) is record
       case Kind is
          when View_Definition =>
@@ -93,9 +104,11 @@ package Synapse.Core.Vault_Views is
       end case;
    end record;
 
+   --  A definition, or the first error.
    package Read_Results is new Synapse.Core.Results
      (Definition, Source_Errors.Source_Error);
 
+   --  A source error or none.
    package Error_Options renames Source_Errors.Error_Options;
 
    --  The grammar of the vault language: `View` without a body, `Report`
@@ -124,6 +137,7 @@ package Synapse.Core.Vault_Views is
       Rows      : Synapse.Core.Vault_Query.Row_Vectors.Vector;
    end record;
 
+   --  The results of a report's sections.
    package Section_Result_Vectors is new Ada.Containers.Vectors
      (Positive, Section_Result);
 

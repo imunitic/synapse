@@ -10,10 +10,12 @@ package Synapse.Ports.Search_Filtered is
    --  Either no filter, or a JsonLogic rule that mentions only `path`.
    package Filter_Options is new Core.Options (Core.JSON.Value);
 
+   --  The filter of one search, or none.
    subtype Path_Filter is Filter_Options.Option;
 
    No_Filter : constant Path_Filter := Filter_Options.None;
 
+   --  Anything that offers path-filtered search.
    type Searchable is limited interface;
 
    --  The nodes that pass Filter, ranked for Query. With no filter this is

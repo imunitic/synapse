@@ -25,6 +25,7 @@ const LOCAL_USER: &str = "local";
 /// How long a terminal session has after SIGHUP before what is left of it gets SIGKILL.
 const SESSION_GRACE: Duration = Duration::from_secs(2);
 
+/// The host of one machine: what answers its messages and holds its terminal sessions.
 pub struct Host {
     context: Arc<Context>,
     sessions: Sessions,
@@ -85,6 +86,7 @@ impl Host {
         runs.serve(self.sessions.clone(), LOCAL_USER.into())
     }
 
+    /// What every family of messages works with.
     pub fn context(&self) -> &Arc<Context> {
         &self.context
     }

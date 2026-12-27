@@ -39,6 +39,7 @@ with Synapse.Pipeline.Waits;
 
 package Synapse.Pipeline.Commands.Progress is
 
+   --  Prints the progress of a run, and listens for its waits.
    type Printer (Env : not null access constant Environment) is
      new Ada.Finalization.Limited_Controlled
      and Record_Escalations.Listener

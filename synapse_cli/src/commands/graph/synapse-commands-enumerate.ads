@@ -10,6 +10,7 @@ package Synapse.Commands.Enumerate is
      (Env : Environment; Identity_Path : String; Reenumerate : Boolean)
       return Exit_Code;
 
+   --  Why Files_Of could not list: the program that failed, or None.
    type Listing_Failure is (None, Git_Failed, Grep_Failed);
 
    --  The files of the checkout at Root, each once and in byte order: those

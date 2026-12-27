@@ -16,6 +16,7 @@ package Synapse.Pipeline.Socket_Paths is
    --  operating systems' own limits.
    Max_Length : constant := 100;
 
+   --  A numeric POSIX user id.
    subtype User_Id is Interfaces.Unsigned_32;
 
    --  The 64-bit FNV-1a hash of the bytes of Text, as 16 lowercase hex

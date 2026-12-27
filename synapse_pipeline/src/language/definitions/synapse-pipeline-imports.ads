@@ -19,6 +19,7 @@ package Synapse.Pipeline.Imports is
    --  so it may also be a definition of another kind.
    type State is (New_Here, Same, Different);
 
+   --  One definition of an export and what importing it would do.
    type Planned is record
       Definition : Exports.Item;
       State      : Imports.State;
@@ -31,8 +32,10 @@ package Synapse.Pipeline.Imports is
       Here       : Unbounded_String;
    end record;
 
+   --  The plan, in the export's order.
    package Planned_Vectors is new Ada.Containers.Vectors (Positive, Planned);
 
+   --  The plan, or why nothing can be imported.
    package Plan_Results is new Synapse.Core.Results
      (Planned_Vectors.Vector, Unbounded_String);
 

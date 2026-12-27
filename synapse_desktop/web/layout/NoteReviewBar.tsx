@@ -96,6 +96,7 @@ function CommentItem({
   )
 }
 
+// The comments on a note, to be sent to an agent or discarded.
 export function NoteReviewBar({
   path,
   comments,

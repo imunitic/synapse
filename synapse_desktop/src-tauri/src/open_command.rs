@@ -13,6 +13,7 @@ pub const LINK_LIMIT: usize = if cfg!(windows) { 2_000 } else { 100_000 };
 /// As many as the app takes for the name of a run, counted as it counts them, in UTF-16 units.
 const MAX_NAME_LENGTH: usize = 120;
 
+/// What the arguments ask for.
 #[derive(Debug, PartialEq)]
 pub enum Asked {
     Help,
@@ -20,6 +21,7 @@ pub enum Asked {
     Open(String),
 }
 
+/// Why the arguments give no link.
 #[derive(Debug, PartialEq)]
 pub struct Refused {
     /// The exit code: 2 for wrong usage, 1 for anything else.

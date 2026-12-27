@@ -22,6 +22,7 @@ import {
 export type ChangesSource =
   { kind: 'session'; session: string } | { kind: 'run'; executionId: string; records?: string }
 
+// What the Changes tab has to show.
 export type ChangesState =
   // Nothing is being looked at: the page is not a terminal session or a run.
   | { status: 'none' }

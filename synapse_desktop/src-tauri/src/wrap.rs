@@ -543,6 +543,7 @@ mod windows {
             .find(|file| file.is_file())
     }
 
+    /// The folder the program runs in.
     pub fn current_folder(_variables: &Variables) -> String {
         std::env::current_dir()
             .unwrap_or_default()

@@ -15,8 +15,10 @@ with Synapse.Ports.Variables;
 
 package Synapse.Brain.Vault_Source is
 
+   --  The interface that is implemented here.
    package Port renames Synapse.Brain.Source;
 
+   --  A source whose items are the notes of a vault.
    type Vault_Source is limited new Port.Source with private;
 
    --  Opens the vault that Vars names. Ok is False when none is named or the
@@ -36,6 +38,7 @@ package Synapse.Brain.Vault_Source is
    function Changed_Since
      (S : in out Vault_Source; Since : String) return Port.Changes;
 
+   --  The whole note at Locator, its frontmatter included, or nothing.
    overriding
    function Read
      (S : in out Vault_Source; Locator : String) return Port.Maybe_Text;

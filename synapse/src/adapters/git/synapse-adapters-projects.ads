@@ -6,6 +6,7 @@ with Synapse.Ports.Variables;
 
 package Synapse.Adapters.Projects is
 
+   --  Where the configuration's variables come from.
    subtype Variables is Synapse.Ports.Variables.Variables'Class;
 
    --  The projects of `synapse-projects.conf`; none when there is no such

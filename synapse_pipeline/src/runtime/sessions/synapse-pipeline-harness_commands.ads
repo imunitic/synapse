@@ -26,6 +26,7 @@ with Synapse.Pipeline.Sessions;
 
 package Synapse.Pipeline.Harness_Commands is
 
+   --  A process to run for a session.
    type Command is record
       Program        : Ada.Strings.Unbounded.Unbounded_String;
       Arguments      : Synapse.Core.Text_Lists.Vector;
@@ -35,6 +36,7 @@ package Synapse.Pipeline.Harness_Commands is
       Standard_Input : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  A command, or why the harness cannot run the step.
    package Command_Results is new Synapse.Core.Results
      (Command, Ada.Strings.Unbounded.Unbounded_String);
 

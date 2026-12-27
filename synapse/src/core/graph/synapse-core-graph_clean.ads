@@ -25,16 +25,21 @@ package Synapse.Core.Graph_Clean is
 
    use Ada.Strings.Unbounded;
 
+   --  A git setting or index field, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
+   --  Why a namespace is reported for a person to decide.
    type Reason is (No_Branch_Field,
       --  The branch is gone and the repository has no remote at all.
       Gone_No_Remote,
       --  The branch is absent locally and had no upstream configured.
       Gone_No_Upstream);
 
+   --  What to do with a namespace.
    type Verdict_Kind is (Keep, Remove, Report);
 
+   --  A verdict: a removal names the upstream that is gone, a report its
+   --  reason.
    type Verdict (Kind : Verdict_Kind := Keep) is record
       case Kind is
          when Keep =>
@@ -49,6 +54,7 @@ package Synapse.Core.Graph_Clean is
       end case;
    end record;
 
+   --  What is known about a namespace and its branch.
    type Facts is record
       --  From the `branch` member of the namespace's `_code_index.json`,
       --  never from its folder name, which does not translate back

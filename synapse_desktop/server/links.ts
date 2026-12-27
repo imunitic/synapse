@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 // As long a link as `synapse-open` makes and the app reads.
 const MAX_LINK_LENGTH = 100_000
 
+// Where the links posted to the host reach the page.
 export interface LinkHub {
   // Calls `show` with each link sent while it is subscribed. Returns what ends the subscription.
   subscribe(show: (link: string) => void): () => void
@@ -19,6 +20,7 @@ export interface LinkHub {
   deliver(link: string): boolean
 }
 
+// A hub with no page subscribed.
 export function createLinkHub(): LinkHub {
   const pages: ((link: string) => void)[] = []
   return {
@@ -38,6 +40,7 @@ export function createLinkHub(): LinkHub {
   }
 }
 
+// A new random links token.
 export function newLinksToken(): string {
   return randomBytes(24).toString('hex')
 }

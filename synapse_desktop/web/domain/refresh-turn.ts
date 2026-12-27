@@ -3,6 +3,7 @@
 // to be seen.
 export const LEAST_MS = 600
 
+// The turning of one refresh button.
 export interface RefreshTurn {
   click(refresh: () => void | Promise<unknown>): void
   setBusy(busy: boolean): void

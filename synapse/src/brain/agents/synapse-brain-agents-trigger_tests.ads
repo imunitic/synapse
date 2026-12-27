@@ -47,6 +47,7 @@ package Synapse.Brain.Agents.Trigger_Tests is
       Failed_In : Natural := 0;
    end record;
 
+   --  The probes of one test.
    package Probe_Vectors is new Ada.Containers.Vectors (Positive, Probe);
 
    --  Tries every probe on every prompt and every command of Over, the

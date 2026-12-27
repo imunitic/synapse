@@ -20,8 +20,10 @@ import type { Environment } from './roots.ts'
 import type { Watcher, watchTranscripts } from './transcripts.ts'
 import { isDirectory } from './fs-checks.ts'
 
+// How a program is asked to end: gently, or at once.
 export type EndSignal = 'terminate' | 'kill'
 
+// A program running in a pseudo terminal.
 export interface Pty {
   onData(listener: (data: string) => void): void
   onExit(listener: (exit: { exitCode: number }) => void): void
@@ -32,6 +34,7 @@ export interface Pty {
   signal(kind: EndSignal): void
 }
 
+// Starts a program in a pseudo terminal.
 export type SpawnPty = (
   file: string,
   args: string[],
@@ -59,6 +62,7 @@ function signalGroup(pid: number, kind: EndSignal): void {
   }
 }
 
+// Starts it with `node-pty`.
 export const spawnPty: SpawnPty = (file, args, options) => {
   const pty = nodePty.spawn(file, args, { name: 'xterm-256color', ...options })
   return {
@@ -83,6 +87,7 @@ export const spawnPty: SpawnPty = (file, args, options) => {
   }
 }
 
+// What starting a terminal needs.
 export interface TerminalDeps {
   environment: Environment
   configFile: string
@@ -130,6 +135,7 @@ export function injectDeps(environment: Environment): InjectDeps {
   }
 }
 
+// How each kind of terminal is started, with the bundled Synapse put in.
 export function defaultPlan(environment: Environment): TerminalDeps['plan'] {
   return (kind) => {
     const deps = injectDeps(environment)

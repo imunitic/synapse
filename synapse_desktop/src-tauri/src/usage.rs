@@ -41,6 +41,7 @@ pub struct UsageWindow {
     pub decides: bool,
 }
 
+/// Whether a harness's usage is a share of a limit or a cost.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum UsageKind {
@@ -48,6 +49,7 @@ pub enum UsageKind {
     Spend,
 }
 
+/// What the cost of a `Spend` is the total of.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum SpendPeriod {
@@ -55,6 +57,7 @@ pub enum SpendPeriod {
     Session,
 }
 
+/// What has been spent.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Spend {
@@ -62,6 +65,7 @@ pub struct Spend {
     pub period: SpendPeriod,
 }
 
+/// What is known of one harness's usage.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageReading {
@@ -77,6 +81,7 @@ pub struct UsageReading {
     pub reason: Option<String>,
 }
 
+/// The readings of every harness, as published on the `usage` topic.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageEvent {
@@ -91,6 +96,7 @@ pub type Provider = Arc<dyn Fn() -> Pending<UsageReading> + Send + Sync>;
 /// Given each event that is published.
 pub type UsagePush = Arc<dyn Fn(UsageEvent) + Send + Sync>;
 
+/// What reading the usage takes.
 pub struct UsageOptions {
     /// Claude, Codex, Opencode, in that order.
     pub providers: Vec<Provider>,
@@ -170,6 +176,7 @@ struct UsageInner {
 pub struct Usage(Arc<UsageInner>);
 
 impl Usage {
+    /// Reads the usage of the providers; nothing is read until a client subscribes.
     pub fn new(options: UsageOptions) -> Usage {
         let good = options.providers.iter().map(|_| None).collect();
         Usage(Arc::new(UsageInner {

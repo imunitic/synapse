@@ -20,5 +20,7 @@ export const brainEventSchema = z.object({
 // `began`: the host follows the brain from here on, and what a page shows may be older.
 export const brainMessageSchema = z.union([z.object({ began: z.literal(true) }), brainEventSchema])
 
+// One thing that happened in the brain.
 export type BrainEvent = z.infer<typeof brainEventSchema>
+// What is published on the `brain` topic: an event, or that following began.
 export type BrainMessage = z.infer<typeof brainMessageSchema>

@@ -59,6 +59,7 @@ pub struct RunOutput {
     pub stderr: String,
 }
 
+/// A boxed future, as the methods of a trait give one.
 pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// What reading Claude's usage needs from the machine, so that a test can stand in for it.
@@ -146,6 +147,7 @@ pub fn run_program(
     })
 }
 
+/// The reading in what `claude /usage` printed, taken at `now`.
 pub fn parse_claude_usage(json: &str, now: SystemTime) -> UsageReading {
     let Ok(output) = serde_json::from_str::<Value>(json) else {
         return unavailable("claude /usage did not print JSON");

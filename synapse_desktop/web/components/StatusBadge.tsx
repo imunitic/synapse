@@ -1,3 +1,5 @@
+// The badge of a run's status.
+
 import type { ExecutionStatus } from '../domain/executions.ts'
 
 const LABELS: Record<ExecutionStatus, string> = {

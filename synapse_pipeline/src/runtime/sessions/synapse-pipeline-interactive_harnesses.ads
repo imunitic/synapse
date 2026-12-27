@@ -50,6 +50,7 @@ package Synapse.Pipeline.Interactive_Harnesses is
    --  writes, or the output of a command that prints it.
    type Source_Kind is (Not_Yet, From_File, From_Command);
 
+   --  Where a transcript is read from, if that is known.
    type Transcript_Source (Kind : Source_Kind) is record
       case Kind is
          when Not_Yet       => null;
@@ -74,6 +75,7 @@ package Synapse.Pipeline.Interactive_Harnesses is
       Finished_Turns : Natural := 0;
    end record;
 
+   --  A harness that can run a step interactively.
    type Interactive is interface;
 
    --  The command that starts Step as an interactive session, with Prompt as

@@ -1,3 +1,5 @@
+// The page of the tab that is shown.
+
 import { useCallback, useState } from 'react'
 import type { RunSelection } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
@@ -7,6 +9,7 @@ import { BrainEntryPage } from '../pages/BrainEntryPage.tsx'
 import { BrainMapPage } from '../pages/BrainMapPage.tsx'
 import { DefinitionEditorPage } from '../pages/DefinitionEditorPage.tsx'
 import { DefinitionPage } from '../pages/DefinitionPage.tsx'
+import { DocsPage } from '../pages/DocsPage.tsx'
 import { ExecutionPage } from '../pages/ExecutionPage.tsx'
 import { LaunchPage } from '../pages/LaunchPage.tsx'
 import { HomePage } from '../pages/HomePage.tsx'
@@ -89,6 +92,7 @@ function DefinitionView({
   )
 }
 
+// Draws a page by its kind and passes on what it can ask of the shell.
 export function PageView({
   page,
   onOpen,
@@ -252,6 +256,8 @@ export function PageView({
       )
     case 'brain-entry':
       return <BrainEntryPage key={page.id} id={page.id} onOpen={onOpen} />
+    case 'docs':
+      return <DocsPage path={page.path} heading={page.heading} onOpen={onOpen} />
     case 'brain-map':
       return <BrainMapPage marked={brainMarked} onMark={onMarkBrainEntry} onOpen={onOpen} />
     // The terminals are kept by the shell, which does not unmount them.

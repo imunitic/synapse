@@ -9,6 +9,7 @@ package Synapse.Core.Command_Map is
 
    Count : constant := 5;
 
+   --  The position of one question and its command.
    subtype Entry_Index is Positive range 1 .. Count;
 
    --  What is wanted.

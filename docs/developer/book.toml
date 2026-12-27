@@ -1,0 +1,16 @@
+# Built by docs/generate-site.sh, which copies the pages to src/ beside this file.
+[book]
+title = "Synapse developer documentation"
+language = "en"
+
+[output.html]
+site-url = "/synapse/developer/"
+smart-punctuation = false
+no-section-label = true
+additional-css = ["theme/site.css"]
+additional-js = ["theme/site.js"]
+# GitHub Pages serves only the 404.html at the top of the site.
+input-404 = ""
+
+[output.html.print]
+enable = false

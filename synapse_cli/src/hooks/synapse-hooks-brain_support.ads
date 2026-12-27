@@ -33,6 +33,7 @@ package Synapse.Hooks.Brain_Support is
       Topic    : Unbounded_String;
    end record;
 
+   --  A Session, or none.
    type Maybe_Session (Found : Boolean := False) is record
       case Found is
          when True =>

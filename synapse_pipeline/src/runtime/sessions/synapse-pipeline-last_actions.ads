@@ -15,6 +15,7 @@ with Synapse.Pipeline.Harnesses;
 
 package Synapse.Pipeline.Last_Actions is
 
+   --  The JSON values calls are read from.
    package JSON renames Synapse.Core.JSON;
 
    --  The most characters an action is given; a longer one is cut and ends

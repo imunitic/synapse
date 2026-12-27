@@ -36,6 +36,7 @@ export function insertionAt(
   return Math.max(point, firstMovable)
 }
 
+// The nearest index a tab can be moved to.
 export function clampIndex(index: number, tabIds: readonly string[]): number {
   return Math.min(Math.max(index, firstMovableIndex(tabIds)), tabIds.length - 1)
 }

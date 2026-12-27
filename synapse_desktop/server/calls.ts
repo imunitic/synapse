@@ -91,6 +91,8 @@ import type { Usage } from './usage.ts'
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024
 
+// What the handlers of the messages work with: the environment and the programs they run, which a
+// test replaces.
 export interface Context {
   environment: Environment
   configFile: string

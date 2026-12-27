@@ -23,6 +23,7 @@ impl State {
     }
 }
 
+/// The link that waits for a page, and what tells the page that one has come.
 #[derive(Default)]
 pub struct AppLinks {
     state: Mutex<State>,

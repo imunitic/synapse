@@ -13,6 +13,7 @@ export type AttentionTarget =
   | { kind: 'execution'; id: string }
   | { kind: 'note'; path: string }
 
+// One thing on the Home page that waits for the person.
 export interface AttentionItem {
   key: string
   // The note's own id, which the page sets apart from its title.
@@ -22,6 +23,7 @@ export interface AttentionItem {
   target: AttentionTarget | null
 }
 
+// Items of one sort, under their title.
 export interface AttentionGroup {
   key: string
   title: string
@@ -32,6 +34,7 @@ export interface AttentionGroup {
 export type Source<T> =
   { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: string }
 
+// What the items are worked out from.
 export interface AttentionInputs {
   config: Source<AppConfig>
   runs: Source<ExecutionSummary[]>

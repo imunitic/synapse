@@ -7,6 +7,7 @@ import type { CliResult, Transport } from '../../shared/transport.ts'
 // `role` and `assignment`: the text, whether written inline or taken from a Prompt definition.
 const instructionSchema = z.object({ kind: z.literal('prompt'), text: z.string() }).nullable()
 
+// The text of a step's role or assignment, or where it comes from.
 export type Instruction = z.infer<typeof instructionSchema>
 
 // A definition a step is built from: its system, its agent and the prompts it names.
@@ -52,6 +53,7 @@ const outcomeSchema = z.object({
   data: z.array(inputFieldSchema).nullable().default(null),
 })
 
+// An outcome a step declares.
 export type StepOutcome = z.infer<typeof outcomeSchema>
 
 // The fields a step's result holds in `data`, whatever its outcome.
@@ -60,6 +62,7 @@ const dataDeclarationSchema = z.object({
   checks: z.array(z.unknown()),
 })
 
+// A data field a step declares.
 export type DataDeclaration = z.infer<typeof dataDeclarationSchema>
 
 // The pipelines a step chooses from: the first case whose condition, a JsonLogic rule over the
@@ -131,6 +134,7 @@ const inputDeclarationSchema = z.object({
   single_text_field: z.string().nullable(),
 })
 
+// An input the pipeline declares.
 export type InputDeclaration = z.infer<typeof inputDeclarationSchema>
 
 const descriptionSchema = z.object({
@@ -154,8 +158,11 @@ const descriptionSchema = z.object({
   }),
 })
 
+// A pipeline as `synapse-pipeline show` describes it.
 export type PipelineDescription = z.infer<typeof descriptionSchema>
+// A step of the pipeline.
 export type PipelineStep = PipelineDescription['steps'][number]
+// An edge between steps.
 export type PipelineEdge = PipelineDescription['edges'][number]
 
 // The description a document holds, or null when it is not one this app knows.
@@ -164,6 +171,7 @@ export function parseDescription(json: unknown): PipelineDescription | null {
   return parsed.success ? parsed.data : null
 }
 
+// Something wrong with a definition, and where.
 export interface Problem {
   severity: 'error' | 'warning'
   file: string | null
@@ -260,6 +268,7 @@ export function choiceText(choice: PipelineChoice): string {
   ].join(', ')
 }
 
+// A description, or why there is none.
 export type Described =
   { ok: true; description: PipelineDescription } | { ok: false; problems: Problem[] }
 
@@ -301,6 +310,7 @@ const partSchema = z.object({
   text: z.string(),
 })
 
+// One part of a step's prompt.
 export type PromptPart = z.infer<typeof partSchema>
 
 const promptSchema = z.object({
@@ -311,6 +321,7 @@ const promptSchema = z.object({
   parts: z.array(partSchema),
 })
 
+// The prompt of a step, or why there is none.
 export type StepPrompt =
   { ok: true; prompt: string; parts: PromptPart[] } | { ok: false; message: string }
 
