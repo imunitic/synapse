@@ -69,11 +69,13 @@ package Synapse.Core.Node_Format is
    function Module_Of
      (Path : String; Chains : Text_Lists.Vector) return String;
 
+   --  A module and how many sources are in it.
    type Module_Count is record
       Module : Unbounded_String;
       Count  : Natural;
    end record;
 
+   --  Modules and their counts.
    package Module_Count_Vectors is new Ada.Containers.Vectors
      (Positive, Module_Count);
 

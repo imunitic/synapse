@@ -1,11 +1,12 @@
 // What a person needs to write a note schema or an override by hand: the shape of each, the
 // attributes of the parts, and how a rule is written. It is the reference of
-// `docs/synapse/synapse-note-schema.md` and `docs/synapse/synapse-schema-rules.md`, cut to what
+// `docs/cli/synapse-note-schema.md` and `docs/cli/synapse-schema-rules.md`, cut to what
 // the editor needs. `server/schema-reference.test.ts` holds the parts and their attributes to the
 // table of the first.
 
 import type { ViewAttribute } from './view-reference.ts'
 
+// A whole schema, or an override of a shipped one.
 export type SchemaKind = 'schema' | 'override'
 
 export const SCHEMA_SHAPES: Record<SchemaKind, string> = {
@@ -50,6 +51,7 @@ export const SCHEMA_RULES: Record<SchemaKind, readonly string[]> = {
   ],
 }
 
+// A part of the schema language.
 export interface SchemaPart {
   // The word it starts with, such as `Field`.
   kind: string

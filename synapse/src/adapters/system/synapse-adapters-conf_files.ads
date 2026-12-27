@@ -8,13 +8,16 @@ with Synapse.Ports.Variables;
 
 package Synapse.Adapters.Conf_Files is
 
+   --  The port variables are read through.
    package Vars renames Synapse.Ports.Variables;
 
+   --  Where a variable comes from.
    subtype Variables is Vars.Variables'Class;
 
    --  There is no home directory to put a new file in.
    No_Home : exception;
 
+   --  A path or a value, or none.
    subtype Maybe_Path is Synapse.Core.Optional_Text.Option;
 
    --  The configuration files, in the order they are tried. The second is the
@@ -48,6 +51,7 @@ package Synapse.Adapters.Conf_Files is
    --  Where a key's value comes from.
    type Origin is (Nowhere, From_Variable, From_File);
 
+   --  What Describe learned about one key.
    type Detail is record
       --  Where the value Resolve gives comes from.
       From      : Origin := Nowhere;
@@ -70,6 +74,7 @@ package Synapse.Adapters.Conf_Files is
      (V : Variables; Key : String; Use_Variable : Boolean := True)
       return Detail;
 
+   --  The vault directory, the value of SYNAPSE_VAULT_DIR.
    function Vault_Dir (V : Variables) return Maybe_Path;
 
    --  How many commits ahead of the upstream make a push due: the value of

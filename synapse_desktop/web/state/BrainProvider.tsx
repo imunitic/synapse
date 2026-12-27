@@ -28,6 +28,7 @@ function useWindowVisible(): boolean {
   return visible
 }
 
+// Follows the brain and gives the components under it its entries and glows.
 export function BrainProvider({
   listShown,
   children,

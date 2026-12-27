@@ -1,3 +1,5 @@
+// The reference of the definition language, beside an editor.
+
 import {
   attributesFor,
   DSL_RULES,

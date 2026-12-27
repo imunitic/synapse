@@ -16,6 +16,7 @@ package Synapse.Brain.Certainties is
    --  go on. The lowest that applies counts.
    type Level is (Guess, Check_First, Sure);
 
+   --  What is said about how far one memory can be trusted.
    type Certainty is record
       --  A pinned fragment is a rule and has no level. Its severity says what
       --  it asks for. Level does not count then, and Severity only then.

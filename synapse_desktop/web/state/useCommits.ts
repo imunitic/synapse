@@ -12,6 +12,7 @@ import { parseUnifiedDiff, type FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
 import { chosenRepository, onSessionFoldersChange, sessionFoldersOf } from './session-folders.ts'
 
+// The list of commits of the Git tab.
 export type CommitListState =
   // Nothing with a folder, or the sidebar or the tab is not shown.
   | { status: 'none' }
@@ -31,6 +32,7 @@ export type CommitListState =
       loadingMore: boolean
     }
 
+// The commit that is shown.
 export type CommitViewState =
   | { status: 'none' }
   | { status: 'loading' }
@@ -41,6 +43,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+// Reads the commits of a session's folder and the one that is shown.
 export function useCommits(
   session: string | null,
   shown: boolean,

@@ -1,3 +1,5 @@
+// The events of one day of the brain.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   boundsOf,

@@ -48,6 +48,7 @@ package Synapse.Commands is
    function Usage_Error
      (Env : Environment; Usage_Text : String) return Exit_Code;
 
+   --  Lists of strings: what a command takes as its arguments.
    package Lists renames Synapse.Core.Text_Lists;
 
 end Synapse.Commands;

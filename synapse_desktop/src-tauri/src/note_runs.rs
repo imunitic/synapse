@@ -82,6 +82,7 @@ pub struct NoteRunHandle {
 }
 
 impl NoteRuns {
+    /// No runs; a finished one is kept for `KEEP`.
     pub fn new() -> NoteRuns {
         NoteRuns::with_keep(KEEP)
     }
@@ -94,6 +95,8 @@ impl NoteRuns {
         }
     }
 
+    /// Starts the run `id`, keeping the subscribers that already wait for it. Refused while a run of
+    /// that id is going on.
     pub fn start(&self, id: &str) -> Result<NoteRunHandle, HostError> {
         let mut registry = self.registry.lock().unwrap();
         if registry.entries.get(id).is_some_and(|e| !e.finished) {
@@ -181,6 +184,7 @@ impl NoteRuns {
 }
 
 impl NoteRunHandle {
+    /// Keeps a line the agent printed and hands it to the subscribers.
     pub fn publish(&self, line: String) {
         let mut deliveries = Deliveries::new();
         {

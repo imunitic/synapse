@@ -35,8 +35,10 @@ package Synapse.Brain.Fragments is
    --  what T says, so the same trigger always has the same one.
    function Id_For (T : Trigger; Fragment_Id : String) return String;
 
+   --  Triggers in the order they were given.
    package Trigger_Vectors is new Ada.Containers.Vectors (Positive, Trigger);
 
+   --  One piece of knowledge with what wakes it.
    type Fragment is record
       --  "f-" and 8 hex digits.
       Id : Unbounded_String;

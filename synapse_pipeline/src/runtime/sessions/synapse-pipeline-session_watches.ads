@@ -75,6 +75,7 @@ package Synapse.Pipeline.Session_Watches is
    --  No call is open any more.
    procedure Call_Ended (L : in out Call_Listener) is abstract;
 
+   --  The watch of one process of a session.
    type Session_Watch (Harness : Harnesses.Harness_Kind) is
      limited new Session_Process.Watcher with private;
 

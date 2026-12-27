@@ -6,8 +6,10 @@ with Synapse.Core.Optional_Text;
 
 package Synapse.Ports.Repo_Reader is
 
+   --  Anything that reads the files of one repository.
    type Reader is limited interface;
 
+   --  A file's content, or none.
    subtype Maybe_Content is Synapse.Core.Optional_Text.Option;
 
    --  The content of the file at Path, or none when it cannot be read: it is

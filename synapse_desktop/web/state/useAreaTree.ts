@@ -17,6 +17,7 @@ import { transport } from '../transport/index.ts'
 // from 0, that it is from.
 export type Level = { reading: number } & ({ nodes: CodeNode[] } | { error: string })
 
+// The code index tree of one repository as far as it is read and opened.
 export interface AreaTreeState {
   reading: number
   // By the id of the row they are under, TOP for the top level; none while one is first read.
@@ -26,6 +27,7 @@ export interface AreaTreeState {
   revealed: string | null
 }
 
+// The tree with what can be done to it.
 export interface AreaTreeView {
   tree: AreaTreeState
   onToggle: (id: string) => void
@@ -38,10 +40,12 @@ export interface AreaTreeView {
 // The id of the level that is under no row.
 export const TOP = ''
 
+// The id of a row.
 export function nodeId(node: CodeNode): string {
   return `${node.kind}:${node.kind === 'file' ? node.path : node.key}`
 }
 
+// A row of the tree.
 export interface AreaRow {
   id: string
   node: CodeNode

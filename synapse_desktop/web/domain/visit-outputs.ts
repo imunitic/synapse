@@ -7,6 +7,7 @@ import type { RecordedSession } from './activity.ts'
 import { runsFolder } from './executions.ts'
 import type { Visit } from './progress.ts'
 
+// What a step visit reported.
 export interface VisitOutput {
   outcome: string
   summary: string

@@ -5,6 +5,7 @@
 import { repositoryName } from './changes.ts'
 import type { PatchLine } from './unified-diff.ts'
 
+// A comment on lines of a diff, kept until it is sent to an agent.
 export interface ReviewComment {
   id: string
   // The file, from the root of the repository.

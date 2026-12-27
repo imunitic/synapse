@@ -12,8 +12,10 @@ package Synapse.Brain.Layers is
    --  When something of a layer comes up.
    type Recall is (On_Waking, By_Cue, By_Event, When_Asked);
 
+   --  A set of the moments at which something comes up.
    type Recalls is array (Recall) of Boolean;
 
+   --  How one layer behaves.
    type Layer is record
       Forgets  : Forgetting;
       Comes_Up : Recalls;

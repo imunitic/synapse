@@ -15,6 +15,7 @@ with Synapse.Core.Note_Schema;
 
 package Synapse.Core.Note_Check is
 
+   --  The JSON values schemas are given as.
    package JSON renames Synapse.Core.JSON;
 
    --  The first problem a write would be refused for, or valid. Fields are
@@ -45,11 +46,13 @@ package Synapse.Core.Note_Check is
       Path   : String;
       Ctx    : Note_Model.Context) return Note_Schema.Check_Result;
 
+   --  One lint that did not hold.
    type Finding is record
       Message : Ada.Strings.Unbounded.Unbounded_String;
       Level   : Note_Schema.Severity;
    end record;
 
+   --  The findings, in the schema's order.
    package Finding_Vectors is new Ada.Containers.Vectors (Positive, Finding);
 
    --  One finding for every `lints:` rule that does not hold, each with its
@@ -61,6 +64,7 @@ package Synapse.Core.Note_Check is
    function Lint_Note
      (Schema : JSON.Value; Note, Path : String) return Finding_Vectors.Vector;
 
+   --  A schema id, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The `schema:` field of a note's frontmatter, quoted or not. A list, a

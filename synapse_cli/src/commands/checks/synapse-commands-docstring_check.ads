@@ -10,6 +10,7 @@ package Synapse.Commands.Docstring_Check is
    --  configuration or the parse is unusable, and Why says how.
    type Status is (Skipped, Checked, Failed);
 
+   --  What Check_File did and found.
    type Result is record
       Which   : Status  := Skipped;
       --  What is new or changed, for a person; empty when nothing is.

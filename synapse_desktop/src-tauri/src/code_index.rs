@@ -103,6 +103,7 @@ async fn readable_indexes(
 }
 
 impl CodeIndexes {
+    /// The code indexes of a host that is refreshing none.
     pub fn new() -> CodeIndexes {
         CodeIndexes::default()
     }

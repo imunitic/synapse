@@ -1,3 +1,5 @@
+// The usage of the harnesses' limits.
+
 import { useEffect, useState } from 'react'
 import type { UsageEvent } from '../../shared/usage.ts'
 import { transport } from '../transport/index.ts'

@@ -1,3 +1,5 @@
+// The side panel of definitions: pipelines, systems, agents and prompts.
+
 import { useState, type Dispatch, type DragEvent } from 'react'
 import { definitionUse, type DefinitionUse } from '../domain/definition-use.ts'
 import { loadDefinitions } from '../domain/definitions.ts'
@@ -223,6 +225,7 @@ function DefinitionRow({
   )
 }
 
+// Lists the definitions of the chosen kind, and makes, imports, copies and runs them.
 export function DefinitionsPanel({
   state,
   dispatch,

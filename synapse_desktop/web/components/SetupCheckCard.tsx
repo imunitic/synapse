@@ -1,3 +1,5 @@
+// The card about what is wrong with the setup.
+
 import { useState } from 'react'
 import { attentionOf, dismissedWarnings, type Attention, type Fix } from '../domain/diagnosis.ts'
 import { useDiagnosis } from '../state/diagnosis.tsx'

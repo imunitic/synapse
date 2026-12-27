@@ -9,6 +9,7 @@ import type { CodeIndexState } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { onSessionFoldersChange } from './session-folders.ts'
 
+// The code indexes of the folders in the bar.
 export interface CodeIndexesState {
   // One for each folder, in the order of the bar; null until they are read.
   indexes: CodeIndexState[] | null

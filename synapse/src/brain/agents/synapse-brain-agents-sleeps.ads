@@ -19,9 +19,11 @@ package Synapse.Brain.Agents.Sleeps is
    --  Who is asked.
    type Model is limited interface;
 
+   --  Asks M one question and gives its reply.
    function Ask
      (M : in out Model; Prompt : String) return Models.Reply is abstract;
 
+   --  How a sleep run ended.
    type State is
      (
       --  It went to its end, or as far as the budget or a quota allowed.
@@ -34,6 +36,7 @@ package Synapse.Brain.Agents.Sleeps is
       --  not be written.
       Failed);
 
+   --  What a sleep run came to.
    type Outcome is record
       State  : Sleeps.State := Failed;
 

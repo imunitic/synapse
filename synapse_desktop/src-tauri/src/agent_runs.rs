@@ -73,6 +73,7 @@ pub fn listen() -> std::io::Result<Listening> {
 }
 
 impl Listening {
+    /// The variables that give a terminal the address of `/agent-runs` and the runs token.
     pub fn environment(&self) -> BTreeMap<String, String> {
         environment(&self.address, &self.token)
     }

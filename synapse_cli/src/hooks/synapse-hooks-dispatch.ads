@@ -14,6 +14,8 @@ package Synapse.Hooks.Dispatch is
      (Args : Synapse.Commands.Lists.Vector)
       return Synapse.Brain.Agents.Harness_Kind;
 
+   --  Runs the hook that the first of Args names. 2 without a name or for one
+   --  that is not a hook, otherwise 0.
    function Run
      (Env : Environment; Args : Synapse.Commands.Lists.Vector)
       return Synapse.Commands.Exit_Code;

@@ -142,6 +142,7 @@ function VisitSection({
   )
 }
 
+// The Activity tab of a run: what the agent did in each step visit.
 export function RunActivityTab({
   executionId,
   records,

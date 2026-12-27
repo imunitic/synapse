@@ -38,6 +38,7 @@ async function countNotes(root: string): Promise<{ notes: number; capped: boolea
   return { notes, capped: false }
 }
 
+// A vault could not be chosen or set up, for a reason the person is told.
 export class VaultRefused extends HostError {
   constructor(message: string, code: ErrorCode = 'conflict') {
     super(code, message)
@@ -66,6 +67,7 @@ export async function seedVault(path: string, template: string | null): Promise<
   )
 }
 
+// What is at a path that is to be a vault.
 export async function inspectVault(path: string): Promise<Omit<VaultInfo, 'path'>> {
   if (!(await isThere(path, 'directory'))) {
     return { exists: false, hasIndex: false, isGit: false, notes: 0, capped: false }

@@ -20,6 +20,7 @@ package Synapse.Brain.Reports is
 
    use Ada.Strings.Unbounded;
 
+   --  The parts of a report, in the order they are written.
    type Section is
      (Joined,
       Linked,
@@ -54,6 +55,7 @@ package Synapse.Brain.Reports is
          when Character      => "Personality",
          when Used           => "Used");
 
+   --  The lines of each section.
    type Sentences is array (Section) of Core.Text_Lists.Vector;
 
    --  What has been noted so far, each as one line without its `- `.

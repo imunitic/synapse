@@ -1,3 +1,5 @@
+// The side panel of the brain.
+
 import { useEffect, useRef, useState, type Dispatch, type Ref } from 'react'
 import { BrainOff } from '../components/BrainOff.tsx'
 import { ChevronIcon, MapIcon, SettingsIcon } from '../components/icons.tsx'

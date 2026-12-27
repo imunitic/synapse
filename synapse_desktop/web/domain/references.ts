@@ -5,8 +5,10 @@ import type { Transport } from '../../shared/transport.ts'
 import { listDefinitions, type Definition } from './definitions.ts'
 import { describePipeline, type PipelineDescription } from './pipelines.ts'
 
+// The kinds of definition a step can name.
 export type ReferencedKind = 'system' | 'agent' | 'prompt'
 
+// A step that names a definition.
 export interface Reference {
   kind: ReferencedKind
   name: string
@@ -27,6 +29,7 @@ export function referencesOf(description: PipelineDescription): Reference[] {
   )
 }
 
+// Which steps name which definitions.
 export interface ReferenceIndex {
   references: Reference[]
   // The pipelines, to open the ones that are named.
@@ -35,6 +38,7 @@ export interface ReferenceIndex {
   unreadable: string[]
 }
 
+// Describes every pipeline to find what its steps name.
 export async function buildReferenceIndex(transport: Transport): Promise<ReferenceIndex> {
   const pipelines = (await listDefinitions(transport)).filter((d) => d.kind === 'pipeline')
   const references: Reference[] = []

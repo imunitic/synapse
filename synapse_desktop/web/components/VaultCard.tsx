@@ -1,3 +1,5 @@
+// The settings card of the vault.
+
 import { useEffect, useState } from 'react'
 import type { VaultInfo } from '../../shared/transport.ts'
 import { forgetSchemaRoles } from '../domain/schemas.ts'

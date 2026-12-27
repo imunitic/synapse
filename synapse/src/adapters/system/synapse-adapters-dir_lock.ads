@@ -14,6 +14,7 @@ package Synapse.Adapters.Dir_Lock is
    --  so an exception cannot leave a lock behind.
    type Lock is limited private;
 
+   --  Whether L holds its directory.
    function Held (L : Lock) return Boolean;
 
    --  One attempt, never waiting: a caller on a write path cannot afford to.

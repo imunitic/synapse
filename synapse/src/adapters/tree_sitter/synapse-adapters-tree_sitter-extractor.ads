@@ -29,14 +29,17 @@ package Synapse.Adapters.Tree_Sitter.Extractor with
   SPARK_Mode => Off
 is
 
+   --  The port this extractor implements.
    package Port renames Synapse.Ports.Extractor;
 
    --  Where a message for a person goes. The default writes a line to
    --  standard error.
    type Reporter is access procedure (Message : String);
 
+   --  Writes Message as a line to standard error.
    procedure Report_To_Standard_Error (Message : String);
 
+   --  An extractor over the grammars of a registry.
    type Tagging_Extractor
      (Run    : not null access Synapse.Ports.Process_Runner.Runner'Class;
       Loader : not null access Synapse.Ports.Library_Loader.Loader'Class)
@@ -65,15 +68,18 @@ is
    --  How many extensions have been resolved, the unusable ones included.
    function Resolved_Extensions (E : Tagging_Extractor) return Natural;
 
+   --  The tags of each path, in the order of Paths.
    overriding function Extract
      (E     : in out Tagging_Extractor; Root : String;
       Paths :    Core.Text_Lists.Vector) return Port.Outcome_Vectors.Vector;
 
+   --  As Extract, each tag with the span of its name.
    overriding function Extract_Located
      (E     : in out Tagging_Extractor; Root : String;
       Paths :        Core.Text_Lists.Vector)
       return Port.Located_Outcome_Vectors.Vector;
 
+   --  Frees the taggers built so far.
    overriding procedure Finalize (E : in out Tagging_Extractor);
 
 private

@@ -10,12 +10,14 @@ import type { Environment } from './roots.ts'
 
 type Push = (message: BrainMessage) => void
 
+// The one reader of the brain's log that all clients of a host share.
 export interface BrainFollower {
   subscribe(push: Push): () => void
   // Ends the command for good, when the host ends.
   stop(): void
 }
 
+// How the brain's log is read and when it is started again.
 export interface BrainFollowerOptions {
   // Starts the command, which prints what happened from `since` on and then goes on.
   start: (since: string) => Promise<ChildProcess>
@@ -42,6 +44,8 @@ function eventOf(line: string): BrainMessage | null {
   }
 }
 
+// A follower that runs the command only while it has a subscriber, and starts it again after it
+// ends or its settings change.
 export function createBrainFollower(options: BrainFollowerOptions): BrainFollower {
   const firstPauseMs = options.firstPauseMs ?? 1000
   const longestPauseMs = options.longestPauseMs ?? 60_000

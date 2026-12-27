@@ -3,6 +3,7 @@
 --  inference and not parsed.
 package Synapse.Commands.Style_Rubric is
 
+   --  The rubric, or "" when there is none.
    function Text (Env : Environment) return String;
 
 end Synapse.Commands.Style_Rubric;

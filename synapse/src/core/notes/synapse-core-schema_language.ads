@@ -54,11 +54,16 @@ package Synapse.Core.Schema_Language with
   SPARK_Mode => Off
 is
 
+   --  The parsed form of a `.synapse` file.
    package Language renames Synapse.Core.Language;
+
+   --  The errors Read and Apply report.
    package Source_Errors renames Synapse.Core.Language.Source_Errors;
 
+   --  Whether a definition is a schema or an override of one.
    type Kind is (Schema_Kind, Override_Kind);
 
+   --  A definition, or the first error.
    package Read_Results is new Synapse.Core.Results
      (Language.Definition, Source_Errors.Source_Error);
 

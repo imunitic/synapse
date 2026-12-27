@@ -13,6 +13,7 @@ export class LinkSource {
   private waiting: string | null = null
   private handler: ((link: string) => void) | null = null
 
+  // Takes a link that has arrived; it replaces one that still waits.
   arrive(link: string): void {
     this.waiting = link
     this.deliverSoon()

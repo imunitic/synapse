@@ -5,6 +5,7 @@
 
 package Synapse.Ports.Renamer is
 
+   --  Anything that can move a note and rewrite the links to it.
    type Renamer is limited interface;
 
    --  Both are full vault-relative paths. Raises Store.Node_Not_Found when

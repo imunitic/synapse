@@ -153,6 +153,7 @@ function CommitSearch({
   )
 }
 
+// The Git tab: the commits of a repository with their search, or one commit's changes.
 export function GitTab({
   list,
   view,

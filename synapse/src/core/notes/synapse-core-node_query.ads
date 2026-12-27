@@ -16,6 +16,7 @@ package Synapse.Core.Node_Query is
 
    use Ada.Strings.Unbounded;
 
+   --  A part of a node, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The prose a node is for: between the generated fences, without the two
@@ -39,9 +40,11 @@ package Synapse.Core.Node_Query is
    --  fence, which the caller prints as the whole body.
    function Brief (Text : String) return Maybe_Text;
 
+   --  A list of ranges, or none.
    package Maybe_Ranges_Options is new Synapse.Core.Options
      (Text_Search.Range_Vectors.Vector);
 
+   --  What Parse_Line_Ranges returns.
    subtype Maybe_Ranges is Maybe_Ranges_Options.Option;
 
    --  `12-14,40-41,88` as ranges, in the order given: the spelling
@@ -88,6 +91,7 @@ package Synapse.Core.Node_Query is
       Target   : Unbounded_String;
    end record;
 
+   --  The links of a node.
    package Edge_Vectors is new Ada.Containers.Vectors (Positive, Edge);
 
    --  The outbound edges of one node, in file order. A line is an edge when

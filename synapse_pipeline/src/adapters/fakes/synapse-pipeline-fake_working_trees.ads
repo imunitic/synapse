@@ -9,6 +9,7 @@ with Synapse.Pipeline.Working_Trees;
 
 package Synapse.Pipeline.Fake_Working_Trees is
 
+   --  Working trees with scripted answers.
    type Fake_Working_Trees is limited new Working_Trees.Working_Tree
    with record
       --  Handed out one to each snapshot asked for; a snapshot past the last
@@ -44,21 +45,25 @@ package Synapse.Pipeline.Fake_Working_Trees is
       Listed      : Synapse.Core.Text_Lists.Vector;
    end record;
 
+   --  The next of the scripted snapshots.
    overriding
    function Snapshot
      (T : in out Fake_Working_Trees; Directory, Name : String)
       return Working_Trees.Maybe_Text;
 
+   --  The scripted patch.
    overriding
    function Changes
      (T : in out Fake_Working_Trees; Directory, Before, After : String)
       return Working_Trees.Maybe_Text;
 
+   --  The next of the scripted HEADs.
    overriding
    function Head
      (T : in out Fake_Working_Trees; Directory : String)
       return Working_Trees.Maybe_Text;
 
+   --  The scripted list of changed files.
    overriding
    function Changed_Files
      (T : in out Fake_Working_Trees; Directory, Before, After : String)

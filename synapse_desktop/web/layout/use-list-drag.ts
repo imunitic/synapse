@@ -1,3 +1,5 @@
+// The hook behind dragging items between lists with the pointer.
+
 import { useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { insertionInList, type HomeList } from '../domain/home-layout.ts'
 

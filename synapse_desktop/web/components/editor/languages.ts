@@ -6,6 +6,7 @@ import type { Language, LanguageSupport, StreamParser } from '@codemirror/langua
 import type { Extension } from '@codemirror/state'
 import { classHighlighter } from '@lezer/highlight'
 
+// A language a text can be coloured in; `plain` is none.
 export type LanguageId =
   | 'synapse'
   | 'json'
@@ -32,6 +33,7 @@ export type LanguageId =
   | 'xml'
   | 'markdown'
 
+// A language whose package is loaded.
 export interface LoadedLanguage {
   // What an editor is given: the language and its colours.
   editor: Extension
@@ -76,6 +78,7 @@ const languageOfName = new Map<string, LanguageId>([
   ['rakefile', 'ruby'],
 ])
 
+// The language of a file by its name or extension; `plain` when neither is known.
 export function languageOfPath(path: string): LanguageId {
   const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase()
   const dot = name.lastIndexOf('.')
@@ -153,6 +156,7 @@ async function load(id: LanguageId): Promise<LoadedLanguage> {
   }
 }
 
+// Loads a language's package once; a load that fails is tried again the next time.
 export function loadLanguage(id: LanguageId): Promise<LoadedLanguage> {
   const started = loading.get(id) ?? load(id)
   loading.set(id, started)

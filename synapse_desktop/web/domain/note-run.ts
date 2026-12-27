@@ -35,6 +35,7 @@ export function eventLines(lines: readonly string[]): string {
     .join('\n')
 }
 
+// What the agent of a note run has done, from the lines it has printed.
 export function activityOfRun(lines: readonly string[]): Activity {
   return readActivity(eventLines(lines))
 }

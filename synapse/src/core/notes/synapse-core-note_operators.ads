@@ -14,8 +14,10 @@ with Synapse.Core.JSON_Logic;
 
 package Synapse.Core.Note_Operators is
 
+   --  The operator set with `on_create` and `hard_wrap`.
    type Note_Operators is new JSON_Logic.Operator_Set with null record;
 
+   --  Whether Name is `on_create` or `hard_wrap`.
    overriding
    function Has_Operator (Set : Note_Operators; Name : String) return Boolean;
 

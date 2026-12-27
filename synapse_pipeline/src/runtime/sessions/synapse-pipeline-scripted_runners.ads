@@ -41,6 +41,7 @@ package Synapse.Pipeline.Scripted_Runners is
    package Script_Results is new Synapse.Core.Results
      (Scripts.Script, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  The script Text holds, or what is wrong with it.
    function Parse (Text : String) return Script_Results.Result
    with Pre => Text'Last < Positive'Last;
 
@@ -52,6 +53,7 @@ package Synapse.Pipeline.Scripted_Runners is
    --  The longest a scripted session may be made to take.
    Longest_Pause : constant := 3600;
 
+   --  A runner that answers from a script.
    type Scripted_Runner is limited new Session_Runner.Runner with private;
 
    --  A runner answering from Item, whose questions are put to Escalation;
@@ -64,6 +66,7 @@ package Synapse.Pipeline.Scripted_Runners is
    --  How many answers the step has left.
    function Remaining (R : Scripted_Runner; Step : String) return Natural;
 
+   --  Gives the step's next answer of the script.
    overriding
    function Run_Session
      (R : in out Scripted_Runner; Request : Sessions.Session_Request)

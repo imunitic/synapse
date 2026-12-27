@@ -7,6 +7,7 @@ package Synapse.Brain.Agents.Conversations is
 
    use Ada.Strings.Unbounded;
 
+   --  Who or what a turn comes from.
    type Turn_Kind is
      (
       --  The person's own words.
@@ -22,6 +23,7 @@ package Synapse.Brain.Agents.Conversations is
       --  can be empty.
       Result, Error);
 
+   --  One step of a session.
    type Turn is record
       Kind : Turn_Kind := Person;
       Text : Unbounded_String;
@@ -31,6 +33,7 @@ package Synapse.Brain.Agents.Conversations is
       At_Time : Unbounded_String;
    end record;
 
+   --  The turns of a session, in their order.
    package Turn_Vectors is new Ada.Containers.Vectors (Positive, Turn);
 
    --  When T was, in whole seconds as every other time in the brain, or ""

@@ -19,6 +19,7 @@ package Synapse.Pipeline.Earlier_Tries is
       By       : Synapse.Core.Optional_Text.Option;
    end record;
 
+   --  Answered questions, oldest first.
    package Question_Vectors is new Ada.Containers.Vectors
      (Positive, Answered_Question);
 
@@ -31,9 +32,11 @@ package Synapse.Pipeline.Earlier_Tries is
       By   : Synapse.Core.Optional_Text.Option;
    end record;
 
+   --  Instructions, oldest first.
    package Instruction_Vectors is new Ada.Containers.Vectors
      (Positive, Instruction);
 
+   --  What is known of the earlier sessions of a visit.
    type Report is record
       --  Whether the run was continued after one of the visit's sessions
       --  began, so that its changes may be there without its result.

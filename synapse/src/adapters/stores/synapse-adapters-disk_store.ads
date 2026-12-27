@@ -12,12 +12,16 @@ with Synapse.Ports.Store;
 
 package Synapse.Adapters.Disk_Store is
 
+   --  The port this store implements.
    package Port renames Synapse.Ports.Store;
+   --  The path-filtered search this store also offers.
    package Filtered renames Synapse.Ports.Search_Filtered;
 
+   --  The store of one namespace of a vault directory.
    type Disk_Store is
      limited new Port.Store and Filtered.Searchable with private;
 
+   --  A store of the nodes under Vault/Namespace.
    function Create (Vault, Namespace : String) return Disk_Store;
 
    --  Nothing when there is no file; Store_Failure for a directory, a file

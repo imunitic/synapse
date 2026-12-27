@@ -1,11 +1,12 @@
 // How a rule is written as a list of patterns, for the language references of schemas, views,
-// reports and pipelines. It is the reference of `docs/synapse/synapse-schema-rules.md`, cut to what
+// reports and pipelines. It is the reference of `docs/cli/synapse-schema-rules.md`, cut to what
 // the editor needs. `server/pattern-reference.test.ts` holds the names and the operators to that
 // page and to the source of the language.
 
 // What a rule starts at: `:note` in a schema, a view and a report, `:result` in a pipeline.
 export type PatternKind = 'note' | 'result'
 
+// A name a pattern can use.
 export interface PatternName {
   of: 'note' | 'section' | 'block' | 'result'
   name: string

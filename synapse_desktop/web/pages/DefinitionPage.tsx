@@ -1,3 +1,5 @@
+// The page of a definition.
+
 import { Fragment, useCallback } from 'react'
 import { CodeEditor } from '../components/CodeEditor.tsx'
 import { describeDefinition, valueLabel, type DefinitionInfo } from '../domain/definition-info.ts'
@@ -114,6 +116,7 @@ function DefinitionFacts({
   )
 }
 
+// What a system, an agent or a prompt says, and the file of any definition, with Edit.
 export function DefinitionPage({
   definition,
   name,

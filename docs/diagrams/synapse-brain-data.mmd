@@ -1,0 +1,35 @@
+---
+title: Synapse Brain — what is on disk and who writes it
+---
+flowchart TB
+    classDef program fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
+    classDef harness fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef files fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
+    classDef hook fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
+
+    HOOKS["hooks"]
+    CMD["synapse brain<br/>commands"]
+    NAP["nap"]
+    SLEEP["light and deep sleep<br/>stand run"]
+
+    RECORD[("record.jsonl<br/>only added to")]
+    BASE[("base.bin<br/>compiled")]
+    MEM[("experience.jsonl<br/>intention.jsonl<br/>personality.jsonl")]
+    VAULT[("Vault notes")]
+
+    HOOKS -->|"add"| RECORD
+    CMD -->|"add"| RECORD
+    CMD -->|"rewrite"| MEM
+    SLEEP -->|"add"| RECORD
+    SLEEP -->|"rewrite"| MEM
+    RECORD --> NAP
+    VAULT -->|"changed notes"| NAP
+    NAP -->|"replace"| BASE
+    NAP -->|"age"| MEM
+    BASE -->|"read"| HOOKS
+    RECORD -->|"newer entries"| HOOKS
+    MEM -->|"read"| HOOKS
+
+    class HOOKS hook
+    class CMD,NAP,SLEEP program
+    class RECORD,BASE,MEM,VAULT files

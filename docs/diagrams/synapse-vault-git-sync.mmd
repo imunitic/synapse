@@ -1,0 +1,21 @@
+---
+title: A git-backed Vault — commit on write, push and pull in the background
+---
+sequenceDiagram
+    participant C as synapse command
+    participant L as sync lock
+    participant V as Vault repository
+    participant P as detached pusher or pull
+    participant R as remote
+
+    C->>L: take, wait up to 10 s
+    C->>V: read, change, write, commit
+    C->>L: release
+    C--)P: start when enough commits are ahead
+    P->>R: fetch
+    opt the remote has something new
+        P->>L: take
+        P->>V: commit what is there, rebase
+        P->>L: release
+    end
+    P->>R: push

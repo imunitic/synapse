@@ -10,6 +10,7 @@ with Synapse.Pipeline.Sessions;
 
 package Synapse.Pipeline.Scripts is
 
+   --  The answers of each step.
    type Script is private;
 
    Empty : constant Script;
@@ -45,6 +46,7 @@ package Synapse.Pipeline.Scripts is
       return Sessions.Session_Result
    with Pre => Index <= Count (Item, Step);
 
+   --  How long the session given this answer takes.
    function Pause
      (Item : Script; Step : String; Index : Positive) return Duration
    with Pre => Index <= Count (Item, Step);

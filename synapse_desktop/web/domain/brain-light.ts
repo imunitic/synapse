@@ -19,6 +19,7 @@ const LINKED_GLOW = 0.35
 const UNKNOWN_MS = 1_000
 const FADING_DRAW_MS = 5_000
 
+// What is known of the entries, the ones that are gone included.
 export interface Known {
   entries: readonly BrainEntry[]
   // The address each id had in the lists read since the app began.
@@ -27,6 +28,7 @@ export interface Known {
   forgotten: ReadonlySet<string>
 }
 
+// The entry that an event is about.
 export interface Subject {
   address: string
   topic: string
@@ -49,6 +51,7 @@ export interface Going {
   progress: number
 }
 
+// The light of the map at one moment.
 export interface Scene {
   // By address, only those with light.
   points: ReadonlyMap<string, PointLight>
@@ -64,6 +67,7 @@ export interface Scene {
   sleep: number | null
 }
 
+// The moment the scene is of, and how it is watched.
 export interface Look {
   now: number
   // A time of the day was chosen, or the day plays.
@@ -78,6 +82,7 @@ function isStandAddress(address: string): boolean {
   return address.startsWith('stand:')
 }
 
+// Looks up the subject of an event by its id and topic.
 export type Find = (id: string, topic: string) => Subject
 
 // The same as `subjectOf` for many ids, which looks through everything only once.
@@ -120,6 +125,7 @@ interface Lit {
   stopped: boolean
 }
 
+// Works out the light of the map at the moment `look` names.
 export function sceneAt(happenings: readonly Happening[], known: Known, look: Look): Scene {
   const { now, past, speed, calm } = look
   const find = finderOf(happenings, known)

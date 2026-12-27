@@ -9,6 +9,7 @@ with Synapse.Ports.Process_Runner;
 
 package Synapse.Brain.Agents.Models is
 
+   --  What runs the harness.
    package Process_Runner renames Synapse.Ports.Process_Runner;
 
    --  The harnesses that can be asked.
@@ -24,6 +25,7 @@ package Synapse.Brain.Agents.Models is
    --  session of the model has no brain and is not recorded.
    Opencode_Settings : constant String := "{""permission"":{""*"":""deny""}}";
 
+   --  A program to run and what it is given.
    type Call is record
       Program   : Ada.Strings.Unbounded.Unbounded_String;
       Arguments : Core.Text_Lists.Vector;
@@ -46,6 +48,7 @@ package Synapse.Brain.Agents.Models is
    --  in the folder of the question, because a project can have its own.
    function Server_List return Call;
 
+   --  The MCP servers Codex would start, when their list could be read.
    type Maybe_Servers (Found : Boolean := False) is record
       case Found is
          when True =>
@@ -60,6 +63,7 @@ package Synapse.Brain.Agents.Models is
    --  such a list.
    function Servers_In (Output : String) return Maybe_Servers;
 
+   --  What came of one question.
    type Reply (Succeeded : Boolean := False) is record
       --  What the call used, prompt and answer together.
       Tokens : Natural := 0;

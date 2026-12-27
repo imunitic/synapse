@@ -186,6 +186,7 @@ async fn run_command(
 // A definition from a description
 // ---------------------------------------------------------------------------------------------
 
+/// One run of a headless session that answers with text.
 pub struct AgentRun {
     /// Variables set in the app, over those the host has.
     pub env: BTreeMap<String, String>,
@@ -211,6 +212,7 @@ type Running = Pin<Box<dyn Future<Output = Result<CliResult, String>> + Send>>;
 pub struct AgentRunner(Arc<dyn Fn(AgentRun) -> Running + Send + Sync>);
 
 impl AgentRunner {
+    /// A runner that runs each session with `runner`.
     pub fn new<F, Fut>(runner: F) -> AgentRunner
     where
         F: Fn(AgentRun) -> Fut + Send + Sync + 'static,
@@ -219,6 +221,7 @@ impl AgentRunner {
         AgentRunner(Arc::new(move |run| Box::pin(runner(run))))
     }
 
+    /// Runs the session to its end. An error says why there is no result.
     pub async fn run(&self, run: AgentRun) -> Result<CliResult, String> {
         (self.0)(run).await
     }
@@ -422,7 +425,7 @@ pub struct SchemaReference {
 }
 
 /// The reference pages of the installed `synapse` package, in its `reference` folder; in this checkout
-/// they are in `docs/synapse`, two folders up from the package. The example is the shipped task note
+/// they are in `docs/cli`, two folders up from the package. The example is the shipped task note
 /// schema.
 pub fn find_schema_reference(
     environment: &Environment,
@@ -434,7 +437,7 @@ pub fn find_schema_reference(
     let root = find_content_root(environment, bundled).ok_or_else(not_found)?;
     let example = std::fs::read_to_string(root.join("schema/vault-task-note/v1.synapse"))
         .map_err(|_| not_found())?;
-    for folder in [root.join("reference"), root.join("../../docs/synapse")] {
+    for folder in [root.join("reference"), root.join("../../docs/cli")] {
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
         if let (Some(note_schema), Some(rules)) = (
             read("synapse-note-schema.md"),
@@ -526,6 +529,8 @@ pub fn system_for(request: &GenerateRequest, skill: &str) -> Result<String, Host
     }
 }
 
+/// The prompt that asks for a definition: the description, the current text when it is a change,
+/// and the definitions that can be named.
 pub fn prompt_for(request: &GenerateRequest) -> String {
     let kind = kind_word(request.kind);
     let mut lines: Vec<String> = match request.current {
@@ -801,6 +806,8 @@ fn what_to_write(kind: NoteKind, schema: Option<&NoteSchema>) -> Vec<String> {
     ]
 }
 
+/// The prompt that asks for a new note of `kind`. `projects` are the known ones and `chosen` the one
+/// the note is for.
 pub fn note_prompt(
     kind: NoteKind,
     description: &str,
@@ -1064,6 +1071,7 @@ pub fn note_command(
     }
 }
 
+/// One run of a headless session that writes in the vault.
 pub struct NoteSessionRun {
     pub harness: Harness,
     pub prompt: String,
@@ -1093,6 +1101,7 @@ type NoteRunning = Pin<Box<dyn Future<Output = Result<CliResult, String>> + Send
 pub struct NoteSession(Arc<dyn Fn(NoteSessionRun) -> NoteRunning + Send + Sync>);
 
 impl NoteSession {
+    /// A runner that runs each session with `runner`.
     pub fn new<F, Fut>(runner: F) -> NoteSession
     where
         F: Fn(NoteSessionRun) -> Fut + Send + Sync + 'static,
@@ -1101,6 +1110,7 @@ impl NoteSession {
         NoteSession(Arc::new(move |run| Box::pin(runner(run))))
     }
 
+    /// Runs the session to its end. An error says why there is no result.
     pub async fn run(&self, run: NoteSessionRun) -> Result<CliResult, String> {
         (self.0)(run).await
     }
@@ -1256,6 +1266,7 @@ pub fn created_path(stdout: &str, before: &BTreeSet<String>, after: &[String]) -
         .cloned()
 }
 
+/// The paths of a listing, one for each line that is not empty.
 pub fn paths_of(listing: &str) -> Vec<String> {
     listing
         .split('\n')

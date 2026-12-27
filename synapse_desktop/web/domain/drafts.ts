@@ -4,8 +4,10 @@
 import type { CliResult, Transport } from '../../shared/transport.ts'
 import { readShown, parseProblems, type PipelineDescription, type Problem } from './pipelines.ts'
 
+// The kinds of definition a draft can be.
 export type DraftKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
+// What the text of a draft says it is.
 export interface Declared {
   kind: DraftKind
   // The name the text declares, which is the name of its file.
@@ -63,6 +65,7 @@ export function templateFor(kind: DraftKind): string {
   }
 }
 
+// What a draft would be, and what is wrong with it.
 export interface Preview {
   // The pipeline the draft describes; null for a system, an agent or a prompt,
   // and when the draft cannot run.
@@ -95,6 +98,7 @@ export function readPreview(draft: Declared, result: CliResult): Preview {
   }
 }
 
+// Asks what the draft would be if it were saved.
 export async function previewDraft(
   transport: Transport,
   text: string,
@@ -104,6 +108,7 @@ export async function previewDraft(
   return readPreview(declared, result)
 }
 
+// A range of the editor's text with a problem.
 export interface Mark {
   from: number
   to: number

@@ -15,6 +15,7 @@ with Synapse.Core.JSON;
 
 package Synapse.Core.JSON_Logic with SPARK_Mode => Off is
 
+   --  The JSON values rules and data are made of.
    package JSON renames Synapse.Core.JSON;
 
    --  What a rule is evaluated against: the data tree and, inside `all`, the
@@ -32,9 +33,11 @@ package Synapse.Core.JSON_Logic with SPARK_Mode => Off is
    --  Evaluate again, passing itself, to evaluate its own arguments.
    type Operator_Set is limited interface;
 
+   --  Whether the set provides the operator Name.
    function Has_Operator (Set : Operator_Set; Name : String) return Boolean
    is abstract;
 
+   --  The result of the operator Name on its unevaluated arguments.
    function Apply
      (Set   : Operator_Set;
       Name  : String;
@@ -42,11 +45,14 @@ package Synapse.Core.JSON_Logic with SPARK_Mode => Off is
       Where : Scope) return JSON.Value
    is abstract;
 
+   --  The empty operator set.
    type No_Operators_Set is new Operator_Set with null record;
 
+   --  False for every name.
    overriding
    function Has_Operator (Set : No_Operators_Set; Name : String) return Boolean;
 
+   --  Raises Unknown_Operator: the set provides none.
    overriding
    function Apply
      (Set   : No_Operators_Set;
@@ -67,6 +73,7 @@ package Synapse.Core.JSON_Logic with SPARK_Mode => Off is
    --  pattern.
    Pattern_Too_Complex : exception;
 
+   --  The value of Rule against Where.
    function Evaluate
      (Rule  : JSON.Value;
       Where : Scope;
@@ -88,6 +95,7 @@ package Synapse.Core.JSON_Logic with SPARK_Mode => Off is
    function Built_In_Name (Index : Positive) return String
    with Pre => Index <= Built_In_Count;
 
+   --  Whether Name is a built-in operator.
    function Is_Built_In (Name : String) return Boolean;
 
 end Synapse.Core.JSON_Logic;

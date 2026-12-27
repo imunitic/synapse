@@ -1,3 +1,5 @@
+// What Claude Code keeps of its own use: its `.claude.json` and the session files under `projects`.
+
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Workspace } from '../../shared/transport.ts'
@@ -67,6 +69,7 @@ export function projectFolderName(path: string): string {
   return path.replace(/[^a-zA-Z0-9]/g, '-')
 }
 
+// The history Claude Code keeps, from its configuration folder when one is set.
 export function claudeHistory({ env, home }: Environment): HarnessHistory {
   const file = join(env.CLAUDE_CONFIG_DIR || home, '.claude.json')
   const projects = join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects')

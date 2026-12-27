@@ -10,8 +10,10 @@ with Synapse.Ports.Variables;
 
 package Synapse.Pipeline.Harnesses is
 
+   --  An agent program a step can run on.
    type Harness_Kind is (Claude, Codex, Opencode);
 
+   --  A harness or none.
    package Kind_Options is new Synapse.Core.Options (Harness_Kind);
 
    --  The name as a definition writes it, such as `Claude`.
@@ -29,6 +31,7 @@ package Synapse.Pipeline.Harnesses is
    --  system names one.
    Default_Variable : constant String := "SYNAPSE_PIPELINE_HARNESS";
 
+   --  The default harness, possibly none, or why it is refused.
    package Default_Results is new Synapse.Core.Results
      (Kind_Options.Option, Ada.Strings.Unbounded.Unbounded_String);
 

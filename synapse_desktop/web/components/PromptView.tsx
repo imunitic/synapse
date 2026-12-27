@@ -1,3 +1,5 @@
+// The preview of the prompt a step is started with.
+
 import { useCallback, useEffect, useState } from 'react'
 import { describeStepPrompt, splitPrompt } from '../domain/pipelines.ts'
 import { transport } from '../transport/index.ts'

@@ -3,6 +3,7 @@
 import { MODEL_NAME } from '../../shared/models.ts'
 import type { ModelOption } from '../../shared/transport.ts'
 
+// Whether the text can be the name of a model.
 export function isModelName(text: string): boolean {
   return MODEL_NAME.test(text)
 }

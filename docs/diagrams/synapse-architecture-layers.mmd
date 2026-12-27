@@ -1,0 +1,29 @@
+---
+title: Synapse — the layers of the Ada sources
+---
+flowchart TB
+    classDef top fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
+    classDef mid fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef base fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
+
+    CLI["synapse_cli<br/>commands and hooks"]
+    PIPE["synapse_pipeline<br/>language and runtime"]
+    BRAIN["synapse/src/brain"]
+    ADAPTERS["synapse/src/adapters<br/>disk, git, processes, tree-sitter"]
+    PORTS["synapse/src/ports<br/>interfaces"]
+    CORE["synapse/src/core<br/>formats and rules"]
+
+    CLI --> BRAIN
+    CLI --> ADAPTERS
+    PIPE --> ADAPTERS
+    PIPE --> CORE
+    BRAIN --> ADAPTERS
+    BRAIN --> PORTS
+    ADAPTERS -->|"implement"| PORTS
+    ADAPTERS --> CORE
+    PORTS --> CORE
+    CORE --> PORTS
+
+    class CLI,PIPE top
+    class BRAIN,ADAPTERS mid
+    class PORTS,CORE base

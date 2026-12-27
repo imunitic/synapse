@@ -1,3 +1,5 @@
+// The page of one run.
+
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { RunSelection } from '../../shared/transport.ts'
 import { listRecordedDefinitions } from '../domain/definitions.ts'

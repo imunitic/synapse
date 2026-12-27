@@ -86,6 +86,7 @@ function reveal(range: Range) {
   scroller.scrollTop += box.top + box.height / 2 - (view.top + view.bottom) / 2
 }
 
+// The search in the text of a note's page, which marks the matches and steps through them.
 export function NoteSearch({
   root,
   asked,

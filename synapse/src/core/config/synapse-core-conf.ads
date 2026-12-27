@@ -6,6 +6,7 @@ with Synapse.Ports.Variables;
 
 package Synapse.Core.Conf is
 
+   --  A key's value, or none when the file does not set it.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  One key's raw value from a file's text. Blank lines and `#` lines are

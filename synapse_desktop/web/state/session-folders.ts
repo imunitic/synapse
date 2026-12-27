@@ -5,6 +5,7 @@
 
 import type { Transport } from '../../shared/transport.ts'
 
+// The folder whose changes a session or run shows.
 export interface SessionFolders {
   // The folder shown: the one the session or the run works in, unless another was typed.
   folder: string
@@ -47,10 +48,12 @@ const kept = new Map<string, SessionFolders>()
 const listeners = new Set<() => void>()
 const moveListeners = new Set<(session: string) => void>()
 
+// The folders kept for a session.
 export function sessionFoldersOf(session: string): SessionFolders | null {
   return kept.get(session) ?? readAll()[session] ?? null
 }
 
+// Keeps a session's folders for as long as the browser tab lives; null drops them.
 export function keepSessionFolders(session: string, folders: SessionFolders | null): void {
   const before = sessionFoldersOf(session)
   if (folders === null) kept.delete(session)

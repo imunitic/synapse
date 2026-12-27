@@ -1,3 +1,5 @@
+// Choosing the model of a run.
+
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Harness, ModelCatalog } from '../../shared/transport.ts'
 import { timeAgo } from '../domain/format.ts'

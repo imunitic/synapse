@@ -17,6 +17,7 @@ const MARKS = {
   activeMatchColorOverviewRuler: '#d9a400',
 }
 
+// The search in a terminal's text, over the xterm.js search addon.
 export function TerminalSearch({
   addon,
   asked,

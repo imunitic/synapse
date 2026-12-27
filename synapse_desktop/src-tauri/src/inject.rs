@@ -25,6 +25,7 @@ pub struct SessionPlan {
     pub note: String,
 }
 
+/// What planning how to start a harness needs to know of the machine and the app.
 #[derive(Clone, Debug)]
 pub struct InjectDeps {
     pub environment: Environment,

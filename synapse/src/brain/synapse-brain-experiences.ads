@@ -15,6 +15,7 @@ package Synapse.Brain.Experiences is
 
    use Ada.Strings.Unbounded;
 
+   --  What an experience is about.
    type Experience_Kind is
      (
       --  Where things stand: one for each topic, and one for what has none.
@@ -41,6 +42,7 @@ package Synapse.Brain.Experiences is
          when Closed_Point => "closed",
          when Small        => "small");
 
+   --  One experience, with the days it was written on.
    type Experience is record
       Kind : Experience_Kind := Happened;
 
@@ -64,11 +66,14 @@ package Synapse.Brain.Experiences is
       Decided : Unbounded_String;
    end record;
 
+   --  A list of experiences.
    package Experience_Vectors is new
      Ada.Containers.Vectors (Positive, Experience);
 
+   --  An experience that may be missing.
    package Experience_Options is new Synapse.Core.Options (Experience);
 
+   --  An experience, or nothing.
    subtype Maybe_Experience is Experience_Options.Option;
 
    --  One use of an experience.
@@ -78,6 +83,7 @@ package Synapse.Brain.Experiences is
       At_Time : Unbounded_String;
    end record;
 
+   --  The uses of one experience.
    package Act_Vectors is new Ada.Containers.Vectors (Positive, Act);
 
    --  By the id of the experience.

@@ -1,3 +1,5 @@
+// The names that workspaces, the folders harnesses work in, are shown by.
+
 // The names to show for a list of folders: each folder's own name, and for the names that
 // more than one folder has, the name of the folder it is in before it.
 export function workspaceNames(paths: readonly string[]): string[] {

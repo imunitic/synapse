@@ -1,3 +1,5 @@
+// The day of the brain's map: its activity over time, and the time shown.
+
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { barsOf, HOUR_MS, MINUTE_MS, type DayRange, type Happening } from '../domain/brain-day.ts'
 import { formatTimeOfDay } from '../domain/format.ts'

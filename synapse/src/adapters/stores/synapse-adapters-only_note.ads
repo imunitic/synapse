@@ -13,6 +13,7 @@ with Synapse.Ports.Store;
 
 package Synapse.Adapters.Only_Note is
 
+   --  The port the restricted store implements and wraps.
    package Port renames Synapse.Ports.Store;
 
    --  The environment variable that names the one note.
@@ -25,12 +26,15 @@ package Synapse.Adapters.Only_Note is
    function Refusal (Only : String) return String is
      ("only " & Only & " may be written (" & Variable & ")");
 
+   --  A store that lets only one note be written.
    type Only_Store is limited new Port.Store with private;
 
+   --  A store over Inner that lets only Only be written.
    function Create
      (Inner : not null access Port.Store'Class; Only : String)
       return Only_Store;
 
+   --  The inner store's content of Node.
    overriding
    function Read
      (S : in out Only_Store; Node : String) return Port.Maybe_Text;
@@ -41,13 +45,16 @@ package Synapse.Adapters.Only_Note is
    function Write
      (S : in out Only_Store; Node, Content : String) return Port.Write_Result;
 
+   --  The inner store's nodes.
    overriding
    function List (S : in out Only_Store) return Core.Text_Lists.Vector;
 
+   --  The inner store's hits for Query.
    overriding
    function Search
      (S : in out Only_Store; Query : String) return Port.Hit_Vectors.Vector;
 
+   --  A renamer that moves only one note.
    type Only_Renamer is limited new Ports.Renamer.Renamer with private;
 
    --  Vault is the vault directory the inner renamer works in.
@@ -60,8 +67,10 @@ package Synapse.Adapters.Only_Note is
    overriding
    procedure Rename (R : in out Only_Renamer; Old_Path, New_Path : String);
 
+   --  A deleter that removes only one note.
    type Only_Deleter is limited new Ports.Deleter.Deleter with private;
 
+   --  A deleter over Inner that removes only Only.
    function Create
      (Inner : not null access Ports.Deleter.Deleter'Class; Only : String)
       return Only_Deleter;

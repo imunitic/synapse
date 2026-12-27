@@ -4,6 +4,7 @@
 
 const NOT_NOTE = 'button, .note-comment-box, .note-image-loading, .note-image-failed'
 
+// The text selected in a note, to be commented on.
 export interface SelectedQuote {
   quote: string
   // The path of the nearest paired heading the selection starts under, null above the first one.

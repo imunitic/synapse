@@ -10,25 +10,30 @@ with Synapse.Pipeline.Working_Trees;
 
 package Synapse.Pipeline.Git_Working_Trees is
 
+   --  Working trees read with git, run through Process.
    type Git_Working_Trees
      (Process : not null access Session_Process.Process'Class)
    is limited new Working_Trees.Working_Tree with null record;
 
+   --  The tree object of the working tree of Directory.
    overriding
    function Snapshot
      (T : in out Git_Working_Trees; Directory, Name : String)
       return Working_Trees.Maybe_Text;
 
+   --  The `git diff` between the trees Before and After.
    overriding
    function Changes
      (T : in out Git_Working_Trees; Directory, Before, After : String)
       return Working_Trees.Maybe_Text;
 
+   --  The branch and commit HEAD of Directory is on.
    overriding
    function Head
      (T : in out Git_Working_Trees; Directory : String)
       return Working_Trees.Maybe_Text;
 
+   --  The paths that differ between the trees Before and After.
    overriding
    function Changed_Files
      (T : in out Git_Working_Trees; Directory, Before, After : String)

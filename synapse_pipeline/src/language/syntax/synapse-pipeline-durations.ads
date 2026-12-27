@@ -6,6 +6,7 @@ package Synapse.Pipeline.Durations is
    --  The longest duration there is: 30 days.
    Largest_Seconds : constant := 30 * 24 * 60 * 60;
 
+   --  A timeout in seconds; 0 stands for none.
    subtype Timeout_Seconds is Natural range 0 .. Largest_Seconds;
 
    --  The seconds Text stands for, or 0 for anything that is not a duration,

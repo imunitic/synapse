@@ -15,6 +15,7 @@ with Synapse.Ports.Process_Runner;
 
 package Synapse.Brain.Agents.Stand_Runs is
 
+   --  How a run for a stand ended.
    type State is
      (
       --  There is a new stand.
@@ -32,6 +33,7 @@ package Synapse.Brain.Agents.Stand_Runs is
       --  The stand is as it was. The next run makes up for it.
       Failed);
 
+   --  What a run for a stand came to.
    type Outcome is record
       State   : Stand_Runs.State := Failed;
 

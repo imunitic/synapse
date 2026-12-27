@@ -17,6 +17,7 @@ package Synapse.Core.Gate is
 
    use Ada.Strings.Unbounded;
 
+   --  What the gate says about one cluster.
    type Status is (Ok,
       --  At most one rare word among the top ones: no vocabulary of its own,
       --  or it looks that way.
@@ -25,6 +26,7 @@ package Synapse.Core.Gate is
       --  parsed, so the count of rare words says nothing about it.
       Unparseable);
 
+   --  The judgement of one cluster.
    type Verdict is record
       Cluster : Unbounded_String;
       --  How many of the top words are rare across clusters.
@@ -34,8 +36,10 @@ package Synapse.Core.Gate is
       Top     : Text_Lists.Vector;
    end record;
 
+   --  One verdict per cluster.
    package Verdict_Vectors is new Ada.Containers.Vectors (Positive, Verdict);
 
+   --  Settings of the gate.
    type Options is record
       --  Words per cluster the rule looks at.
       Top         : Natural := 8;
@@ -55,6 +59,7 @@ package Synapse.Core.Gate is
    --  separated by spaces`, and a line feed.
    function Verdict_Line (V : Verdict) return String;
 
+   --  Settings of the distinctiveness score.
    type Distinctiveness_Options is record
       Top : Natural := 8;
       --  The scaling constant: what share of the groups a word may be in and
@@ -72,6 +77,7 @@ package Synapse.Core.Gate is
       Considered  : Natural := 0;
    end record;
 
+   --  One row per group.
    package Row_Vectors is new Ada.Containers.Vectors
      (Positive, Distinctiveness_Row);
 
@@ -92,6 +98,7 @@ package Synapse.Core.Gate is
       Words : Text_Lists.Vector;
    end record;
 
+   --  The words of each group.
    package Group_Words_Vectors is new Ada.Containers.Vectors
      (Positive, Group_Words);
 

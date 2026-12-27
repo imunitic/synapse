@@ -10,6 +10,8 @@
 
 package Synapse.Commands.Personality is
 
+   --  Runs `synapse personality` with Args, the arguments after the subcommand
+   --  name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Commands.Personality;

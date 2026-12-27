@@ -12,8 +12,10 @@ with Synapse.Core.Options;
 
 package Synapse.Pipeline.Permission_Levels is
 
+   --  What a step's session may do, from least to most.
    type Level is (Read_Only, Workspace_Write, Full_Access);
 
+   --  A level or none.
    package Level_Options is new Synapse.Core.Options (Level);
 
    --  The level of a step that names none.

@@ -2,6 +2,7 @@
 --  for an operation that either worked or says why not.
 package Synapse.Core.Unit is
 
+   --  A value that carries no information.
    type Unit is null record;
 
    Nothing : constant Unit := (null record);

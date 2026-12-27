@@ -36,12 +36,60 @@ jobs:
       - uses: actions/configure-pages@v5
 
       # Raw docs/**/*.md, uploaded as-is, isn't a browsable site -- no
-      # rendering, no landing page. docs/generate-site.sh converts every doc
-      # to real HTML via pandoc (rewriting the .md cross-links pandoc itself
-      # leaves untouched), building docs/synapse/ under a top-level landing
-      # page derived from the repo's own README.md.
-      - name: Install pandoc
-        run: sudo apt-get update -y && sudo apt-get install -y pandoc
+      # rendering, no landing page. docs/generate-site.sh builds it with mdBook,
+      # one book for each folder of pages under a top page made of docs/README.md,
+      # and adds the API references: GNATdoc for Ada, rustdoc for the desktop
+      # app's Rust host and TypeDoc for its TypeScript.
+      - name: Install mdBook
+        env:
+          MDBOOK_VERSION: "0.5.4"
+          MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+        run: |
+          archive="mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/$archive"
+          echo "$MDBOOK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/mdbook"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/mdbook"
+          echo "$RUNNER_TEMP/mdbook" >> "$GITHUB_PATH"
+
+      # GNATdoc reads the Ada projects through Alire, which installs the
+      # compiler the crates pin when the first of them is set up.
+      - uses: alire-project/setup-alire@v6
+
+      - name: Cache GNATdoc
+        id: gnatdoc
+        uses: actions/cache@v4
+        with:
+          path: ~/gnatdoc
+          key: gnatdoc-${{ runner.os }}-26.0.0-1
+
+      - name: Download GNATdoc
+        if: steps.gnatdoc.outputs.cache-hit != 'true'
+        env:
+          GNATDOC_VERSION: "26.0.0-1"
+          GNATDOC_SHA256: a3a91ecf48c2eba1d6a8c0a98397f5ccc98482f7b9370f18b5e37f86dce1d96c
+        run: |
+          archive="gnatdoc-x86_64-linux-${GNATDOC_VERSION}.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/alire-project/GNAT-FSF-builds/releases/download/gnatdoc-${GNATDOC_VERSION}/$archive"
+          echo "$GNATDOC_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$HOME/gnatdoc"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$HOME/gnatdoc" --strip-components=1
+
+      - name: Add GNATdoc to the PATH
+        run: echo "$HOME/gnatdoc/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: synapse_desktop/package-lock.json
+
+      - name: Install the Rust toolchain
+        # The version is in synapse_desktop/rust-toolchain.toml.
+        working-directory: synapse_desktop
+        run: rustup toolchain install --no-self-update
 
       - name: Build the docs site
         run: ./docs/generate-site.sh site

@@ -6,6 +6,7 @@ with Ada.Containers.Vectors;
 
 package Synapse.Pipeline.Process_Times is
 
+   --  One running process.
    type Process_Info is record
       Pid    : Natural := 0;
 
@@ -19,9 +20,11 @@ package Synapse.Pipeline.Process_Times is
       Age    : Duration := 0.0;
    end record;
 
+   --  A list of processes.
    package Process_Vectors is new
      Ada.Containers.Vectors (Positive, Process_Info);
 
+   --  The port that tells which processes are running.
    type Reader is limited interface;
 
    --  The processes below the process Pid: those it has started, those they

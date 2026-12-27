@@ -1,3 +1,5 @@
+// The bar under a terminal.
+
 import { useEffect, useMemo, useState } from 'react'
 import type { FolderPosition } from '../../shared/changes.ts'
 import type { FollowedHarness } from '../domain/activity.ts'
@@ -15,6 +17,7 @@ import { transport } from '../transport/index.ts'
 // How often the folder's repository is read again while the terminal shows.
 const POSITION_MS = 5_000
 
+// What the bar is told about its terminal.
 export type TerminalBarProps = {
   // The folder the terminal works in now, once it is known.
   folder: string | null

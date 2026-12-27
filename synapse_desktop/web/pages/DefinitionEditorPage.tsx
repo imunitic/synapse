@@ -1,3 +1,5 @@
+// The page a definition is written on.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listDefinitions } from '../domain/definitions.ts'
 import {

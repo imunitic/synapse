@@ -1,3 +1,5 @@
+// The pages of a note schema: reading and changing one, and writing a new one.
+
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { marksFor } from '../domain/drafts.ts'
 import type { Problem } from '../domain/pipelines.ts'

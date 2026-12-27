@@ -1,3 +1,5 @@
+// The hook behind reordering a row of tabs with the pointer.
+
 import { useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { indexAfterMove, insertionAt } from '../domain/tabs.ts'
 

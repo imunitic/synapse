@@ -22,6 +22,7 @@ package Synapse.Core.Grammar_Registry is
    --  extension, found at run time, always wins over every other source.
    type Query_Source is (Tags, Locals, Generated, Override);
 
+   --  Whether an extension has a grammar to use.
    type Readiness_Kind is (Ready,
       --  Registered but marked `unsupported`, or missing its repository or
       --  scope: a final answer.
@@ -29,6 +30,8 @@ package Synapse.Core.Grammar_Registry is
       --  Not registered: a prompt to find a grammar and try again.
       No_Entry);
 
+   --  The answer of a lookup: for a ready grammar, its tree-sitter scope and
+   --  where its query comes from.
    type Readiness (Kind : Readiness_Kind := No_Entry) is record
       case Kind is
          when Ready =>
@@ -40,14 +43,17 @@ package Synapse.Core.Grammar_Registry is
       end case;
    end record;
 
+   --  A field of an entry, or none when it has none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
+   --  The parsed registry.
    type Registry is private;
 
    --  The registry a JSON object describes. Anything but an object has no
    --  entry. Raises Malformed when the text is not JSON.
    function Parse (Text : String) return Registry;
 
+   --  What the registry says about an extension.
    function Lookup (R : Registry; Extension : String) return Readiness;
 
    --  Every extension with a usable grammar, sorted by bytes.

@@ -246,6 +246,7 @@ fn describe(environment: &Environment, projects: &Projects, definition: &Definit
     }
 }
 
+/// Every convention with what its file holds now.
 pub fn list_conventions(environment: &Environment, projects: &Projects) -> ConventionList {
     ConventionList {
         conventions: definitions()

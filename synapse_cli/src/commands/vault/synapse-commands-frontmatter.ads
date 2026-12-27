@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 --  note's frontmatter, the note addressed by its whole vault path.
 package Synapse.Commands.Frontmatter is
 
+   --  What a `frontmatter` command line does.
    type Operation is (Invalid, Get, Set_Value, Add_Tag, Remove_Tag);
 
    --  What the arguments ask for. Invalid is every rejection: a missing
@@ -19,6 +20,8 @@ package Synapse.Commands.Frontmatter is
    --  and the tag of Add_Tag and Remove_Tag.
    function Parse (Args : Lists.Vector) return Request;
 
+   --  Runs `synapse frontmatter` with Args, the arguments after the subcommand
+   --  name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Commands.Frontmatter;

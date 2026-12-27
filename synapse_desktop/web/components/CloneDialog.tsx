@@ -1,3 +1,5 @@
+// The dialog that copies a pipeline.
+
 import { useEffect, useRef, useState } from 'react'
 import { clonePipelineText, cloneName, cloneNameProblem } from '../domain/clone.ts'
 import { listDefinitions, type DefinitionKind } from '../domain/definitions.ts'

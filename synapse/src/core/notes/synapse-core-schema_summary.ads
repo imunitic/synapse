@@ -9,6 +9,7 @@ package Synapse.Core.Schema_Summary with
   SPARK_Mode => Off
 is
 
+   --  The JSON values schema documents are given as.
    package JSON renames Synapse.Core.JSON;
 
    --  The schema Doc in words:

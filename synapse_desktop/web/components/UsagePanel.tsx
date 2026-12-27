@@ -1,3 +1,5 @@
+// The panel of the harnesses' usage.
+
 import { useEffect, useRef } from 'react'
 import type { UsageReading } from '../../shared/usage.ts'
 import { ageText, percentNow, shownInBar } from '../domain/usage.ts'

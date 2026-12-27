@@ -11,6 +11,7 @@ import { findVersion, writeBlob } from './changes.ts'
 // Opens the file at an absolute path.
 export type Opener = (path: string) => Promise<void>
 
+// The program that opens a file on a platform.
 export interface OpenCommand {
   file: string
   args: string[]
@@ -40,6 +41,8 @@ export function openCommand(
 // long as the application it starts.
 const OPEN_WAIT_MS = 5000
 
+// Starts the program, and fails when it cannot start or says within `waitMs` that it did not open
+// the file.
 export function runOpener(command: OpenCommand, waitMs = OPEN_WAIT_MS): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command.file, command.args, {
@@ -63,6 +66,7 @@ export function runOpener(command: OpenCommand, waitMs = OPEN_WAIT_MS): Promise<
   })
 }
 
+// An opener that uses the platform's own program.
 export function systemOpener(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): Opener {
   return (path) => runOpener(openCommand(platform, path, env))
 }

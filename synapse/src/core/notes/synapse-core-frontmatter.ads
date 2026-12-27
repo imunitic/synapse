@@ -1,4 +1,5 @@
 with Synapse.Core.Options;
+
 --  A note's YAML frontmatter, read and rewritten as text.
 --
 --  The frontmatter is the block at the top of a note between two lines that
@@ -10,7 +11,6 @@ with Synapse.Core.Options;
 --  A block must be closed: an opening fence with no closing one is not
 --  frontmatter. Lines may end in LF or CR LF; the CR is never part of a line's
 --  text, and a write keeps the line endings it finds.
-
 package Synapse.Core.Frontmatter with
   SPARK_Mode
 is
@@ -27,14 +27,17 @@ is
       Stop  : Natural;
    end record;
 
+   --  A span, or none.
    package Span_Options is new Synapse.Core.Options (Span);
 
+   --  What a lookup in a note returns.
    subtype Maybe_Span is Span_Options.Option;
 
    ---------------------------------------------------------------------------
    --  Locating the block
    ---------------------------------------------------------------------------
 
+   --  Where a note's frontmatter block is, as byte offsets from 0.
    type Block (Present : Boolean := False) is record
       case Present is
          when True =>
@@ -47,6 +50,7 @@ is
       end case;
    end record;
 
+   --  The frontmatter block of Text, not Present when there is none.
    function Locate (Text : String) return Block with
      Pre  => Text'Last < Positive'Last,
      Post =>
@@ -55,6 +59,7 @@ is
          and then Locate'Result.Close < Locate'Result.Body_Start
          and then Locate'Result.Body_Start <= Text'Length);
 
+   --  Whether Text starts with a closed frontmatter block.
    function Has_Frontmatter (Text : String) return Boolean is
      (Locate (Text).Present) with
      Pre => Text'Last < Positive'Last;

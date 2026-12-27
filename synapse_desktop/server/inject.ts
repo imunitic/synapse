@@ -21,6 +21,7 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } fro
 import type { Harness } from '../shared/transport.ts'
 import { isDirectory } from './fs-checks.ts'
 
+// How a program is started for a terminal or a headless session.
 export interface SessionPlan {
   // What to run, and what it is given besides the user's own environment.
   command: string
@@ -32,6 +33,7 @@ export interface SessionPlan {
   note: string
 }
 
+// What planning a session looks at.
 export interface InjectDeps {
   env: Record<string, string | undefined>
   home: string
@@ -373,6 +375,7 @@ add-zsh-hook precmd _synapse_osc7
 `
 }
 
+// How a shell is started so that the harnesses typed into it have Synapse.
 export interface ShellPlan extends SessionPlan {
   // The programs that start with Synapse loaded.
   wrapped: string[]

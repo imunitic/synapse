@@ -1,3 +1,5 @@
+// The page of the brain's map.
+
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BrainCanvas } from '../components/BrainCanvas.tsx'
 import { BrainDay } from '../components/BrainDay.tsx'

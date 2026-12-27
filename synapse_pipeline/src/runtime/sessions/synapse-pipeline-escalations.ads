@@ -21,6 +21,7 @@ package Synapse.Pipeline.Escalations is
    --  limit passed. Not_Yet while they have done none of it and may still.
    type Reply_Kind is (Answered, Took, Final, Unanswered, Not_Yet);
 
+   --  A person's reply to what was put to them.
    type Reply (Kind : Reply_Kind := Unanswered) is record
       --  Who answered or said yes for the person, when it was not the
       --  person themselves; only Answered and Took have it.
@@ -38,6 +39,7 @@ package Synapse.Pipeline.Escalations is
       end case;
    end record;
 
+   --  The port through which a person is asked.
    type Escalation is limited interface;
 
    --  Puts Wait to a person and waits for what they do. Never Took for a

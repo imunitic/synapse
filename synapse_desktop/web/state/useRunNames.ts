@@ -1,3 +1,5 @@
+// The names of runs.
+
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { readRunName } from '../domain/executions.ts'
 import { transport } from '../transport/index.ts'

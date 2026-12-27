@@ -1,3 +1,5 @@
+// The dialog that removes the records of old runs.
+
 import { useEffect, useRef, useState } from 'react'
 import { readCleanupDays, writeCleanupDays } from '../domain/cleanup-days.ts'
 import {

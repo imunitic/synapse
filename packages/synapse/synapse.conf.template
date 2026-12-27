@@ -8,7 +8,7 @@ SYNAPSE_VAULT_DIR="$HOME/Vault/YourVault"
 # DiskStore's own scan. The one optional integration, "git", layers extra
 # behavior on top instead: it owns the vault's own git lifecycle (commit on
 # write, push once enough pile up) -- see
-# docs/synapse/synapse-extended-store.md. The disk store itself is never
+# docs/cli/synapse-vault.md. The disk store itself is never
 # named -- it's always the implicit innermost element.
 #SYNAPSE_VAULT_INTEGRATIONS="git"
 
@@ -42,7 +42,7 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # either drifts from the other, at edit time (the PostToolUse hook). Unset
 # by default -- an automated code-flagging feature this invasive opts in deliberately, not
 # by default. Any non-empty value enables it; see
-# docs/synapse/synapse-docstring-staleness.md.
+# docs/cli/synapse-docstring-staleness.md.
 #SYNAPSE_DOCSTRING_STALENESS_DETECTION=1
 
 # The brain: what Synapse remembers by itself and brings up when it fits.

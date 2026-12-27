@@ -60,6 +60,7 @@ const HARNESS_CHOICES: [Harness, string][] = [
 const harnessLabel = (harness: Harness): string =>
   HARNESS_CHOICES.find(([h]) => h === harness)?.[1] ?? harness
 
+// The dialog that starts a run of a pipeline, unattended or interactive.
 export function RunDialog({
   pipeline,
   firstStep,

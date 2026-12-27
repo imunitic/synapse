@@ -9,8 +9,10 @@ package Synapse.Core.JSON.Builders with
   SPARK_Mode => Off
 is
 
+   --  The elements of an array being built.
    package Value_Lists is new Ada.Containers.Vectors (Positive, Value);
 
+   --  The members of an object being built.
    package Member_Lists is new Ada.Containers.Vectors (Positive, Member);
 
    --  The array of Items, in their order.

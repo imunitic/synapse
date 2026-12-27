@@ -1,5 +1,5 @@
-// The screenshots of the user documentation in docs/desktop/. Each one is taken through `shot`,
-// with its name written out, so that docs/desktop/check-screenshots.sh can read the names from
+// The screenshots of the user documentation in docs/user/. Each one is taken through `shot`,
+// with its name written out, so that docs/user/check-screenshots.sh can read the names from
 // this file. With DOCS_SCREENSHOTS_DIR set (`just docs-screenshots`) they are written there; a
 // normal run of the end-to-end tests writes them into the test's own output folder, so that a
 // screen or a control the docs show that has gone fails the run.

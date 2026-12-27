@@ -5,6 +5,7 @@
 const KEY = 'synapse-desktop.recent-notes'
 const KEPT = 12
 
+// The part of the browser storage that is used.
 export interface Memory {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
@@ -18,6 +19,7 @@ function storage(): Memory | null {
   }
 }
 
+// A note that was opened lately.
 export interface Opened {
   path: string
   // Null for a note without an id, and for one kept by an earlier version.

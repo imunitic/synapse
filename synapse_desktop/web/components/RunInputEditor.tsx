@@ -15,6 +15,7 @@ import { PencilIcon } from './icons.tsx'
 // No edits to mark in the editor.
 const noMarks: [] = []
 
+// The editor of a run's input; `onChange` is told what it holds.
 export function RunInputEditor({
   pipeline,
   declaration: declared,

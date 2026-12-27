@@ -16,9 +16,9 @@ package body Acceptance.Cli_Reference_Tests is
    LF : constant Character := Character'Val (10);
 
    Generator : constant String :=
-     Checkout & "/docs/synapse/generate-cli-reference.sh";
+     Checkout & "/docs/generate-cli-reference.sh";
 
-   Cli_Md : constant String := Checkout & "/docs/synapse/cli.md";
+   Cli_Md : constant String := Checkout & "/docs/cli/cli.md";
 
    function Run_Generator
      (F : Fixture; Cwd : String; Script : String; Flag : String := "")
@@ -58,7 +58,7 @@ package body Acceptance.Cli_Reference_Tests is
       Set_Env (F, "SYNAPSE_BIN", Synapse_Fake_Bin);
       Set_Env (F, "SYNAPSE_HOOK_BIN", Hook_Bin);
       Set_Env (F, "SYNAPSE_PIPELINE_BIN", Pipeline_Bin);
-      Write_File (Docs & "/cli.md", Read_File (Cli_Md));
+      Write_File (Docs & "/cli/cli.md", Read_File (Cli_Md));
       Write_File (Script, Read_File (Generator));
       Make_Executable (Script);
 
@@ -67,8 +67,8 @@ package body Acceptance.Cli_Reference_Tests is
          "as copied");
 
       Write_File
-        (Docs & "/cli.md",
-         Read_File (Docs & "/cli.md") & "a line the programs never print" &
+        (Docs & "/cli/cli.md",
+         Read_File (Docs & "/cli/cli.md") & "a line the programs never print" &
          LF);
       declare
          R : constant Result :=
@@ -203,7 +203,7 @@ package body Acceptance.Cli_Reference_Tests is
    begin
       Register_Routine
         (T, The_Committed_Reference_Is_Up_To_Date'Access,
-         "the committed docs/synapse/cli.md is up to date");
+         "the committed docs/cli/cli.md is up to date");
       Register_Routine
         (T, Check_Fails_When_The_Document_Has_Moved_On'Access,
          "--check fails when the document has moved on");

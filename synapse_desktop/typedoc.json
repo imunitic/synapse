@@ -1,0 +1,13 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Synapse Desktop",
+  "readme": "none",
+  "tsconfig": "tsconfig.docs.json",
+  "entryPointStrategy": "expand",
+  "entryPoints": ["server", "shared", "web"],
+  "exclude": ["**/*.test.ts"],
+  "commentStyle": "line",
+  "plugin": ["./scripts/typedoc-module-comments.ts"],
+  "skipErrorChecking": true,
+  "validation": { "notExported": false }
+}

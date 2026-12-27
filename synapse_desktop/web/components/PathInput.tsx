@@ -14,6 +14,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> &
   onPick?: (value: string) => void
 }
 
+// A text input for a path, with a button that chooses a folder where the desktop can.
 export function PathInput({ value, onChange, onPick, className, ...rest }: Props) {
   const input = (
     <input

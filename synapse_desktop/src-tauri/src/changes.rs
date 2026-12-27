@@ -636,6 +636,8 @@ async fn search_commits(
 /// The most branches a list holds.
 const MAX_BRANCHES: usize = 500;
 
+/// The local branches of the repository `folder` is in, the one with the newest commit first and at
+/// most `MAX_BRANCHES`; none outside a repository.
 pub async fn branch_list(folder: &Path) -> Result<BranchList, HostError> {
     if !in_repository(folder).await? {
         return Ok(BranchList { branches: vec![] });

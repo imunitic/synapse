@@ -28,13 +28,17 @@ package Synapse.Core.Tag_Payload is
       Ada.Strings.Unbounded.Length (Item.Name) <= Longest_Name
       and then Ada.Strings.Unbounded.Length (Item.Kind) <= Longest_Name;
 
+   --  The tags of one file.
    package Tag_Vectors is new Ada.Containers.Vectors
      (Positive, Graph_Model.Tag, Graph_Model."=");
 
+   --  The payload of Tags: their records in order.
    function Encode (Tags : Tag_Vectors.Vector) return String;
 
+   --  A tag, or none.
    package Maybe_Tag_Options is new Synapse.Core.Options (Graph_Model.Tag);
 
+   --  What Next reads.
    subtype Maybe_Tag is Maybe_Tag_Options.Option;
 
    --  The record that starts at Position of Bytes, with Position moved past

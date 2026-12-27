@@ -42,7 +42,7 @@ function sourceTable(): Map<string, string[]> {
 
 // The table of attributes in the documentation of the language.
 function docTable(): Map<string, string[]> {
-  const text = readFileSync(`${root}docs/synapse/synapse-pipeline-language.md`, 'utf8')
+  const text = readFileSync(`${root}docs/cli/synapse-pipeline-language.md`, 'utf8')
   const table = new Map<string, string[]>()
   for (const line of text.split('\n')) {
     const row = new RegExp(`^\\| \`([A-Z][A-Za-z_]*)\` \\| (${WHERE}(?:, ${WHERE})*) \\|`).exec(

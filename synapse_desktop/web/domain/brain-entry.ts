@@ -25,6 +25,7 @@ export function certaintyText(entry: BrainEntry): string {
   return why === '' ? levelText(entry) : `${levelText(entry)} (${why})`
 }
 
+// The short words said of an entry, such as that it is pinned.
 export function factsOf(entry: BrainEntry): string[] {
   return [
     entry.private ? 'private' : '',
@@ -60,6 +61,7 @@ export function whyNoPin(entry: BrainEntry): string | null {
   return null
 }
 
+// Why the entry cannot be forgotten; null when it can.
 export function whyNoForget(entry: BrainEntry): string | null {
   return entry.pinned ? 'It is pinned. Unpin it to forget it.' : null
 }

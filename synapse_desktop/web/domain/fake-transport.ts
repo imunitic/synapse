@@ -13,6 +13,7 @@ import type {
 } from '../../shared/transport.ts'
 import type { UsageEvent } from '../../shared/usage.ts'
 
+// What the fake transport of the tests serves.
 export interface FakeWorld {
   files: Record<string, string>
   paths: AppPaths
@@ -43,6 +44,7 @@ function unavailable(): never {
   throw new Error('not used by the tests')
 }
 
+// A Transport over `world` that records what is asked of it.
 export function fakeTransport(world: FakeWorld): FakeTransport {
   const stoppedRuns: string[] = []
   const watchers = new Map<string, Set<(line: string) => void>>()

@@ -1,8 +1,11 @@
-// The switch beside the title of a note that shows it at the full width of the page.
+// The switch that shows a note or a documentation page at the full width.
 export function WideSwitch({
   wide,
   onChange,
+  subject,
 }: {
+  // What it widens, as its name says it.
+  subject: 'note' | 'page'
   wide: boolean
   onChange: (wide: boolean) => void
 }) {
@@ -10,8 +13,8 @@ export function WideSwitch({
     <button
       role="switch"
       aria-checked={wide}
-      aria-label="Wide note"
-      title={wide ? 'Show the note at reading width' : 'Show the note at the full width'}
+      aria-label={`Wide ${subject}`}
+      title={`Show the ${subject} at ${wide ? 'reading' : 'the full'} width`}
       className="wide-switch"
       onClick={() => onChange(!wide)}
     >

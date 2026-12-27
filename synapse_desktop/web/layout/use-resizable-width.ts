@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { clampWidth, readStoredWidth, stepWidth, type WidthLimits } from '../domain/panel-width.ts'
 
+// A panel's width and what its resize handle is given.
 export interface ResizableWidth {
   width: number
   handleProps: {

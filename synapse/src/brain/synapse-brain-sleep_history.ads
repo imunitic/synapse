@@ -14,6 +14,7 @@ package Synapse.Brain.Sleep_History is
 
    use Ada.Strings.Unbounded;
 
+   --  What the record says of one episode.
    type Episode is record
       --  Its last Episode_Began, which tells where its trace is.
       Started : Entries.Item (Entries.Episode_Began);
@@ -39,8 +40,10 @@ package Synapse.Brain.Sleep_History is
       Stand_Steps : Natural := 0;
    end record;
 
+   --  A list of episodes.
    package Episode_Vectors is new Ada.Containers.Vectors (Positive, Episode);
 
+   --  What was done with one note.
    type Note is record
       --  The numbers of the last entries that used it and that condensed it,
       --  or 0.
@@ -57,9 +60,11 @@ package Synapse.Brain.Sleep_History is
       Forgotten_At : Unbounded_String;
    end record;
 
+   --  Notes by locator or fragment id.
    package Note_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Note);
 
+   --  What the record says of one fragment.
    type Fragment_State is record
       --  As it was last made, also when it is gone since, but with the
       --  triggers it got and lost after that.
@@ -69,6 +74,7 @@ package Synapse.Brain.Sleep_History is
       Since : Positive := 1;
    end record;
 
+   --  Fragment states by id.
    package Fragment_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Fragment_State);
 
@@ -82,8 +88,10 @@ package Synapse.Brain.Sleep_History is
       Was_Used : Boolean := False;
    end record;
 
+   --  Guesses by fragment id.
    package Guess_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Guess);
+   --  Entry numbers by key.
    package Place_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Positive);
 
@@ -93,6 +101,7 @@ package Synapse.Brain.Sleep_History is
       Right : Unbounded_String;   --  a fragment id
    end record;
 
+   --  A list of corrections.
    package Correction_Vectors is new
      Ada.Containers.Vectors (Positive, Correction);
 
@@ -100,6 +109,7 @@ package Synapse.Brain.Sleep_History is
    function Pair_Key (Left, Right : String) return String is
      (if Left < Right then Left & " " & Right else Right & " " & Left);
 
+   --  What the record says, as far as a sleep run needs it.
    type History is record
       --  When the record began, or "" when it is empty.
       Began : Unbounded_String;

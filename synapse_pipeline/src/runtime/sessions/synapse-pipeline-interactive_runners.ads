@@ -52,6 +52,7 @@ package Synapse.Pipeline.Interactive_Runners is
    procedure Resumed (O : in out Attention_Observer; Step : String)
    is abstract;
 
+   --  Runs sessions in the terminal.
    type Interactive_Runner
      (Process  : not null access Session_Process.Process'Class;
       Terminal : not null access Terminal_Process.Terminal'Class;
@@ -87,6 +88,8 @@ package Synapse.Pipeline.Interactive_Runners is
      (V : Synapse.Ports.Variables.Variables'Class)
       return Ada.Strings.Unbounded.Unbounded_String;
 
+   --  Runs one interactive session, or continues the last, as the package
+   --  comment says.
    overriding
    function Run_Session
      (R       : in out Interactive_Runner;

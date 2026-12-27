@@ -342,9 +342,12 @@ procedure Gen_Unicode_Tables is
       Put_Line
         ("   Unicode_Version : constant String := """ & Version & """;");
       Put_Line;
+      Put_Line ("   --  A Unicode code point.");
       Put_Line ("   subtype Code_Point is UTF8.Code_Point;");
       Put_Line ("   Max_Decomposition : constant := " & Img (Max_Decomposition)
                 & ";");
+      Put_Line;
+      Put_Line ("   --  A non-zero canonical combining class.");
       Put_Line ("   subtype Combining_Class is Natural range 1 .. 254;");
       Put_Line;
       Put_Line ("   Ccc_Count      : constant := "
@@ -358,6 +361,7 @@ procedure Gen_Unicode_Tables is
       Put_Line ("   Fold_Count     : constant := "
                 & Img (Natural (Fold_List.Length)) & ";");
       Put_Line;
+      Put_Line ("   --  A code point's combining class.");
       Put_Line ("   type Ccc_Entry is record");
       Put_Line ("      CP  : Code_Point;");
       Put_Line ("      Ccc : Combining_Class;");
@@ -372,10 +376,12 @@ procedure Gen_Unicode_Tables is
       Put_Line ("      Length : Positive range 1 .. Max_Decomposition;");
       Put_Line ("   end record;");
       Put_Line;
+      Put_Line ("   --  A pair and the code point it composes to.");
       Put_Line ("   type Compose_Entry is record");
       Put_Line ("      A, B, Composed : Code_Point;");
       Put_Line ("   end record;");
       Put_Line;
+      Put_Line ("   --  A code point and its simple case folding.");
       Put_Line ("   type Fold_Entry is record");
       Put_Line ("      CP, Folded : Code_Point;");
       Put_Line ("   end record;");

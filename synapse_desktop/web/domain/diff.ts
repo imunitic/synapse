@@ -1,6 +1,7 @@
 // The lines that a change added to a text and removed from it, for showing what an
 // agent did to a note.
 
+// A line of a diff as it is shown.
 export type DiffLine =
   | { kind: 'same' | 'added' | 'removed'; text: string }
   // Lines that are the same and are left out of what is shown.
@@ -58,6 +59,7 @@ function between(before: string[], after: string[]): DiffLine[] {
   return lines
 }
 
+// The lines of the two texts, each marked as kept, added or removed.
 export function diffLines(before: string, after: string): DiffLine[] {
   const a = splitLines(before)
   const b = splitLines(after)
@@ -76,6 +78,7 @@ export function diffLines(before: string, after: string): DiffLine[] {
   ]
 }
 
+// How many lines were added and removed.
 export function changeCount(lines: readonly DiffLine[]): { added: number; removed: number } {
   let added = 0
   let removed = 0

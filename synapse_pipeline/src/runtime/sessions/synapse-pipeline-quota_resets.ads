@@ -8,6 +8,7 @@ with Synapse.Pipeline.Timestamps;
 
 package Synapse.Pipeline.Quota_Resets is
 
+   --  An offset from UTC, or none.
    package Offset_Options is new
      Synapse.Core.Options (Ada.Calendar.Time_Zones.Time_Offset);
 

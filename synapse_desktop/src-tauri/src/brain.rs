@@ -51,6 +51,7 @@ pub struct BrainLog {
     pub process: Box<dyn Send>,
 }
 
+/// Given each event of the `brain` topic to hand to one subscriber.
 pub type BrainPush = Arc<dyn Fn(Value) + Send + Sync>;
 
 /// Starts the command with the time it prints from.
@@ -245,6 +246,7 @@ impl Inner {
 pub struct BrainFollower(Arc<Inner>);
 
 impl BrainFollower {
+    /// A follower of the brain with no subscribers and nothing running.
     pub fn new(options: BrainOptions) -> BrainFollower {
         BrainFollower(Arc::new(Inner {
             options,

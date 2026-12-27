@@ -13,6 +13,7 @@ package Synapse.Core.Docstring_Overrides is
    --  The node type of a comment when nothing says otherwise.
    Default_Comment_Type : constant String := "comment";
 
+   --  A node type name, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The bytes between the first `(` and the next `)`, `@` or whitespace.

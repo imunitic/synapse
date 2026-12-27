@@ -11,6 +11,7 @@ import type { RunEvent, WaitKind } from './executions.ts'
 export type QuestionAnswer =
   { kind: 'text'; text: string } | { kind: 'take' | 'yes' | 'no' | 'terminal' | 'withdrawn' }
 
+// A question a run asked, with its answer.
 export interface RunQuestion {
   // The sequence number of the event that asked it.
   sequence: number

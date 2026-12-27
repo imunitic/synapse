@@ -28,10 +28,13 @@ package Synapse.Brain.Base_Format is
 
    Header_Size : constant := 24;
 
+   --  A base that may be missing.
    package Base_Options is new Synapse.Core.Options (Base.Base);
 
+   --  A base, or nothing.
    subtype Maybe_Base is Base_Options.Option;
 
+   --  B as the bytes of its file.
    function To_Bytes (B : Base.Base) return String;
 
    --  The base in Bytes, or nothing when they are of another version, not

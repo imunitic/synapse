@@ -373,6 +373,7 @@ export const runReplyParamsSchema = z
     message: 'give either text or take',
   })
 
+// What a person tells a waiting run.
 export type RunReplyParams = z.infer<typeof runReplyParamsSchema>
 
 // The run that `run.pause` holds, `run.resume` lets go on and `run.continue` goes on with.

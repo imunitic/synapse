@@ -12,6 +12,7 @@ import {
   type Problem,
 } from './pipelines.ts'
 
+// The pipeline to draw for a run, or why none can be drawn.
 export type RunGraph =
   | {
       ok: true

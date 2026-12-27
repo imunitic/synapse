@@ -1,3 +1,5 @@
+// The row of tabs above the page.
+
 import { useEffect, useRef, useState, type Dispatch } from 'react'
 import { CloseIcon } from '../components/icons.tsx'
 import { listExecutions } from '../domain/executions.ts'

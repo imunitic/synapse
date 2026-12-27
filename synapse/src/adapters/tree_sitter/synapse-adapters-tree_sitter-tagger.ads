@@ -45,16 +45,20 @@ is
    type Predicate is
      (Directive, Equal, Not_Equal, Any_Of, Not_Any_Of, Unevaluable);
 
+   --  The kind of the predicate called Name.
    function Classify (Name : String) return Predicate;
 
+   --  Whether a tagger was made, or what was wrong with its query.
    type Create_Status is
      (Created, Query_Invalid,
       --  Every pattern of the query was disabled: it would match nothing, and
       --  that must not read as a file with no symbols.
       Predicate_Unsupported, Language_Rejected);
 
+   --  A compiled query with its parser, ready to tag files of one language.
    type Tagger is limited private;
 
+   --  Whether Create succeeded on T.
    function Is_Created (T : Tagger) return Boolean;
 
    --  Compiles Query_Text for Lang. Classification is the guesses a
@@ -70,10 +74,13 @@ is
       Status         :    out Create_Status) with
      Pre => not Is_Created (T) and then not Is_Null (Lang);
 
+   --  Tags with the spans of their names.
    package Located_Vectors renames Synapse.Ports.Extractor.Located_Vectors;
 
+   --  Why a file could not be tagged.
    type Tag_Error is (Not_Created, Not_Parsed);
 
+   --  The tags of a file, or why there are none to give.
    package Tag_Results is new Synapse.Core.Results
      (Tag_Vectors.Vector, Tag_Error);
 
@@ -83,6 +90,7 @@ is
    function Tag_File
      (T : in out Tagger; Source : String) return Tag_Results.Result;
 
+   --  The located tags of a file, or why there are none to give.
    package Located_Results is new Synapse.Core.Results
      (Located_Vectors.Vector, Tag_Error);
 

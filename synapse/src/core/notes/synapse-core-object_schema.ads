@@ -18,6 +18,7 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Core.Object_Schema is
 
+   --  The JSON values declarations and objects are given as.
    package JSON renames Synapse.Core.JSON;
 
    --  Every problem with Declared as an input declaration; empty when valid.

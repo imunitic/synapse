@@ -19,12 +19,14 @@ package Synapse.Core.Doctor is
 
    use Ada.Strings.Unbounded;
 
+   --  How one check came out, from fine to broken.
    type Status is (Ok, Warn, Fail);
 
    --  `ok`, `warn` or `FAIL`: upper case, so the one important line stands
    --  out.
    function Label (S : Status) return String;
 
+   --  One line of the report.
    type Check is record
       --  A short noun phrase, aligned in the report.
       Name   : Unbounded_String;
@@ -37,6 +39,7 @@ package Synapse.Core.Doctor is
       Value  : Unbounded_String;
    end record;
 
+   --  The checks, in the order they were made.
    package Check_Vectors is new Ada.Containers.Vectors (Positive, Check);
 
    --  1 when anything failed, else 0. A warning does not count: an absent
@@ -44,10 +47,12 @@ package Synapse.Core.Doctor is
    --  failed on it could not be used in a script.
    function Exit_Code (Checks : Check_Vectors.Vector) return Natural;
 
+   --  How many checks came out each way.
    type Counts is record
       Ok, Warn, Fail : Natural := 0;
    end record;
 
+   --  The totals over Checks.
    function Count (Checks : Check_Vectors.Vector) return Counts;
 
    --  The name of a check as a program refers to it: lower case, a space a

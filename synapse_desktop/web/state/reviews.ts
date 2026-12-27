@@ -23,6 +23,7 @@ const kept = new Map<string, ReviewComment[]>()
 const listeners = new Set<() => void>()
 let counter = 0
 
+// The review comments of a session or run.
 export function reviewOf(session: string): ReviewComment[] {
   return kept.get(session) ?? readAll()[session] ?? []
 }
@@ -41,11 +42,13 @@ function keep(session: string, comments: ReviewComment[]): void {
   for (const listener of listeners) listener()
 }
 
+// Adds a comment to the review.
 export function addComment(session: string, comment: Omit<ReviewComment, 'id'>): void {
   counter += 1
   keep(session, [...reviewOf(session), { ...comment, id: `${Date.now()}-${counter}` }])
 }
 
+// Changes the text of a comment.
 export function editComment(session: string, id: string, text: string): void {
   keep(
     session,
@@ -53,6 +56,7 @@ export function editComment(session: string, id: string, text: string): void {
   )
 }
 
+// Removes a comment.
 export function removeComment(session: string, id: string): void {
   keep(
     session,
@@ -60,6 +64,7 @@ export function removeComment(session: string, id: string): void {
   )
 }
 
+// Removes all comments of the review.
 export function clearReview(session: string): void {
   keep(session, [])
 }

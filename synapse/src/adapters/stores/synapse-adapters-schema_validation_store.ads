@@ -12,11 +12,13 @@ with Synapse.Ports.Variables;
 
 package Synapse.Adapters.Schema_Validation_Store is
 
+   --  The port this store implements and wraps.
    package Port renames Synapse.Ports.Store;
 
    --  The status of a write refused for not validating.
    Rejected : constant := 422;
 
+   --  A store that validates a note against its schema before writing it.
    type Validation_Store is limited new Port.Store with private;
 
    --  Vars says where the schemas (`SYNAPSE_CONTENT_ROOT`) and the
@@ -29,6 +31,7 @@ package Synapse.Adapters.Schema_Validation_Store is
       Clock : not null access Ports.Clock.Clock'Class)
       return Validation_Store;
 
+   --  The inner store's content of Node.
    overriding
    function Read
      (S : in out Validation_Store; Node : String) return Port.Maybe_Text;
@@ -49,9 +52,11 @@ package Synapse.Adapters.Schema_Validation_Store is
      (S : in out Validation_Store; Node, Content : String)
       return Port.Write_Result;
 
+   --  The inner store's nodes.
    overriding
    function List (S : in out Validation_Store) return Core.Text_Lists.Vector;
 
+   --  The inner store's hits for Query.
    overriding
    function Search
      (S : in out Validation_Store; Query : String)

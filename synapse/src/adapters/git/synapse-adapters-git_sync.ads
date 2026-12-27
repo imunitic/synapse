@@ -9,6 +9,7 @@ with Synapse.Ports.Store;
 
 package Synapse.Adapters.Git_Sync is
 
+   --  The port git is run through.
    package Runner renames Synapse.Ports.Process_Runner;
 
    --  Whoever changes a file of the vault holds the sync lock, from reading
@@ -18,12 +19,14 @@ package Synapse.Adapters.Git_Sync is
    --  this long.
    Lock_Stale_After : constant Duration := 60.0;
 
+   --  The path of the sync lock of the vault.
    function Lock_Path (Vault : String) return String;
 
    --  Whoever pulls or pushes holds the lock of the network all the time, so
    --  that only one is at it. Nobody who writes waits for it.
    Push_Stale_After : constant Duration := 180.0;
 
+   --  The path of the network lock of the vault.
    function Push_Lock_Path (Vault : String) return String;
 
    --  Up to Max_Tries attempts, 0.2 seconds apart, for a caller that is

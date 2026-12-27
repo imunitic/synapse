@@ -21,6 +21,7 @@ package Synapse.Pipeline.File_Locks is
    --  Lets go of the lock Item; No_Lock is left as it is.
    procedure Let_Go (Item : in out Lock);
 
+   --  Whether a lock is taken.
    type Lock_State is (Locked, Free, Unknown);
 
    --  Whether someone has the lock on the file at Path, this program

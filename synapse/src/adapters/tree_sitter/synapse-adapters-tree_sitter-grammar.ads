@@ -1,18 +1,20 @@
 with Synapse.Core.Results;
---  Loading a compiled tree-sitter grammar through a Library_Loader.
-
 with Synapse.Ports.Library_Loader;
 
+--  Loading a compiled tree-sitter grammar through a Library_Loader.
 package Synapse.Adapters.Tree_Sitter.Grammar with SPARK_Mode => Off is
 
+   --  Why a library gave no usable language.
    type Load_Error is
      (Library_Not_Found,
       Not_A_Library,
       Symbol_Not_Found,
       Abi_Unsupported);
 
+   --  A loaded language, or why there is none.
    package Load_Results is new Synapse.Core.Results (Language, Load_Error);
 
+   --  What Load_Language answers.
    subtype Load_Result is Load_Results.Result;
 
    --  Opens the shared library at Path, calls its Symbol function (such as

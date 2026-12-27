@@ -10,6 +10,7 @@ package Synapse.Hooks.Common is
 
    use Ada.Strings.Unbounded;
 
+   --  A text, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The hook payload, as much of it as any hook reads. A payload that
@@ -61,6 +62,7 @@ package Synapse.Hooks.Common is
       Remote    : Unbounded_String;
    end record;
 
+   --  A Namespace, or none.
    type Maybe_Namespace (Found : Boolean := False) is record
       case Found is
          when True =>
@@ -89,6 +91,8 @@ package Synapse.Hooks.Common is
    --  empty: absent provenance is not permission to write.
    function Index_Agrees (Index_Text : String; Ns : Namespace) return Boolean;
 
+   --  Index_Agrees for the `Index.md` of Ns in Vault; False when it cannot be
+   --  read.
    function Namespace_Matches (Vault : String; Ns : Namespace) return Boolean;
 
    --  `{"hookSpecificOutput":{"hookEventName":Event,"additionalContext":

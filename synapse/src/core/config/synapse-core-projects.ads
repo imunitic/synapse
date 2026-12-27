@@ -7,13 +7,16 @@ with Ada.Strings.Unbounded;
 
 package Synapse.Core.Projects is
 
+   --  One project's name and id prefix.
    type Project is record
       Name   : Ada.Strings.Unbounded.Unbounded_String;
       Prefix : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  Projects in file order.
    package Project_Vectors is new Ada.Containers.Vectors (Positive, Project);
 
+   --  The projects of a file.
    subtype Project_List is Project_Vectors.Vector;
 
    --  The pairs a file's text holds, in order. A blank line, a `#` line and

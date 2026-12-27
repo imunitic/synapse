@@ -1,3 +1,5 @@
+// Times and lengths of time as the pages write them.
+
 // A length of time in seconds as people write it: 90 as `1m 30s`, 1800 as `30m`.
 export function formatDuration(seconds: number): string {
   if (seconds <= 0) return '0s'

@@ -12,15 +12,20 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Pipeline.File_System is
 
+   --  What the program reads and writes of a file system.
    type File_System is limited interface;
 
+   --  A file's content, or nothing.
    subtype Maybe_Content is Synapse.Core.Optional_Text.Option;
 
+   --  A point in time, or none.
    package Time_Options is new Synapse.Core.Options (Ada.Calendar.Time);
 
+   --  Whether Path is a directory.
    function Is_Directory (F : File_System; Path : String) return Boolean
    is abstract;
 
+   --  Whether Path is an ordinary file.
    function Is_File (F : File_System; Path : String) return Boolean
    is abstract;
 

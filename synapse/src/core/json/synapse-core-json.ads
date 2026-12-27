@@ -17,6 +17,7 @@ package Synapse.Core.JSON with
   SPARK_Mode => Off
 is
 
+   --  The kind of a value.
    type Kind is
      (JSON_Null, JSON_Boolean, JSON_Integer, JSON_Float, JSON_Number_String,
       JSON_String, JSON_Array, JSON_Object);
@@ -26,13 +27,16 @@ is
 
    Null_Value : constant Value;
 
+   --  The elements of an array.
    type Value_Array is array (Positive range <>) of Value;
 
+   --  One member of an object.
    type Member is record
       Key  : Ada.Strings.Unbounded.Unbounded_String;
       Item : Value;
    end record;
 
+   --  The members of an object.
    type Member_Array is array (Positive range <>) of Member;
 
    --  Nesting limit of arrays and objects, enforced by Parse.
@@ -42,10 +46,13 @@ is
    --  Construction
    ---------------------------------------------------------------------------
 
+   --  A boolean value.
    function Make_Boolean (B : Boolean) return Value;
 
+   --  An integer value.
    function Make_Integer (I : Long_Long_Integer) return Value;
 
+   --  A float value.
    function Make_Float (F : Long_Float) return Value with
      Pre => F'Valid;
 
@@ -54,9 +61,11 @@ is
    function Make_Number_String (Text : String) return Value with
      Pre => Text'Length > 0;
 
+   --  A string value.
    function Make_String (S : String) return Value with
      Pre => S'Last < Positive'Last and then UTF8.Is_Valid (S);
 
+   --  An array of Items, in order.
    function Make_Array (Items : Value_Array) return Value;
 
    --  A repeated key replaces the earlier member's value, in place.
@@ -66,14 +75,18 @@ is
    --  Inspection
    ---------------------------------------------------------------------------
 
+   --  The kind of V.
    function Kind_Of (V : Value) return Kind;
 
+   --  The value of a boolean.
    function As_Boolean (V : Value) return Boolean with
      Pre => Kind_Of (V) = JSON_Boolean;
 
+   --  The value of an integer.
    function As_Integer (V : Value) return Long_Long_Integer with
      Pre => Kind_Of (V) = JSON_Integer;
 
+   --  The value of a float.
    function As_Float (V : Value) return Long_Float with
      Pre => Kind_Of (V) = JSON_Float;
 
@@ -85,6 +98,7 @@ is
    function Length (V : Value) return Natural with
      Pre => Kind_Of (V) in JSON_Array | JSON_Object;
 
+   --  The element at Index, counted from 1.
    function Element (V : Value; Index : Positive) return Value with
      Pre => Kind_Of (V) = JSON_Array and then Index <= Length (V);
 
@@ -92,9 +106,11 @@ is
    --  array is one.
    function Is_String_List (V : Value) return Boolean;
 
+   --  Whether the object has a member named Key.
    function Has_Member (V : Value; Key : String) return Boolean with
      Pre => Kind_Of (V) = JSON_Object;
 
+   --  The value of the member named Key.
    function Member_Value (V : Value; Key : String) return Value with
      Pre => Kind_Of (V) = JSON_Object and then Has_Member (V, Key);
 
@@ -102,6 +118,7 @@ is
    function Member_Key (V : Value; Index : Positive) return String with
      Pre => Kind_Of (V) = JSON_Object and then Index <= Length (V);
 
+   --  The value of the Index-th member in source order.
    function Member_At (V : Value; Index : Positive) return Value with
      Pre => Kind_Of (V) = JSON_Object and then Index <= Length (V);
 
@@ -113,10 +130,12 @@ is
    --  Parsing and writing
    ---------------------------------------------------------------------------
 
+   --  What made a text not parse.
    type Parse_Error_Kind is
      (Unexpected_Character, Unexpected_End, Invalid_Escape, Invalid_UTF8,
       Invalid_Number, Trailing_Data, Too_Deep);
 
+   --  A parsed value, or what is wrong and where.
    type Parse_Result (Ok : Boolean := False) is record
       case Ok is
          when True =>

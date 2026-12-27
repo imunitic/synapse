@@ -30,6 +30,7 @@ interface Entry {
   stamp: string
 }
 
+// The code indexes of the repositories the app looks at, and the refreshes it runs.
 export interface CodeIndexes {
   // How the index of each folder's repository stands, in the order asked.
   states(
@@ -84,6 +85,7 @@ function lastLine(text: string): string | null {
   return text.trim().split(/\r?\n/).at(-1)?.trim() || null
 }
 
+// The code indexes as one host keeps them, with no refresh running yet.
 export function createCodeIndexes(): CodeIndexes {
   // By the real path of the repository's top folder: the refreshes that run, and why the last one
   // failed.

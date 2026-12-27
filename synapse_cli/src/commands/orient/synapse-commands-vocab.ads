@@ -1,14 +1,14 @@
---  The vocabulary of a grouping of a repository's files, out of the tags
---  cache: the words each group's symbols use, the words that tell a group by
---  the repository's own names, and the groups with nothing parsed. `index
---  refresh` gives the first and the last to the gate that flags clusters to
---  merge.
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Strings.Hash;
 
 with Synapse.Adapters.Tags_Cache;
 with Synapse.Core.Clustering;
 
+--  The vocabulary of a grouping of a repository's files, out of the tags
+--  cache: the words each group's symbols use, the words that tell a group by
+--  the repository's own names, and the groups with nothing parsed. `index
+--  refresh` gives the first and the last to the gate that flags clusters to
+--  merge.
 package Synapse.Commands.Vocab is
 
    --  The `groupwords.tsv` table in memory, `group<TAB>word<TAB>count`
@@ -21,6 +21,7 @@ package Synapse.Commands.Vocab is
       Cache         : in out Synapse.Adapters.Tags_Cache.Cache;
       Path_To_Group :        Core.Clustering.Path_To_Key.Map) return String;
 
+   --  A set of symbol names.
    package Name_Sets is new Ada.Containers.Indefinite_Hashed_Sets
      (String, Ada.Strings.Hash, "=");
 

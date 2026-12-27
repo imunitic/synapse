@@ -29,8 +29,10 @@ const listSchema = z.object({
   settings: z.array(settingSchema),
 })
 
+// One setting of Synapse's configuration.
 export type SynapseSetting = z.infer<typeof settingSchema>
 
+// The settings and the files they are read from and written to.
 export interface SynapseSettings {
   // The file read, and the one a new setting is written to.
   read: string | null
@@ -135,6 +137,7 @@ const GROUPS: Record<string, SettingsGroup> = {
   SYNAPSE_PERSONALITY_EVICT: 'brain',
 }
 
+// The group of the settings page a key belongs to.
 export function groupOf(key: string): SettingsGroup {
   return GROUPS[key] ?? 'graph'
 }

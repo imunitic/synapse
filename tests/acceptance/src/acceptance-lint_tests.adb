@@ -50,7 +50,7 @@ package body Acceptance.Lint_Tests is
       In_Fence : Boolean := False;
       Number   : Natural := 0;
    begin
-      for Item of Lines (Read_File (Checkout & "/docs/synapse/cli.md")) loop
+      for Item of Lines (Read_File (Checkout & "/docs/cli/cli.md")) loop
          Number := Number + 1;
          declare
             Line : constant String := Without_Return (To_String (Item));
@@ -505,7 +505,7 @@ package body Acceptance.Lint_Tests is
    begin
       Register_Routine
         (T, The_Cli_Reference_Keeps_Every_Fence_On_Its_Own_Line'Access,
-         "docs/synapse/cli.md keeps every fence on its own line");
+         "docs/cli/cli.md keeps every fence on its own line");
       Register_Routine
         (T, No_Shipped_Sh_Hook_Calls_Mktemp_Bare'Access,
          "no shipped .sh hook calls mktemp without a template");

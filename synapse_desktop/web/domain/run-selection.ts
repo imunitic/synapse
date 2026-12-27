@@ -23,6 +23,7 @@ export interface SelectionFields {
   efforts: readonly string[] | null
 }
 
+// Which of the model and effort fields can be set, given the chosen harness.
 export function selectionFields(draft: SelectionDraft): SelectionFields {
   if (draft.harness === null) return { modelEnabled: false, effortEnabled: false, efforts: null }
   return {

@@ -28,12 +28,16 @@ package Synapse.Adapters.Tree_Sitter.Docstring_Pairs with
   SPARK_Mode => Off
 is
 
+   --  One comment run and the declaration below it.
    subtype Pair is Synapse.Ports.Docstring_Pairs.Pair;
 
+   --  The pairs of one file.
    package Pair_Vectors renames Synapse.Ports.Docstring_Pairs.Pair_Vectors;
 
+   --  Why a source could not be paired.
    type Pair_Error is (Language_Rejected, Not_Parsed);
 
+   --  The pairs, or why there are none to give.
    package Pair_Results is new Synapse.Core.Results
      (Pair_Vectors.Vector, Pair_Error);
 

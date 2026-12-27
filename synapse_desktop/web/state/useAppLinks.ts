@@ -15,6 +15,7 @@ export type LinkMessage =
 
 type Shown = Extract<LinkOutcome, { kind: 'show' }>
 
+// What the app shows about links that arrive.
 export interface AppLinks {
   message: LinkMessage | null
   // Shows what waits, in place of every dialog that is open.
@@ -73,6 +74,7 @@ function showIt(
   return notice === undefined ? null : { kind: 'problem', message: notice }
 }
 
+// Opens the page of each link that arrives, or says why it cannot.
 export function useAppLinks(dispatch: Dispatch<Action>): AppLinks {
   const { state: config } = useConfig()
   const loading = config.status === 'loading'

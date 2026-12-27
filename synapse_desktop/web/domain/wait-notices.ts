@@ -3,6 +3,7 @@
 
 import { waitingFor, type ExecutionSummary } from './executions.ts'
 
+// A notification that a run waits.
 export interface WaitNotice {
   // What makes this wait this one: the run and when it started waiting.
   key: string

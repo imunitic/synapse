@@ -1,3 +1,5 @@
+// Where the app starts: what has to be in place before the first drawing, then the drawing.
+
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'

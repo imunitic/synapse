@@ -12,6 +12,7 @@ with Synapse.Ports.Extractor;
 --  scripted one for a test.
 package Synapse.Ports.Extractor_Factory is
 
+   --  What an extractor is configured with.
    type Settings is record
       Registry     : Core.Grammar_Registry.Registry;
       Grammars_Dir : Ada.Strings.Unbounded.Unbounded_String;
@@ -23,6 +24,7 @@ package Synapse.Ports.Extractor_Factory is
       Override_Dir : Core.Grammar_Registry.Maybe_Text;
    end record;
 
+   --  Anything that hands out extractors.
    type Factory is limited interface;
 
    --  The extractor configured with S. It belongs to the factory and stays

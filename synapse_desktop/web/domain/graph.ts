@@ -47,6 +47,7 @@ export function fitText(
   return text.slice(0, low).trimEnd() + '…'
 }
 
+// A step, or End, in the drawing of a pipeline.
 export interface GraphNode {
   name: string
   // The End marker is not a step.
@@ -64,12 +65,14 @@ export interface GraphNode {
   width: number
 }
 
+// The line from one step to the next declared one.
 export interface GraphFlow {
   x1: number
   x2: number
   y: number
 }
 
+// An edge drawn as an arc.
 export interface GraphArc {
   // The edge's position in the description, which is its position in a run's `fired`.
   edgeIndex: number
@@ -93,6 +96,7 @@ export interface GraphCatch {
   taken: boolean
 }
 
+// The drawing of a pipeline.
 export interface Graph {
   // Where the drawing starts along the row: below zero when a label reaches past the margin there.
   left: number

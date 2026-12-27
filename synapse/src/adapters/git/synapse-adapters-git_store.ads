@@ -11,6 +11,7 @@ with Synapse.Ports.Store;
 
 package Synapse.Adapters.Git_Store is
 
+   --  The port this store implements and wraps.
    package Port renames Synapse.Ports.Store;
 
    --  How a push gets started in the background. The command line provides
@@ -18,9 +19,11 @@ package Synapse.Adapters.Git_Store is
    --  runner, which waits for what it runs.
    type Pusher_Spawner is limited interface;
 
+   --  Starts a background push of the vault at Vault, without waiting for it.
    procedure Spawn_Pusher (S : in out Pusher_Spawner; Vault : String)
    is abstract;
 
+   --  A store that commits every write of the store it wraps.
    type Git_Store is limited new Port.Store with private;
 
    --  Push_Every is how many commits ahead of the upstream make a push due,
@@ -36,6 +39,7 @@ package Synapse.Adapters.Git_Store is
       Spawner    : access Pusher_Spawner'Class := null;
       Lock       : access constant Dir_Lock.Lock := null) return Git_Store;
 
+   --  The inner store's content of Node.
    overriding
    function Read (S : in out Git_Store; Node : String) return Port.Maybe_Text;
 
@@ -49,9 +53,11 @@ package Synapse.Adapters.Git_Store is
    function Write
      (S : in out Git_Store; Node, Content : String) return Port.Write_Result;
 
+   --  The inner store's nodes.
    overriding
    function List (S : in out Git_Store) return Core.Text_Lists.Vector;
 
+   --  The inner store's hits for Query.
    overriding
    function Search
      (S : in out Git_Store; Query : String) return Port.Hit_Vectors.Vector;

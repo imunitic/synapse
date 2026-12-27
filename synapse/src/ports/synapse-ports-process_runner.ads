@@ -15,6 +15,7 @@ package Synapse.Ports.Process_Runner is
 
    Largest_Output : constant := 64 * 1024 * 1024;
 
+   --  How a program is run.
    type Options is record
       --  The directory to run in; empty runs in the current one.
       Cwd       : Unbounded_String;
@@ -25,6 +26,7 @@ package Synapse.Ports.Process_Runner is
       Stdin     : Unbounded_String;
    end record;
 
+   --  What a program that ran left behind.
    type Result is record
       --  A program killed by a signal reports 128 plus the signal where the
       --  system says which.
@@ -33,9 +35,11 @@ package Synapse.Ports.Process_Runner is
       Errors    : Unbounded_String;
    end record;
 
+   --  Whether the program exited with code 0.
    function Succeeded (R : Result) return Boolean
    is (R.Exit_Code = 0);
 
+   --  Anything that can run a program.
    type Runner is limited interface;
 
    --  Runs Program with Args (not the program's own name) and waits for it. A

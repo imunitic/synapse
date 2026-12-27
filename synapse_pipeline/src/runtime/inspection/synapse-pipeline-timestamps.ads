@@ -7,6 +7,7 @@ with Synapse.Core.Options;
 
 package Synapse.Pipeline.Timestamps is
 
+   --  A time, or none.
    package Time_Options is new Synapse.Core.Options (Ada.Calendar.Time);
 
    --  The time Text says: a date, a `T`, a time of day in whole seconds and

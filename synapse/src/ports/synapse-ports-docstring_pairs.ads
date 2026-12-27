@@ -26,12 +26,14 @@ package Synapse.Ports.Docstring_Pairs is
       Decl_End_Line        : Positive;
    end record;
 
+   --  The pairs of one file, in source order.
    package Pair_Vectors is new Ada.Containers.Vectors (Positive, Pair);
 
    --  No_Grammar: nothing registered or usable for the extension. Failed: a
    --  grammar that would not parse the file.
    type Finding_Kind is (No_Grammar, Failed, Found);
 
+   --  What was found for one file.
    type Finding (Kind : Finding_Kind := No_Grammar) is record
       case Kind is
          when Found =>

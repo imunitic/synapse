@@ -3,16 +3,19 @@
 
 import type { FileDiff } from './unified-diff.ts'
 
+// A changed file whose diff was asked for.
 export type Opened =
   | { path: string; status: 'read'; diff: FileDiff }
   // The answer had no patch.
   | { path: string; status: 'gone' }
   | { path: string; status: 'failed'; message: string }
 
+// The answer for a file that was read, or gone when there is no diff.
 export function openedWith(path: string, diff: FileDiff | null): Opened {
   return diff === null ? { path, status: 'gone' } : { path, status: 'read', diff }
 }
 
+// What a changed file's row says in place of its diff.
 export interface OpenedNote {
   text: string
   // Whether it is an error, after which the file can be read once more.

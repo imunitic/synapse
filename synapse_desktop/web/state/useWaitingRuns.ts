@@ -1,3 +1,5 @@
+// Which of some runs wait for a person.
+
 import { useEffect, useMemo, useState } from 'react'
 import { readSummary, waitingFor } from '../domain/executions.ts'
 import { transport } from '../transport/index.ts'

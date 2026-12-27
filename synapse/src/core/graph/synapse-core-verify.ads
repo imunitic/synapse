@@ -29,6 +29,7 @@ package Synapse.Core.Verify is
       Sources_Gone,
       Hashing_Failed, Content_Changed);
 
+   --  Whether a node is stale and why; for gone sources, which ones.
    type Staleness (Kind : Staleness_Kind := Clean) is record
       case Kind is
          when Sources_Gone =>
@@ -64,6 +65,7 @@ package Synapse.Core.Verify is
       Digest : Unbounded_String;
    end record;
 
+   --  The `grounded_in` entries of a node.
    package Grounding_Vectors is new Ada.Containers.Vectors
      (Positive, Grounding);
 
@@ -72,8 +74,10 @@ package Synapse.Core.Verify is
       First, Last : Positive;
    end record;
 
+   --  A line range, or none.
    package Maybe_Range_Options is new Synapse.Core.Options (Line_Range);
 
+   --  What a range lookup returns.
    subtype Maybe_Range is Maybe_Range_Options.Option;
 
    --  The range a grounding records: none when it is not `first-last`, has a

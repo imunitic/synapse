@@ -57,6 +57,7 @@ package Synapse.Pipeline.Record_Escalations is
    --  watching the run's progress. Id is the run's execution id.
    type Listener is limited interface;
 
+   --  The run Id has started to wait for Wait.
    procedure Asked (L : in out Listener; Wait : Waits.Wait; Id : String)
    is abstract;
 
@@ -66,6 +67,7 @@ package Synapse.Pipeline.Record_Escalations is
    --  Whether the process with the id Pid is still there.
    type Liveness is access function (Pid : Positive) return Boolean;
 
+   --  Reaches a person through the run's record.
    type Record_Escalation
      (Recorder : not null access Recorders.Recorder;
       Store    : not null access Registry_Store.Store'Class;
@@ -108,24 +110,31 @@ package Synapse.Pipeline.Record_Escalations is
       Turns      : Natural := 0;
    end record;
 
+   --  Puts Wait in the record and reads the reply every Poll until there is
+   --  one or the wait limit passes.
    overriding
    function Ask
      (E : in out Record_Escalation; Wait : Waits.Wait)
       return Escalations.Reply;
 
+   --  Puts Wait in the record without waiting.
    overriding
    procedure Put (E : in out Record_Escalation; Wait : Waits.Wait);
 
+   --  What the reply says so far; Not_Yet when there is nothing to act on.
    overriding
    function Reply_So_Far
      (E : in out Record_Escalation) return Escalations.Reply;
 
+   --  Removes the wait and its reply without an answer.
    overriding
    procedure Withdraw (E : in out Record_Escalation);
 
+   --  Says Reason in the attention and watches the attached session on.
    overriding
    procedure Not_A_Result (E : in out Record_Escalation; Reason : String);
 
+   --  Tells the attached terminal that the result is taken.
    overriding
    procedure Result_Taken (E : in out Record_Escalation);
 

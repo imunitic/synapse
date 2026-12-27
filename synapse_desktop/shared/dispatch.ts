@@ -24,10 +24,13 @@ export class HostError extends Error {
   }
 }
 
+// Answers one message.
 export type Handler<N extends MessageName> = (params: Params<N>) => Promise<Result<N>> | Result<N>
 
+// The handlers a host has, by message name.
 export type Handlers = { [N in MessageName]?: Handler<N> }
 
+// What a host serves on a Link.
 export interface ServeOptions {
   handlers: Handlers
   capabilities: Capabilities
@@ -49,6 +52,7 @@ export interface ServeOptions {
   report?: (error: unknown) => void
 }
 
+// A host's end of one Link.
 export interface Connection {
   // Tells the clients subscribed to the topic. An event of a topic that has a cursor goes with it.
   publish(topic: Topic, data: unknown, cursor?: Cursor): void
@@ -58,6 +62,7 @@ export interface Connection {
   close(): void
 }
 
+// Answers the requests and subscriptions of a Link until it closes.
 export function serve(link: HostLink, options: ServeOptions): Connection {
   const subscribed = new Set<Topic>()
   // What each subscription started, to be ended with it.

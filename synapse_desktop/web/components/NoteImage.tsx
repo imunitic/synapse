@@ -21,6 +21,7 @@ function failureReason(error: unknown): string {
   return (error as { code?: unknown }).code === 'too_large' ? 'image too large' : 'image not found'
 }
 
+// A picture a note's text names, read from the vault; a click shows it large.
 export function NoteImage({
   notePath,
   address,

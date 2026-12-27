@@ -23,6 +23,7 @@ import { RefreshButton } from './RefreshButton.tsx'
 
 type Read = Awaited<ReturnType<typeof readViewCard>> | { status: 'loading' }
 
+// A Home card of a view or a report of the vault, read again when the vault changes.
 export function VaultResultCard({
   card,
   onOpen,

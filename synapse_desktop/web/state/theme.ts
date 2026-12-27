@@ -34,14 +34,17 @@ function apply(): void {
   for (const listener of listeners) listener(theme)
 }
 
+// The theme the person chose.
 export function currentThemeChoice(): ThemeChoice {
   return choice
 }
 
+// The theme that shows.
 export function currentTheme(): Theme {
   return resolveTheme(choice, systemPrefersLight())
 }
 
+// Applies the stored choice and follows the system's theme.
 export function startTheme(): void {
   choice = parseTheme(stored())
   apply()
@@ -52,6 +55,7 @@ export function startTheme(): void {
   }
 }
 
+// Applies a choice and stores it.
 export function setTheme(next: ThemeChoice): void {
   choice = next
   apply()

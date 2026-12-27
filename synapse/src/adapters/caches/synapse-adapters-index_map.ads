@@ -23,6 +23,7 @@ package Synapse.Adapters.Index_Map is
       --  There is a file, and it could not be opened.
       Unreadable);
 
+   --  An open reverse index.
    type Map is limited private;
 
    --  The index at Path. A missing, unreadable, damaged or other-version file
@@ -32,8 +33,10 @@ package Synapse.Adapters.Index_Map is
    --  JSON index included.
    procedure Open (M : in out Map; Path : String);
 
+   --  Releases the file the map was opened from.
    procedure Close (M : in out Map);
 
+   --  Why the file was not used.
    function Discarded (M : Map) return Issue;
 
    --  Whether a readable index was opened: not for a missing or empty file.
@@ -41,12 +44,16 @@ package Synapse.Adapters.Index_Map is
 
    --  The number of paths with an owner, of nodes, and of unassigned paths.
    function Count (M : Map) return Natural;
+   --  The number of nodes that claim a path.
    function Node_Count (M : Map) return Natural;
+   --  The number of paths no node claims.
    function Unassigned_Count (M : Map) return Natural;
 
+   --  A list of node names, or none.
    package Maybe_Nodes_Options is new Synapse.Core.Options
      (Core.Text_Lists.Vector);
 
+   --  What Nodes_For finds.
    subtype Maybe_Nodes is Maybe_Nodes_Options.Option;
 
    --  The nodes that claim a path, ascending. None is ordinary: the path is
@@ -54,6 +61,7 @@ package Synapse.Adapters.Index_Map is
    --  lives.
    function Nodes_For (M : in out Map; Path : String) return Maybe_Nodes;
 
+   --  The listed paths no node claims.
    function Unassigned (M : in out Map) return Core.Text_Lists.Vector;
 
    --  The name of every node that claims a path, ascending.

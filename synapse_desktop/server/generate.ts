@@ -15,6 +15,7 @@ import { sendInput } from './stdin.ts'
 const TIMEOUT_MS = 180_000
 const MAX_OUTPUT_BYTES = 1024 * 1024
 
+// One headless session of a harness.
 export interface AgentRun {
   // Variables set in the app, over those the server has.
   env?: Record<string, string>
@@ -33,11 +34,15 @@ export interface AgentRun {
   onLine?: (line: string) => void
 }
 
+// Runs a headless session and gives its exit code and output.
 export type AgentRunner = (run: AgentRun) => Promise<CliResult>
 
+// A skill or reference the prompt is made from is not installed where the program is.
 export class SkillNotFound extends Error {}
+// The agent gave no usable text, or the skill it is told from has an unknown layout.
 export class GenerationFailed extends Error {}
 
+// The program a session is started with, and what it is given.
 export interface AgentCommand {
   program: string
   args: string[]
@@ -219,7 +224,7 @@ export interface SchemaReference {
 }
 
 // The reference pages of the installed \`synapse\` package, in its \`reference\` folder; in this
-// checkout they are in \`docs/synapse\`, two folders up from the package. The example is the shipped
+// checkout they are in \`docs/cli\`, two folders up from the package. The example is the shipped
 // task note schema.
 export async function findSchemaReference(
   env: Record<string, string | undefined>,
@@ -230,7 +235,7 @@ export async function findSchemaReference(
       join(root, 'schema', 'vault-task-note', 'v1.synapse'),
       'utf8',
     ).catch(() => null)
-    for (const folder of [join(root, 'reference'), join(root, '..', '..', 'docs', 'synapse')]) {
+    for (const folder of [join(root, 'reference'), join(root, '..', '..', 'docs', 'cli')]) {
       const read = (name: string) => readFile(join(folder, name), 'utf8').catch(() => null)
       const noteSchema = await read('synapse-note-schema.md')
       const rules = await read('synapse-schema-rules.md')
@@ -280,6 +285,7 @@ export function systemFor(request: GenerateRequest, skill: string): string {
   return `You write definition files for synapse-pipeline. Write ${wanted}\n\n${REPLY_RULES}${revising}\n\n${referenceFrom(skill)}`
 }
 
+// The prompt asking for a new definition, or for a change to the current text.
 export function promptFor(request: GenerateRequest): string {
   const lines =
     request.current === undefined
@@ -311,6 +317,7 @@ export function textOf(answer: string): string {
   return `${(fenced?.[1] ?? trimmed).trim()}\n`
 }
 
+// The text the agent writes for the request.
 export async function generateText(
   request: GenerateRequest,
   deps: {

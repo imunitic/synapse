@@ -245,7 +245,7 @@ describe('what the agent is given for a schema', () => {
     await mkdir(join(pkg, 'schema', 'vault-task-note'), { recursive: true })
     await writeFile(join(pkg, 'schema', 'vault-task-note', 'v1.synapse'), reference.example)
     const env = { SYNAPSE_CONTENT_ROOT: pkg, PATH: '' }
-    const docs = join(dir, 'docs', 'synapse')
+    const docs = join(dir, 'docs', 'cli')
     await mkdir(docs, { recursive: true })
     await writeFile(join(docs, 'synapse-note-schema.md'), 'docs page')
     await writeFile(join(docs, 'synapse-schema-rules.md'), 'docs rules')

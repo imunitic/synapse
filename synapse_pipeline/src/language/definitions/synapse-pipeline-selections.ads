@@ -14,6 +14,8 @@ with Synapse.Pipeline.Harnesses;
 
 package Synapse.Pipeline.Selections is
 
+   --  What a run was started with in place of each step's harness, model and
+   --  effort.
    type Selection (Chosen : Boolean := False) is record
       case Chosen is
          when True =>
@@ -28,6 +30,7 @@ package Synapse.Pipeline.Selections is
 
    No_Selection : constant Selection := (Chosen => False);
 
+   --  A selection, or why the choices are refused.
    package Selection_Results is new Synapse.Core.Results
      (Selection, Ada.Strings.Unbounded.Unbounded_String);
 

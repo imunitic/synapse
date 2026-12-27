@@ -46,6 +46,7 @@ package Synapse.Brain.Base is
       Topic : Unbounded_String;
    end record;
 
+   --  Pointers in the order they were put in.
    package Pointer_Vectors is new Ada.Containers.Vectors (Positive, Pointer);
 
    --  How often a trigger showed something, and how often that was then used.
@@ -62,6 +63,7 @@ package Synapse.Brain.Base is
       Topic   : Unbounded_String;
    end record;
 
+   --  A list of leftover triggers.
    package Leftover_Vectors is new Ada.Containers.Vectors (Positive, Leftover);
 
    --  Target was shown because of the trigger.
@@ -70,12 +72,15 @@ package Synapse.Brain.Base is
       Target     : Unbounded_String;
    end record;
 
+   --  A list of firings.
    package Firing_Vectors is new Ada.Containers.Vectors (Positive, Firing);
 
+   --  The words that were already there, by fragment id.
    package Waiting_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps
        (String, Core.Text_Lists.Set, "=" => Core.Text_Lists.Sets."=");
 
+   --  An episode as the base follows it.
    type Episode is record
       --  The ordinal of the last entry that showed the episode at work.
       Last : Natural := 0;
@@ -132,6 +137,7 @@ package Synapse.Brain.Base is
       Other  : Unbounded_String;
    end record;
 
+   --  Contradictions in the order they were found.
    package Contradiction_Vectors is new
      Ada.Containers.Vectors (Positive, Contradiction);
 
@@ -148,17 +154,20 @@ package Synapse.Brain.Base is
          when Layers.Experience => Of_Experience,
          when Layers.Intentions => Of_Intention);
 
+   --  One thing that holds a word.
    type Holder is record
       Kind  : Holder_Kind := Of_Fragment;
       Id    : Unbounded_String;
       Place : Natural := 0;
    end record;
 
+   --  An order of holders, so that they can be kept in a set.
    function "<" (Left, Right : Holder) return Boolean is
      (if Left.Kind /= Right.Kind then Left.Kind < Right.Kind
       elsif Left.Place /= Right.Place then Left.Place < Right.Place
       else Left.Id < Right.Id);
 
+   --  A set of the holders of one word.
    package Holder_Sets is new Ada.Containers.Ordered_Sets (Holder);
 
    --  A word in the table of words. The hash comes first in the order, so
@@ -168,41 +177,57 @@ package Synapse.Brain.Base is
       Word : Unbounded_String;
    end record;
 
+   --  The order of the table of words.
    function "<" (Left, Right : Word_Key) return Boolean is
      (Interfaces."<" (Left.Hash, Right.Hash)
       or else
         (Interfaces."=" (Left.Hash, Right.Hash)
          and then Left.Word < Right.Word));
 
+   --  A date by origin.
    package Last_Sleep_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Unbounded_String);
+   --  Fragments by id.
    package Fragment_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Fragments.Fragment);
+   --  What happened to each fragment, by id.
    package Past_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Past);
+   --  Severities by id.
    package Pin_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Severity);
+   --  Sets of episodes by locator.
    package Opener_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps
        (String, Core.Text_Lists.Set, "=" => Core.Text_Lists.Sets."=");
+   --  Intakes by locator.
    package Intake_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Intake);
+   --  Sets of fragment ids by fragment id.
    package Link_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps
        (String, Core.Text_Lists.Set, "=" => Core.Text_Lists.Sets."=");
+   --  Experiences by id.
    package Experience_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Experiences.Experience);
+   --  Intentions by id.
    package Intention_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Intentions.Intention);
+   --  The uses of each experience, by its id.
    package Act_Maps renames Experiences.Act_Maps;
+   --  Counts by trigger id.
    package Count_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Count);
+   --  Items of the source by locator.
    package Item_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Source.Item);
+   --  Episodes by their id.
    package Episode_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Episode);
+   --  A number by word.
    package Word_Counts is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Natural);
+   --  What holds each word.
    package Word_Maps is new
      Ada.Containers.Ordered_Maps
        (Word_Key, Holder_Sets.Set, "=" => Holder_Sets."=");
@@ -212,6 +237,7 @@ package Synapse.Brain.Base is
    Max_Episodes  : constant := 50;
    Max_Gaps      : constant := 100;
 
+   --  What the brain knows at one point of the record.
    type Base is record
       --  How many bytes of the record are worked in, and the ordinal of the
       --  last entry there.
@@ -298,6 +324,7 @@ package Synapse.Brain.Base is
          when Layers.Experience => B.Experiences.Contains (Id),
          when Layers.Intentions => B.Intentions.Contains (Id));
 
+   --  The fragment that is in the layer K under Id.
    function Get
      (B : Base; K : Layers.Layer_Kind; Id : String) return Fragments.Fragment
    is

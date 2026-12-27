@@ -35,6 +35,7 @@ export function notePathProblem(path: string): string | null {
   return null
 }
 
+// What changing a note runs and reads with.
 export interface EditDeps {
   run: CliRunner
   config: AppConfig
@@ -93,6 +94,8 @@ export function touchedElsewhere(
   return [...moved].sort((a, b) => a.localeCompare(b))
 }
 
+// Has an agent change the note and gives its text before and after; refused when the note is
+// unchanged.
 export async function editNote(
   deps: EditDeps,
   path: string,

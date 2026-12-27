@@ -51,6 +51,7 @@ impl Sandbox {
         ])
     }
 
+    /// The folder that holds the copy of the definitions.
     pub fn path(&self) -> &Path {
         self.root.path()
     }

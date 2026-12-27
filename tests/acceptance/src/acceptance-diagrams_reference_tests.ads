@@ -1,7 +1,7 @@
 with AUnit;
 with AUnit.Test_Cases;
 
---  docs/synapse/generate-diagrams.sh: the .mmd to .png renderer and its
+--  docs/generate-diagrams.sh: the .mmd to .png renderer and its
 --  --check mode.
 package Acceptance.Diagrams_Reference_Tests is
 

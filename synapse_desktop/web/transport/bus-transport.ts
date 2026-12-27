@@ -56,6 +56,7 @@ import { usageEventSchema, type UsageEvent } from '../../shared/usage.ts'
 // How many commits the Git tab asks for at a time.
 const COMMIT_PAGE = 50
 
+// The Transport over the bus: each method, as `Transport` describes it, is a call to the host.
 export class BusTransport implements Transport {
   private readonly get: () => Bus
 

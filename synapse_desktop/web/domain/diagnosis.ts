@@ -16,6 +16,7 @@ const HARNESS_KEYS: Record<Harness, string> = {
 // when it could not be made, and then nothing is held back for it.
 export type Availability = 'installed' | 'missing' | 'unknown'
 
+// Which harnesses the diagnosis found; all unknown when there is no diagnosis.
 export function harnessAvailability(diagnosis: Diagnosis | null): Record<Harness, Availability> {
   const result: Record<Harness, Availability> = {
     Claude: 'unknown',
@@ -42,6 +43,7 @@ export function effectiveHarness(
   return HARNESS_LIST.find((h) => availability[h] === 'installed') ?? chosen ?? 'Claude'
 }
 
+// A command that installs something that is missing.
 export interface Install {
   label: string
   command: string
@@ -59,12 +61,14 @@ export const PIPELINE_INSTALL: Install = {
   command: 'npm install -g @imunitic/synapse-pipeline',
 }
 
+// A way to put a finding right.
 export type Fix =
   // A page of the settings that puts it right.
   | { kind: 'settings'; section: 'vault' | 'integrations'; label: string }
   // A command to run in a terminal, which the person is shown and can copy.
   | { kind: 'command'; label: string; command: string }
 
+// A finding of the diagnosis that the person is told about.
 export interface Attention {
   key: string
   severity: 'error' | 'warning'

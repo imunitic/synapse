@@ -72,6 +72,7 @@ pub fn split_paths(value: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The folders as one `PATH` value, with the separator of the system.
 pub fn join_paths<S: AsRef<str>>(parts: &[S]) -> String {
     parts
         .iter()

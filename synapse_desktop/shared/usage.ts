@@ -42,7 +42,11 @@ export const usageReadingSchema = z.object({
 
 export const usageEventSchema = z.object({ readings: z.array(usageReadingSchema) })
 
+// How a reading of usage went.
 export type UsageState = z.infer<typeof usageStateSchema>
+// One limit of a harness.
 export type UsageWindow = z.infer<typeof usageWindowSchema>
+// The usage of one harness.
 export type UsageReading = z.infer<typeof usageReadingSchema>
+// The readings of all harnesses, as published.
 export type UsageEvent = z.infer<typeof usageEventSchema>

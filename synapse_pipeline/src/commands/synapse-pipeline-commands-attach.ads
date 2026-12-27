@@ -16,6 +16,8 @@
 
 package Synapse.Pipeline.Commands.Attach is
 
+   --  Runs `synapse-pipeline attach` with the arguments after the subcommand
+   --  and returns the exit code.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Pipeline.Commands.Attach;

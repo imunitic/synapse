@@ -1,3 +1,5 @@
+// The parts of the page of one brain entry.
+
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { whyNoForget, whyNoPin } from '../domain/brain-entry.ts'
 import {

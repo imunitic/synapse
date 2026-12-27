@@ -1,3 +1,5 @@
+// A stand-in for the browser storage in tests.
+
 // A Storage kept in memory, for tests: Node has no sessionStorage or localStorage before version 25.
 export function memoryStorage(): Storage {
   const items = new Map<string, string>()

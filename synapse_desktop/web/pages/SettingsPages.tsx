@@ -1,3 +1,5 @@
+// The pages of the settings.
+
 import { useCapabilities } from '../state/capabilities.ts'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type {

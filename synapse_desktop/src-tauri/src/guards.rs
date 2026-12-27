@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+/// What a connection has to show to be let in.
 #[derive(Clone, Debug)]
 pub struct Policy {
     pub allowed_hosts: HashSet<String>,

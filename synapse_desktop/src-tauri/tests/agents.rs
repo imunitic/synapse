@@ -233,7 +233,7 @@ fn the_schema_reference_is_read_from_the_package_else_from_docs_in_the_checkout(
         &wanted.example,
     )
     .unwrap();
-    let docs = dir.path().join("docs/synapse");
+    let docs = dir.path().join("docs/cli");
     fs::create_dir_all(&docs).unwrap();
     fs::write(docs.join("synapse-note-schema.md"), "docs page").unwrap();
     fs::write(docs.join("synapse-schema-rules.md"), "docs rules").unwrap();

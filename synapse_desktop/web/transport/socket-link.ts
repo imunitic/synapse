@@ -5,6 +5,7 @@ import { BUS_PATH } from '../../shared/constants.ts'
 import { Bus } from '../../shared/bus.ts'
 import type { ClientLink } from '../../shared/link.ts'
 
+// Opens the socket and makes a ClientLink of it.
 export function socketLink(url: string): ClientLink {
   const socket = new WebSocket(url)
   const waiting: string[] = []

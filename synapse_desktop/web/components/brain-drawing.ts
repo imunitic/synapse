@@ -19,6 +19,7 @@ import {
 import type { PointLight, Scene, Subject } from '../domain/brain-light.ts'
 import { regionOfTopic, type Places } from '../domain/brain-regions.ts'
 
+// The colours and type the map is drawn with.
 export interface MapColours {
   // By the colour of a region.
   regions: string[]
@@ -42,6 +43,8 @@ interface Place {
 const FULL_TURN = 2 * Math.PI
 const GONE_RADIUS = 5
 const MAX_LABEL = 80
+
+// Reads them from the CSS in force on `element`, so that the map follows the theme.
 export function coloursOf(element: Element): MapColours {
   const style = getComputedStyle(element)
   const colour = (name: string) => style.getPropertyValue(name).trim()

@@ -4,12 +4,14 @@
 
 import type { Transport } from '../../shared/transport.ts'
 
+// A heading of a note.
 export interface OutlineHeading {
   path: string
   title: string
   depth: number
 }
 
+// A heading with the headings under it.
 export interface OutlineNode {
   heading: OutlineHeading
   children: OutlineNode[]
@@ -31,6 +33,7 @@ export function parseDocMap(stdout: string): OutlineHeading[] {
   return headings
 }
 
+// The headings of a note, as the vault maps them.
 export async function noteOutline(transport: Transport, path: string): Promise<OutlineHeading[]> {
   const args = ['vault-doc-map', path]
   const result = await transport.cli('synapse', args)
@@ -95,7 +98,6 @@ const ESCAPE_BASE = 0xe000
 // spans, emphasis, links, wikilinks, HTML tags, backslash escapes and closing hashes are reduced
 // to their visible text. Escaped characters are swapped for private-use stand-ins before any rule
 // runs, so an escaped `*`, `_`, `~` or bracket is never read as markup, and swapped back at the end.
-
 export function visibleTitle(title: string): string {
   const inline = (text: string) =>
     text

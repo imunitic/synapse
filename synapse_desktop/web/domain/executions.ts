@@ -10,6 +10,7 @@ import { formatStartTime, formatTimeOfDay } from './format.ts'
 // runs very long, or more steps than the run may take.
 const waitKindSchema = z.enum(['question', 'edge', 'command', 'steps'])
 
+// What a waiting run waits on.
 export type WaitKind = z.infer<typeof waitKindSchema>
 
 // `execution.json`, as the pipeline writes it. The state is the run's own
@@ -64,12 +65,14 @@ const eventSchema = z.object({
   detail: z.unknown(),
 })
 
+// One event of a run's record.
 export type RunEvent = z.infer<typeof eventSchema>
 
 // `interrupted`: the record says running and nothing answers on the socket.
 // `incomplete`: there is no readable summary.
 export type ExecutionStatus = 'running' | 'completed' | 'failed' | 'interrupted' | 'incomplete'
 
+// A run as the list of runs shows it.
 export interface ExecutionSummary {
   id: string
   // The name a person gave the run, from the record's `name` file; null when it has none.
@@ -95,12 +98,14 @@ export interface ExecutionSummary {
   parent: ParentLink | null
 }
 
+// The run, step and visit that a child run was started from.
 export interface ParentLink {
   execution: string
   step: string
   visit: number
 }
 
+// What a run that is not ended is doing.
 export interface Attention {
   state: 'running' | 'waiting' | 'paused' | 'quota'
   reason: string | null
@@ -345,6 +350,7 @@ const cleanupSchema = z.object({
   kept: z.array(z.object({ id: z.string(), reason: z.string() })),
 })
 
+// The runs a cleanup removed, and those it kept with why.
 export interface CleanupResult {
   removed: string[]
   kept: { id: string; reason: string }[]
@@ -366,6 +372,7 @@ export function keptReasonText(reason: string): string {
   return KEPT_REASONS[reason] ?? reason
 }
 
+// Which runs to clean up.
 export type CleanupChoice = { kind: 'olderThan'; days: number } | { kind: 'all' }
 
 // Both hosts take at most 32 arguments in a `cli` call: `cleanup`, `--format`, `json` and 29
@@ -514,6 +521,7 @@ async function listIn(
   return summaries.sort((a, b) => (b.started ?? '').localeCompare(a.started ?? ''))
 }
 
+// A run's summary with its events and its pause.
 export interface ExecutionRecord {
   summary: ExecutionSummary
   events: RunEvent[]

@@ -18,6 +18,7 @@ package Synapse.Commands.Context is
 
    use Ada.Strings.Unbounded;
 
+   --  Where a command is, as Resolve or Resolve_Explicit found it.
    type Context is record
       --  The vault root, from `SYNAPSE_VAULT_DIR`, as a variable or a
       --  `synapse.conf` setting.
@@ -44,8 +45,10 @@ package Synapse.Commands.Context is
       Abs_Dir            : Unbounded_String;
    end record;
 
+   --  An optional Context.
    package Maybe_Context_Options is new Synapse.Core.Options (Context);
 
+   --  A Context, or none when the command cannot go on.
    subtype Maybe_Context is Maybe_Context_Options.Option;
 
    --  The context of the checkout containing the current directory, or what

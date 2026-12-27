@@ -297,6 +297,7 @@ export interface OpenedTexts {
   line: { old: number | null; new: number | null } | null
 }
 
+// An opened file in a window: both versions side by side, or the one there is.
 export function OpenedView({
   opened: { texts, repository, line },
   onClose,
@@ -531,6 +532,7 @@ export interface Chosen {
   onChoose: (scope: string, choice: ChosenFile) => void
 }
 
+// The changed files of one set, grouped by folder, with the diff of the one chosen.
 export function FileChanges({
   set,
   focusFile,

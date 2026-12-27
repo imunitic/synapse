@@ -16,6 +16,7 @@ pub const LIMIT: Duration = Duration::from_secs(5);
 /// How long it has when it is asked again in the background.
 pub const BACKGROUND_LIMIT: Duration = Duration::from_secs(60);
 
+/// Where the PATH came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// The login shell gave it just now.
@@ -26,6 +27,7 @@ pub enum Source {
     Usual,
 }
 
+/// The PATH the app works with, and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolved {
     pub path: String,

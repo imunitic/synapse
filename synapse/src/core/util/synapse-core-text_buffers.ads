@@ -6,6 +6,7 @@ private with Ada.Finalization;
 
 package Synapse.Core.Text_Buffers is
 
+   --  The growing text and its block.
    type Buffer is limited private;
 
    --  Adds Text at the end. The block grows by half when it is full, so a

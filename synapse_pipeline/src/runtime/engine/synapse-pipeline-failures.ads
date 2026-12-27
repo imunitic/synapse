@@ -8,6 +8,7 @@ with Synapse.Core.Options;
 
 package Synapse.Pipeline.Failures is
 
+   --  Why a step gave no result.
    type Failure_Kind is
      (Execution_Error,
       Result_Contract_Failure,
@@ -16,6 +17,7 @@ package Synapse.Pipeline.Failures is
       Ceiling_Reached,
       Unanswered);
 
+   --  A failure kind, or none.
    package Kind_Options is new Synapse.Core.Options (Failure_Kind);
 
    --  The name in a document: `execution_error`, `result_contract_failure`,
@@ -31,8 +33,10 @@ package Synapse.Pipeline.Failures is
         when Ceiling_Reached          => "ceiling_reached",
         when Unanswered               => "unanswered");
 
+   --  The kind called Name, as Name_Of writes it; none for any other text.
    function Find (Name : String) return Kind_Options.Option;
 
+   --  One failure of a step.
    type Failure is record
       Kind    : Failure_Kind := Execution_Error;
 

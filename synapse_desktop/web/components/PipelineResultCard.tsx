@@ -20,6 +20,7 @@ import { useState, type ReactNode } from 'react'
 import { transport } from '../transport/index.ts'
 import { WorkingLine } from './WorkingLine.tsx'
 
+// A Home card of a pipeline: the last result, and whether a run is going or failed.
 export function PipelineResultCard({
   view,
   refreshHours,

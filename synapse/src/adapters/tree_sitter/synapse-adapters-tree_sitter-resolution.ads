@@ -16,6 +16,7 @@ is
 
    use Ada.Strings.Unbounded;
 
+   --  How a resolution ended.
    type Kind is (Resolved,
       --  No entry in the registry: a prompt to find a grammar, not a failure.
       Not_Registered,
@@ -24,6 +25,7 @@ is
       --  Registered and usable, but cloning, building or loading it failed.
       Failed);
 
+   --  What Resolve found for an extension.
    type Resolution (Which : Kind := Not_Registered) is record
       case Which is
          when Resolved =>
@@ -42,6 +44,7 @@ is
       end case;
    end record;
 
+   --  Takes Extension through the registry to a loaded language.
    function Resolve
      (Run       : in out Synapse.Ports.Process_Runner.Runner'Class;
       Loader    : in out Synapse.Ports.Library_Loader.Loader'Class;

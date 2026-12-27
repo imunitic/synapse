@@ -9,6 +9,7 @@
 import { timeAgo } from './format.ts'
 import type { SchemaRole, SchemaRoles } from './schemas.ts'
 
+// What is said of a note above its body.
 export interface NoteSummary {
   id: string | null
   status: string | null
@@ -72,6 +73,7 @@ export function idAndStatus(
   return { id: idOf(found, role), status: statusOf(found, role, sectionText) }
 }
 
+// Reads the summary from the frontmatter, by the roles the note's schema gives its fields.
 export function noteSummary(
   frontmatter: Record<string, unknown> | null | undefined,
   now: Date,

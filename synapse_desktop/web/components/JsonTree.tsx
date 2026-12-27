@@ -54,6 +54,7 @@ function Node({ name, value, depth }: { name: string | null; value: unknown; dep
   )
 }
 
+// A value as JSON, kept closed until asked for, with a button that copies it.
 export function JsonTree({ value }: { value: unknown }) {
   const [shown, setShown] = useState(false)
   const [said, setSaid] = useState<string | null>(null)

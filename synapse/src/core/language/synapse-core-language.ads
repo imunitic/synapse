@@ -23,6 +23,7 @@ package Synapse.Core.Language is
       Column : Positive := 1;
    end record;
 
+   --  What a term of a list of patterns is.
    type Term_Kind is
      (Variable_Term, Word_Term, Text_Term, Number_Term, List_Term);
 
@@ -39,6 +40,7 @@ package Synapse.Core.Language is
       Last   : Positive := 1;
    end record;
 
+   --  The terms of a list of patterns, the outer list first.
    package Term_Vectors is new Ada.Containers.Vectors (Positive, Term);
 
    --  How deep the lists of a list of patterns may nest, the outer one
@@ -49,6 +51,7 @@ package Synapse.Core.Language is
    type Value_Kind is
      (Name_Value, String_Value, Integer_Value, JSON_Value, Pattern_Value);
 
+   --  The value of an attribute, by how it was written.
    type Value (Kind : Value_Kind := Name_Value) is record
       Line   : Positive := 1;
       Column : Positive := 1;
@@ -73,14 +76,17 @@ package Synapse.Core.Language is
       end case;
    end record;
 
+   --  Names in the order written.
    package Reference_Vectors is new Ada.Containers.Vectors
      (Positive, Reference);
 
+   --  `Name => value`.
    type Attribute is record
       Name : Reference;
       Item : Value;
    end record;
 
+   --  Attributes in the order written.
    package Attribute_Vectors is new Ada.Containers.Vectors
      (Positive, Attribute);
 
@@ -94,6 +100,7 @@ package Synapse.Core.Language is
       Attributes : Attribute_Vectors.Vector;
    end record;
 
+   --  Items of a body in the order written.
    package Item_Vectors is new Ada.Containers.Vectors (Positive, Item);
 
    --  `A -> B -> C [attributes];` inside a body, where the grammar allows
@@ -104,6 +111,7 @@ package Synapse.Core.Language is
       Attributes : Attribute_Vectors.Vector;
    end record;
 
+   --  Chains of a body in the order written.
    package Chain_Vectors is new Ada.Containers.Vectors (Positive, Chain);
 
    --  The one definition a file holds. A kind with a body may leave its

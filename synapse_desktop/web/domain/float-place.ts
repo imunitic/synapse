@@ -1,11 +1,13 @@
 // Where a list that floats over the page goes, next to the box it belongs to.
 
+// The edges of the box a floating list belongs to, in the window's pixels.
 export interface Box {
   left: number
   top: number
   bottom: number
 }
 
+// Where a floating list goes, in the window's pixels.
 export interface FloatPlace {
   left: number
   // One of the two is set: the list hangs from its top, or stands on its bottom.

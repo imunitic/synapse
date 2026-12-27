@@ -21,6 +21,7 @@ package Synapse.Core.Index_Map is
       Node : Unbounded_String;
    end record;
 
+   --  Claims in any order.
    package Pair_Vectors is new Ada.Containers.Vectors (Positive, Pair);
 
    --  The file's bytes for unordered pairs. A repeated (path, node) pair is
@@ -30,6 +31,7 @@ package Synapse.Core.Index_Map is
      (Pairs : Pair_Vectors.Vector; Unassigned : Text_Lists.Vector)
       return String;
 
+   --  The bytes of a rewritten index, or none.
    subtype Maybe_Bytes is Synapse.Core.Optional_Text.Option;
 
    --  The index's bytes again with Extra added to the unassigned list, or none

@@ -35,12 +35,16 @@ package Synapse.Ports.Link_Graph is
       Sources    : Core.Text_Lists.Vector;
    end record;
 
+   --  A list of backlinks.
    package Backlink_Vectors is new Ada.Containers.Vectors (Positive, Backlink);
+   --  A list of unresolved targets.
    package Unresolved_Vectors is new
      Ada.Containers.Vectors (Positive, Unresolved);
+   --  A list of ambiguous targets.
    package Ambiguous_Vectors is new
      Ada.Containers.Vectors (Positive, Ambiguous);
 
+   --  Anything that can answer questions about the links of a vault.
    type Link_Graph is limited interface;
 
    --  The notes with a link to Node, with their counts, by name.

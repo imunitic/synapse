@@ -7,6 +7,7 @@ with Synapse.Ports.Console;
 
 package Synapse.Adapters.Fake_Console is
 
+   --  A console held in memory.
    type Fake is limited new Synapse.Ports.Console.Console with private;
 
    --  What a command will read from standard input.
@@ -22,10 +23,13 @@ package Synapse.Adapters.Fake_Console is
    --  Everything written to standard error so far.
    function Err_Text (F : Fake) return String;
 
+   --  Adds Text to the kept standard output.
    overriding procedure Write_Out (F : in out Fake; Text : String);
 
+   --  Adds Text to the kept standard error.
    overriding procedure Write_Err (F : in out Fake; Text : String);
 
+   --  The text given to Set_Stdin.
    overriding function Read_Stdin (F : in out Fake) return String;
 
 private

@@ -17,10 +17,13 @@ import type { UsageEvent } from './usage.ts'
 
 export type { TerminalInfo }
 
+// Ends a watch or a subscription.
 export type Unsubscribe = () => void
 
+// A place whose changes can be watched.
 export type WatchPlace = 'work' | 'definitions' | 'vault' | 'config'
 
+// A coding agent the app runs.
 export type Harness = 'Claude' | 'Codex' | 'Opencode'
 
 // The harness, and optionally the model and effort, that one run uses for every step instead of
@@ -31,6 +34,7 @@ export interface RunSelection {
   effort?: string
 }
 
+// One entry of a folder.
 export interface DirEntry {
   name: string
   isDir: boolean
@@ -50,6 +54,7 @@ export interface CodeIndexState {
   error: string | null
 }
 
+// The settings of the app.
 export interface AppConfig {
   // Where runs keep their records; null until set.
   workDir: string | null
@@ -104,18 +109,22 @@ export interface HomeListView {
   detailsLabel?: string // 1 to 40 characters, required when details is set
   group?: string
 }
+// One figure of a tiles card.
 export interface HomeTile {
   field: string // an `integer` field of the data
   label: string
   tone?: string // a `string` field of the data: good, bad, warn or neutral
 }
+// A card that shows figures as tiles.
 export interface HomeTilesView {
   layout: 'tiles'
   tiles: HomeTile[]
 }
+// A card that shows text.
 export interface HomeTextView {
   layout: 'text' // the result's summary, as Markdown
 }
+// How a card shows the result of its run.
 export type HomeView = HomeListView | HomeTilesView | HomeTextView
 
 // Where the Home cards show: ids top to bottom, in the wide section and in each column.
@@ -132,6 +141,7 @@ export type HomeColumns = 'equal' | 'left-wider' | 'right-wider'
 // vault report.
 export type HomeCard = PipelineHomeCard | ViewHomeCard | ReportHomeCard
 
+// A card of the Home page that shows the result of a pipeline.
 export interface PipelineHomeCard {
   id: string
   pipeline: string
@@ -197,6 +207,7 @@ export interface AppPaths {
   recordsDir: string | null
 }
 
+// A run's answer about itself: its result, or why there is none.
 export type RunAnswer = { ok: true; result: unknown } | { ok: false; error: string }
 
 // Text that is being written and is not saved: a pipeline, a system, an agent or a prompt.
@@ -305,6 +316,7 @@ export interface Project {
   prefix: string
 }
 
+// The projects and the file they are kept in.
 export interface ProjectList {
   projects: Project[]
   file: string
@@ -314,6 +326,7 @@ export interface ProjectList {
 // Synapse has learned or been told, mostly written by an agent and sometimes by a person.
 export type ConventionGroup = 'Vault' | 'Code graph' | 'Prompts'
 
+// One entry of a convention file.
 export interface ConventionEntry {
   // A line of the file, or for a file of JSON the key of an entry.
   text: string
@@ -321,6 +334,7 @@ export interface ConventionEntry {
   detail?: string
 }
 
+// One convention file and what it holds.
 export interface Convention {
   id: string
   group: ConventionGroup
@@ -336,6 +350,7 @@ export interface Convention {
   problem: string | null
 }
 
+// All the conventions.
 export interface ConventionList {
   conventions: Convention[]
 }
@@ -352,6 +367,7 @@ export interface DoctorFinding {
   value: string
 }
 
+// The findings on the installation and how many there are of each status.
 export interface Diagnosis {
   findings: DoctorFinding[]
   counts: { ok: number; warn: number; fail: number }
@@ -375,6 +391,7 @@ export interface NoteRequest {
   run?: string
 }
 
+// What runs in a terminal.
 export type TerminalKind = 'Shell' | 'Pipeline' | Harness
 
 // A folder a harness already works in, and when it was last used there, when it says.
@@ -383,6 +400,7 @@ export interface Workspace {
   lastUsed: string | null
 }
 
+// The folders each harness works in.
 export type Workspaces = Record<Harness, Workspace[]>
 
 // A model a harness can be asked to use, as its own list names it.
@@ -416,8 +434,10 @@ export interface PastSession {
   lastUsed: string | null
 }
 
+// The sessions each harness has kept.
 export type PastSessions = Record<Harness, PastSession[]>
 
+// What a terminal is started with, or attached to.
 export interface TerminalStart {
   // The session's name, which the host keeps it by, and what its tab is called.
   session: string
@@ -441,6 +461,7 @@ export interface TerminalStart {
   rows: number
 }
 
+// What a terminal view is told of its session.
 export interface TerminalListener {
   // `cwd` is the folder the program works in, as the host resolved it.
   onStarted(info: { loaded: boolean; note: string; cwd: string }): void
@@ -459,6 +480,7 @@ export interface TerminalListener {
   onTranscript(event: TerminalTranscript): void
 }
 
+// What is told of the conversation of a harness in a terminal.
 export type TerminalTranscript =
   | {
       kind: 'source'
@@ -472,6 +494,7 @@ export type TerminalTranscript =
     }
   | { kind: 'lines'; id: string; lines: string[] }
 
+// What a terminal view does with its session.
 export interface TerminalHandle {
   write(data: string): void
   resize(cols: number, rows: number): void
@@ -495,6 +518,7 @@ export type IntegrationState =
   // The hook is of a newer version than the Synapse the app has.
   | 'newer'
 
+// What one harness has installed of Synapse.
 export interface Integration {
   harness: Harness
   state: IntegrationState
@@ -513,23 +537,28 @@ export interface BundledSynapse {
   pipelineRoot: string | null
 }
 
+// What the app carries and what each harness has.
 export interface Integrations {
   bundled: BundledSynapse
   harnesses: Integration[]
 }
 
+// A Synapse program the app runs.
 export type CliBinary = 'synapse-pipeline' | 'synapse'
 
+// What a run of a program can be given.
 export interface CliOptions {
   stdin?: string
 }
 
+// What a run of a program gave.
 export interface CliResult {
   code: number
   stdout: string
   stderr: string
 }
 
+// Everything the frontend asks of its host.
 export interface Transport {
   // Files, limited to the allowed roots: the work directory's pipelines folder
   // and the definition directories.

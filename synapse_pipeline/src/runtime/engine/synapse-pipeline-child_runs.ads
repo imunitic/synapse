@@ -27,6 +27,7 @@ package Synapse.Pipeline.Child_Runs is
       Position  : Natural := 0;
    end record;
 
+   --  Whether the child run completed.
    type Child_Ending is (Child_Completed, Child_Failed);
 
    --  How a child run ended. Execution_Id is empty when no child run was
@@ -42,6 +43,7 @@ package Synapse.Pipeline.Child_Runs is
       end case;
    end record;
 
+   --  Runs child runs for pipeline steps.
    type Child_Runner is limited interface;
 
    --  Runs one child run to its end and says how it ended. Never raises.

@@ -5,12 +5,14 @@ import { copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
+// A definition file to put into the copy.
 export interface SandboxFile {
   // The name of the definition: the file is `<name>.synapse`.
   name: string
   text: string
 }
 
+// The definitions to copy and the draft to put among them.
 export interface SandboxInput {
   // The default definition directory, where the draft goes.
   defaultDir: string
@@ -22,6 +24,7 @@ export interface SandboxInput {
   extra?: SandboxFile
 }
 
+// A temporary copy of the definition directories with the draft in place.
 export interface Sandbox {
   // The variables that make the program read the copy and not the real files.
   env: { XDG_CONFIG_HOME: string; SYNAPSE_PIPELINE_PATH: string }
@@ -41,6 +44,7 @@ async function copyDefinitions(from: string, to: string, skip: string): Promise<
   }
 }
 
+// Makes the copy; `cleanup` removes it.
 export async function buildSandbox(input: SandboxInput): Promise<Sandbox> {
   const root = await mkdtemp(join(tmpdir(), 'synapse-desktop-draft-'))
   try {

@@ -1,3 +1,5 @@
+// The place of a list that floats next to a box.
+
 import { useLayoutEffect, useState, type RefObject } from 'react'
 import { floatPlace, type FloatPlace } from '../domain/float-place.ts'
 

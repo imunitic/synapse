@@ -12,6 +12,7 @@ export const BAR_MS = 900_000
 export const PLAY_MS = 30_000
 const MIN_RANGE_MS = 3 * HOUR_MS
 
+// A brain event with the time it is shown at.
 export interface Happening {
   event: BrainEvent
   // When its light begins, as `Date.now()` counts: the arrival of a live one, else its own time.
@@ -55,6 +56,7 @@ function happeningOf(line: string): Happening | null {
   return Number.isNaN(at) ? null : { event: parsed.data, at }
 }
 
+// What was read of a day.
 export interface DayRead {
   // From one hour before the day until its end, the oldest first. The hour before is there because
   // a glow lasts an hour.
@@ -63,6 +65,7 @@ export interface DayRead {
   forgotten: ReadonlySet<string>
 }
 
+// The ids that these events forgot.
 export function forgottenIn(happenings: readonly Happening[]): Set<string> {
   return new Set(
     happenings.filter(({ event }) => event.event === 'forgotten').map(({ event }) => event.id),

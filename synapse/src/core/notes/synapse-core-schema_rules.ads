@@ -1,4 +1,8 @@
 with Synapse.Core.Options;
+with Ada.Strings.Unbounded;
+
+with Synapse.Core.JSON;
+
 --  What a note schema's rules go through when the schema is loaded: the
 --  conversion from the word aliases a YAML key can hold to the symbols the
 --  JsonLogic evaluator knows, and scans for the vocabulary files and
@@ -8,15 +12,12 @@ with Synapse.Core.Options;
 --  `not` and so on, because `==` and `<=` cannot be YAML keys. An entry whose
 --  rule key is `fails_when` holds a list of patterns instead, the JSON form of
 --  Synapse.Core.Patterns, which is never converted.
-
-with Ada.Strings.Unbounded;
-
-with Synapse.Core.JSON;
-
 package Synapse.Core.Schema_Rules is
 
+   --  The JSON values rules are given as.
    package JSON renames Synapse.Core.JSON;
 
+   --  A list of vocabulary stems.
    type String_Array is
      array (Positive range <>) of Ada.Strings.Unbounded.Unbounded_String;
 
@@ -24,6 +25,7 @@ package Synapse.Core.Schema_Rules is
    --  schema override document, where it deletes a key.
    package Rule_Options is new Synapse.Core.Options (JSON.Value);
 
+   --  A converted rule, or none.
    subtype Rule_Result is Rule_Options.Option;
 
    --  The tree the evaluator takes. An object with exactly one key has that

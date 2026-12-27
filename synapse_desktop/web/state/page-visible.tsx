@@ -5,6 +5,7 @@ import { createContext, useContext, type ReactNode } from 'react'
 
 const PageVisibleContext = createContext(true)
 
+// Tells the components of a page whether it is showing.
 export function PageVisibleProvider({
   visible,
   children,

@@ -42,6 +42,7 @@ package Synapse.Brain.Light_Sleeps is
    --  Held: another sleep is at work.
    type State is (Done, Held, Failed);
 
+   --  How a run ended.
    type Outcome is record
       State   : Light_Sleeps.State := Failed;
 

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Transport } from '../../shared/transport.ts'
 import { matchesQuery } from './filter.ts'
 
+// Words that bring an entry to mind, and how often that happened and helped.
 export interface BrainCue {
   id: string
   words: string
@@ -14,6 +15,7 @@ export interface BrainCue {
   helped: number
 }
 
+// One thing the brain holds.
 export interface BrainEntry {
   id: string
   type: 'fragment' | 'intention' | 'experience'
@@ -47,14 +49,17 @@ export interface BrainEntry {
   certainty: { level: string; why: string }
 }
 
+// The entries of the brain, or that the brain is switched off.
 export type BrainList = { state: 'off' } | { state: 'ready'; entries: BrainEntry[] }
 
+// The entries of one topic, as the panel lists them.
 export interface BrainTopic {
   topic: string
   label: string
   entries: BrainEntry[]
 }
 
+// Where an entry comes from: a note, a session, or nothing that is said.
 export type BrainSource =
   | { kind: 'note'; path: string }
   | { kind: 'session'; harness: string; id: string; day: string }
@@ -198,6 +203,7 @@ function experienceEntry(item: Experience): BrainEntry {
   }
 }
 
+// The error of a `brain` command that failed, with what it printed.
 export function failure(action: string, stderr: string): Error {
   const said = stderr.trim()
   return new Error(said === '' ? `brain ${action} failed` : said)
@@ -231,6 +237,7 @@ export async function readBrain(transport: Transport): Promise<BrainList> {
   }
 }
 
+// Whether the entry is a stand: an experience of that kind.
 export function isStand(entry: BrainEntry): boolean {
   return entry.type === 'experience' && entry.kind === 'stand'
 }
@@ -274,6 +281,7 @@ export function addressOf(entry: BrainEntry): string {
   return isStand(entry) ? `stand:${entry.topic}` : entry.id
 }
 
+// The entry at this address, if it is among these.
 export function entryAt(entries: readonly BrainEntry[], address: string): BrainEntry | undefined {
   return entries.find((entry) => addressOf(entry) === address)
 }
@@ -295,6 +303,7 @@ export function dayOf(entry: BrainEntry): string {
   return (entry.type === 'experience' ? entry.changed : entry.made).slice(0, 10)
 }
 
+// Where the entry comes from, read from its `source` text.
 export function sourceOf(entry: BrainEntry): BrainSource {
   if (entry.source === '') return { kind: 'none' }
   const [, harness, id] = /^episode ([^:]*):(.*)$/.exec(entry.source) ?? []
@@ -311,10 +320,12 @@ async function change(
   if (result.code !== 0) throw failure(action, result.stderr)
 }
 
+// Pins an entry, or unpins it.
 export function pinEntry(transport: Transport, id: string, pin: boolean): Promise<void> {
   return change(transport, pin ? 'pin' : 'unpin', id)
 }
 
+// Forgets an entry.
 export function forgetEntry(transport: Transport, id: string): Promise<void> {
   return change(transport, 'forget', id)
 }
@@ -323,6 +334,7 @@ export function forgetEntry(transport: Transport, id: string): Promise<void> {
 // what is kept cannot be read.
 const OPEN_TOPICS_KEY = 'synapse-desktop.brain-topics'
 
+// The topics the person left open in the panel.
 export function readOpenTopics(storage: Pick<Storage, 'getItem'>): ReadonlySet<string> {
   try {
     const kept: unknown = JSON.parse(storage.getItem(OPEN_TOPICS_KEY) ?? '[]')
@@ -333,6 +345,7 @@ export function readOpenTopics(storage: Pick<Storage, 'getItem'>): ReadonlySet<s
   }
 }
 
+// Keeps which topics are open.
 export function writeOpenTopics(
   storage: Pick<Storage, 'setItem'>,
   open: ReadonlySet<string>,

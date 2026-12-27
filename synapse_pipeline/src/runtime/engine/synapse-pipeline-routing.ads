@@ -12,6 +12,7 @@ with Synapse.Pipeline.Resolved;
 
 package Synapse.Pipeline.Routing is
 
+   --  The JSON values results are read from.
    package JSON renames Synapse.Core.JSON;
 
    --  How many times each edge has fired so far, in the order of the
@@ -36,6 +37,7 @@ package Synapse.Pipeline.Routing is
    --  The value Result gives the data field Field, if it is a whole number.
    function Value_Of (Result : JSON.Value; Field : String) return Compared;
 
+   --  Whether no edge leaves the step, one fires, or one asks first.
    type Route_Kind is (No_Edge, Fires, Asks);
 
    --  The edge that fires, or the one that may fire only on a person's yes,
@@ -62,6 +64,7 @@ package Synapse.Pipeline.Routing is
       end case;
    end record;
 
+   --  A route, or why the routing failed.
    package Route_Results is new Synapse.Core.Results
      (Route, Ada.Strings.Unbounded.Unbounded_String);
 

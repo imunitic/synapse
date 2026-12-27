@@ -27,6 +27,7 @@ export interface ProjectsSource {
   add: (name: string, prefix: string) => Promise<ProjectList>
 }
 
+// A convention could not be listed or changed, for a reason the person is told.
 export class ConventionRefused extends HostError {
   constructor(message: string, code: ErrorCode = 'bad_request') {
     super(code, message)
@@ -227,6 +228,7 @@ async function describe(
   return { ...base, entries: parseLines(text).map((line) => ({ text: line })), problem: null }
 }
 
+// Every convention file with what it holds now.
 export async function listConventions(
   environment: Environment,
   projects: ProjectsSource,
@@ -256,6 +258,7 @@ function refusalOf(entry: string, known: readonly string[]): string | null {
   return null
 }
 
+// Adds one entry to the convention of that id and gives all conventions as they are then.
 export async function addConvention(
   environment: Environment,
   projects: ProjectsSource,

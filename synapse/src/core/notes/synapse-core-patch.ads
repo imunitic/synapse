@@ -16,8 +16,10 @@ package Synapse.Core.Patch is
 
    use Ada.Strings.Unbounded;
 
+   --  The kind of place a patch writes to.
    type Target_Kind is (Heading, Block_Id, Frontmatter_Key);
 
+   --  The place a patch writes to.
    type Target (Kind : Target_Kind := Heading) is record
       case Kind is
          when Heading =>
@@ -36,6 +38,7 @@ package Synapse.Core.Patch is
    --  no append or prepend form and applies only to a heading.
    type Operation is (Append, Prepend, Replace, Rename);
 
+   --  Why a patch is refused.
    type Error_Kind is
      (Target_Not_Found,
       --  A frontmatter target in a note with no frontmatter block.
@@ -51,6 +54,7 @@ package Synapse.Core.Patch is
       --  section: `Dropped_Subsections` names which.
       Would_Drop_Subsections);
 
+   --  The patched note, or why there is none.
    package Results is new Synapse.Core.Results (Unbounded_String, Error_Kind);
 
    --  The whole new note after applying Op with Content at Where in Text.
@@ -95,6 +99,7 @@ package Synapse.Core.Patch is
       Frontmatter_Keys : Text_Lists.Vector;
    end record;
 
+   --  The targets of Text.
    function Map_Of (Text : String) return Document_Map;
 
 end Synapse.Core.Patch;

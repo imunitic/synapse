@@ -4,6 +4,7 @@
 
 package Synapse.Core.Unicode.Transforms with SPARK_Mode => Off is
 
+   --  S in Unicode Normalization Form C.
    function Normalize_NFC (S : String) return String
    with
      Pre  => Fits (S),

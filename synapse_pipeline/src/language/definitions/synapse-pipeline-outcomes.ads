@@ -16,6 +16,7 @@ with Synapse.Core.Optional_Text;
 
 package Synapse.Pipeline.Outcomes is
 
+   --  The JSON values the outcomes are written in.
    package JSON renames Synapse.Core.JSON;
 
    --  Whether Text can be an outcome.

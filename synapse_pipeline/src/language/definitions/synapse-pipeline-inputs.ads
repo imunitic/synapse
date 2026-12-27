@@ -13,6 +13,7 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Pipeline.Inputs is
 
+   --  The JSON values inputs are written in.
    package JSON renames Synapse.Core.JSON;
 
    --  The input to run with, or every problem with the one given.

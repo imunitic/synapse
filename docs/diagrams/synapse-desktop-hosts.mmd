@@ -1,0 +1,32 @@
+---
+title: Synapse Desktop — one web app, two hosts
+---
+flowchart TB
+    classDef program fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
+    classDef harness fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef files fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
+    classDef part fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
+
+    WEB["web app<br/>React"]
+    NODE["Node host<br/>server/"]
+    RUST["Rust host<br/>src-tauri/"]
+    SHARED["shared/<br/>messages and examples"]
+    PROGRAMS["synapse<br/>synapse-pipeline"]
+    TERMS["terminal sessions<br/>shell · harness · run"]
+    FILES[("records · definitions<br/>vault · settings")]
+
+    WEB -->|"WebSocket<br/>in a browser"| NODE
+    WEB -->|"Tauri IPC<br/>desktop build"| RUST
+    SHARED -.-> NODE
+    SHARED -.-> RUST
+    NODE --> PROGRAMS
+    NODE --> TERMS
+    NODE --> FILES
+    RUST --> PROGRAMS
+    RUST --> TERMS
+    RUST --> FILES
+
+    class WEB,SHARED part
+    class NODE,RUST,PROGRAMS program
+    class TERMS harness
+    class FILES files

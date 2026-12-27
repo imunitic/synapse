@@ -113,10 +113,15 @@ const vaultCheckSchema = z.object({
   ),
 })
 
+// A schema as the list of schemas gives it.
 export type ListedSchema = z.infer<typeof listedSchema>
+// The summary of a schema.
 export type SchemaSummary = z.infer<typeof summarySchema>
+// A schema with all that is shown of it.
 export type ShownSchema = z.infer<typeof shownSchema>
+// The vault's override of a shipped schema.
 export type SchemaOverride = z.infer<typeof overrideSchema>
+// A schema an agent made.
 export type MadeSchema = z.infer<typeof madeSchema>
 
 // A note that declares a schema and fails it, with its first problem.

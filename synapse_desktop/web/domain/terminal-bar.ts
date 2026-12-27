@@ -6,6 +6,7 @@ import type { UsageEvent } from '../../shared/usage.ts'
 import type { FollowedHarness } from './activity.ts'
 import { type LimitName, limitName, percentNow } from './usage.ts'
 
+// What the bar under a terminal says of its harness session.
 export interface SessionFigures {
   harness: FollowedHarness
   model: string | null
@@ -195,6 +196,7 @@ export function osc7Folder(data: string): string | null {
   }
 }
 
+// A usage limit and how much of it is used.
 export interface BarWindow {
   name: LimitName
   percent: number

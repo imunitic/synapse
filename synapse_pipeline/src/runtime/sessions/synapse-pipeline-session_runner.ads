@@ -9,6 +9,7 @@ with Synapse.Pipeline.Sessions;
 
 package Synapse.Pipeline.Session_Runner is
 
+   --  The port that runs sessions.
    type Runner is limited interface;
 
    --  Runs one bounded session to its end and says how it ended. The result

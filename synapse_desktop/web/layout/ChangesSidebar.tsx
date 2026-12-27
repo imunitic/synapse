@@ -1,3 +1,5 @@
+// The sidebar of changes, on the right of the window.
+
 import { useMemo, useRef, useState } from 'react'
 import type { CodeIndexState } from '../../shared/transport.ts'
 import { RefreshButton } from '../components/RefreshButton.tsx'

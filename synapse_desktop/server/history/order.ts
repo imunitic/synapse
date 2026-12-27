@@ -1,3 +1,5 @@
+// The order and number of the folders and sessions listed for a harness, and reading its files.
+
 import type { PastSession } from '../../shared/transport.ts'
 import { isDirectory } from '../fs-checks.ts'
 

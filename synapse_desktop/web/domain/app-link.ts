@@ -16,6 +16,7 @@ export interface RunPrefill {
   terminal?: boolean
 }
 
+// What a `synapse://` link points at.
 export type LinkTarget =
   // `heading` is a heading's path below the note's title (`Approach::Alternatives considered`), or
   // its last part alone.

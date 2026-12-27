@@ -1384,3 +1384,45 @@ describe('a session the host announces', () => {
     expect(next.tabs.filter((t) => t.id === 'execution:exec-1')).toHaveLength(1)
   })
 })
+
+describe('the documentation tab', () => {
+  const chapter = { kind: 'docs', path: 'docs/user/home.md' } as const
+
+  it('opens once, and goes to the page asked for', () => {
+    const state = run([
+      { type: 'openPage', page: { kind: 'docs' } },
+      { type: 'openPage', page: chapter },
+    ])
+    expect(state.tabs).toEqual([{ id: 'docs', page: chapter }])
+    expect(state.section).toBe('docs')
+    expect(pageTitle(chapter)).toBe('Documentation')
+  })
+
+  it('stays on its page when the rail opens it again', () => {
+    const state = run(
+      [
+        { type: 'openPage', page: chapter },
+        { type: 'openPage', page: settings },
+        { type: 'openDocs' },
+      ],
+      startState,
+    )
+    expect(state.tabs.find((t) => t.id === 'docs')?.page).toEqual(chapter)
+    expect(state).toMatchObject({ activeId: 'docs', section: 'docs', panelOpen: true })
+  })
+
+  it('has its panel opened by the rail, and hidden when both already show', () => {
+    const opened = run([{ type: 'setPanel', open: false }, { type: 'openDocs' }])
+    expect(opened).toMatchObject({ activeId: 'docs', section: 'docs', panelOpen: true })
+    expect(run([{ type: 'openDocs' }], opened).panelOpen).toBe(false)
+  })
+
+  it('brings the panel back to the contents from another section', () => {
+    const state = run([
+      { type: 'openDocs' },
+      { type: 'selectSection', section: 'vault' },
+      { type: 'openDocs' },
+    ])
+    expect(state).toMatchObject({ section: 'docs', panelOpen: true })
+  })
+})

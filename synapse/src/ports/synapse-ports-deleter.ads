@@ -4,6 +4,7 @@
 
 package Synapse.Ports.Deleter is
 
+   --  Anything that can delete a note and unlink the links to it.
    type Deleter is limited interface;
 
    --  Path is a full vault-relative path. Raises Store.Node_Not_Found when it

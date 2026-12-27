@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="{{ language }}" dir="{{ text_direction }}" data-section="@SECTION@">
+  <head>
+    <!-- Book generated using mdBook -->
+    <meta charset="utf-8">
+    <title>{{ title }}</title>
+    {{#if base_url}}
+    <base href="{{ base_url }}">
+    {{/if}}
+    {{> head}}
+    <meta name="description" content="{{ description }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="{{ resource "favicon.svg" }}">
+    {{#each additional_css}}
+    <link rel="stylesheet" href="{{ resource this }}">
+    {{/each}}
+    <script>
+      // Before the first paint, so that a page does not flash in another theme or width.
+      (function () {
+        var root = document.documentElement
+        var theme = null
+        var wide = null
+        try {
+          theme = localStorage.getItem('synapse-docs-theme')
+          wide = localStorage.getItem('synapse-docs-wide')
+        } catch (e) {}
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        }
+        root.setAttribute('data-theme', theme)
+        if (wide === '1') root.setAttribute('data-wide', '')
+        // The stacked chapter list must not scroll the page to the current chapter.
+        if (window.matchMedia('(max-width: 760px)').matches) {
+          try {
+            sessionStorage.setItem('sidebar-scroll-offset', '0')
+          } catch (e) {}
+        }
+      })()
+      const path_to_root = "{{ path_to_root }}";
+      {{#if search_js}}
+      window.path_to_searchindex_js = "{{ resource "searchindex.js" }}";
+      {{/if}}
+    </script>
+    <script src="{{ resource "toc.js" }}"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="{{ path_to_root }}@ROOT@index.html">
+        <img src="{{ resource "favicon.svg" }}" alt="" width="26" height="26">
+        Synapse
+      </a>
+      <nav aria-label="Sections">
+        <a data-section="user" href="{{ path_to_root }}@ROOT@user/index.html">User guide</a>
+        <a data-section="cli" href="{{ path_to_root }}@ROOT@cli/index.html">CLI</a>
+        <a data-section="developer" href="{{ path_to_root }}@ROOT@developer/index.html">Developer</a>
+      </nav>
+      {{#if search_enabled}}
+      <button type="button" id="mdbook-search-toggle" class="search-button" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-search-wrapper">Search the docs</button>
+      {{/if}}
+      <button type="button" id="wide-switch" role="switch" aria-checked="false">
+        <span class="track" aria-hidden="true"><span></span></span>
+        Wide
+      </button>
+      <button type="button" id="theme-button" class="tool">Dark</button>
+    </header>
+
+    {{#if search_enabled}}
+    <div id="mdbook-search-wrapper" class="hidden">
+      <form id="mdbook-searchbar-outer" class="searchbar-outer">
+        <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="@SEARCH@" aria-label="@SEARCH@" aria-controls="mdbook-searchresults-outer">
+      </form>
+      <div id="mdbook-searchresults-outer" class="hidden">
+        <div id="mdbook-searchresults-header"></div>
+        <ul id="mdbook-searchresults"></ul>
+      </div>
+    </div>
+    {{/if}}
+
+    <div class="shell">
+      <nav id="mdbook-sidebar" class="chapters" aria-label="Chapters">
+        <mdbook-sidebar-scrollbox></mdbook-sidebar-scrollbox>
+        <noscript><a href="{{ path_to_root }}toc.html">All chapters</a></noscript>
+      </nav>
+
+      <div id="mdbook-content">
+        <main>
+          {{{ content }}}
+        </main>
+        <nav class="pager" aria-label="Previous and next">
+          {{#if previous}}
+          <a rel="prev" href="{{ path_to_root }}{{ previous.link }}"><small>Previous</small>{{ previous.title }}</a>
+          {{/if}}
+          {{#if next}}
+          <a rel="next" href="{{ path_to_root }}{{ next.link }}"><small>Next</small>{{ next.title }}</a>
+          {{/if}}
+        </nav>
+      </div>
+
+      <nav class="on-page" aria-label="On this page" hidden>
+        <b>On this page</b>
+      </nav>
+    </div>
+
+    {{#if search_js}}
+    <script src="{{ resource "elasticlunr.min.js" }}"></script>
+    <script src="{{ resource "mark.min.js" }}"></script>
+    <script src="{{ resource "searcher.js" }}"></script>
+    {{/if}}
+    <script src="{{ resource "highlight.js" }}"></script>
+    {{#each additional_js}}
+    <script src="{{ resource this }}"></script>
+    {{/each}}
+  </body>
+</html>

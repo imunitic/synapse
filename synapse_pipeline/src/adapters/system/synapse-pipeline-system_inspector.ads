@@ -19,13 +19,16 @@ with Synapse.Pipeline.Socket_Paths;
 
 package Synapse.Pipeline.System_Inspector is
 
+   --  The transport over a Unix socket or a Windows named pipe.
    type System_Transport is limited new Inspector_Transport.Transport
    with private;
 
+   --  The path of the socket of the run Id; its folder is made when missing.
    overriding
    function Endpoint_For
      (T : System_Transport; Work_Directory, Id : String) return String;
 
+   --  Binds the socket or makes the pipe at Endpoint.
    overriding
    procedure Listen
      (T         : in out System_Transport;
@@ -33,20 +36,24 @@ package Synapse.Pipeline.System_Inspector is
       Listening : out Boolean;
       Reason    : out Ada.Strings.Unbounded.Unbounded_String);
 
+   --  Accepts clients and answers each with H until Stop says to.
    overriding
    procedure Serve
      (T    : in out System_Transport;
       H    : in out Inspector_Transport.Request_Handler'Class;
       Stop : not null access function return Boolean);
 
+   --  Stops listening and removes the endpoint.
    overriding
    procedure Close (T : in out System_Transport);
 
+   --  The ids of the executions that have an endpoint under Work_Directory.
    overriding
    function Ids
      (T : System_Transport; Work_Directory : String)
       return Synapse.Core.Text_Lists.Vector;
 
+   --  Connects to Endpoint, sends Request and reads the answer.
    overriding
    procedure Ask
      (T         : System_Transport;

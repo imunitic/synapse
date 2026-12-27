@@ -21,6 +21,7 @@ is
      --  and compared as bytes.
    type Digest is array (1 .. 32) of Natural range 0 .. 255;
 
+   --  The SHA-256 of Content.
    function Sha256_Raw (Content : String) return Digest;
 
    --  SHA-256 as 64 lowercase hexadecimal digits.

@@ -31,8 +31,10 @@ package Synapse.Pipeline.Registry_Store is
    --  and the caller draws another.
    type Create_Result is (Created, Already_Exists, Failed);
 
+   --  The content of a file of a record, or nothing.
    subtype Maybe_Content is Synapse.Core.Optional_Text.Option;
 
+   --  A time, or none.
    package Time_Options is new Synapse.Core.Options (Ada.Calendar.Time);
 
    --  Whether Name is one plain name: not empty, not starting with a dot and
@@ -53,6 +55,7 @@ package Synapse.Pipeline.Registry_Store is
    --  and its characters are counted as code points.
    function Is_Run_Name (Name : String) return Boolean;
 
+   --  The port to the records of executions.
    type Store is limited interface;
 
    --  Tells the store where the program keeps its work. It is told before it
@@ -65,6 +68,7 @@ package Synapse.Pipeline.Registry_Store is
    function Create (S : in out Store; Id : String) return Create_Result
    is abstract;
 
+   --  How holding an execution ended.
    type Hold_Result is (Held, Taken, Failed);
 
    --  Holds the execution Id for as long as this program lives. Taken when
@@ -180,6 +184,7 @@ package Synapse.Pipeline.Registry_Store is
    --  The ids of the recorded executions, in alphabetical order.
    function Ids (S : Store) return Synapse.Core.Text_Lists.Vector is abstract;
 
+   --  Whether a program holds an execution.
    type Holder is (Yes, No, Unknown);
 
    --  Whether a program holds the execution Id; Unknown when its record has no

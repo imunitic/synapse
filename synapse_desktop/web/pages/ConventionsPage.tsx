@@ -1,3 +1,5 @@
+// The page of the configuration files Synapse keeps.
+
 import { useCallback, useState } from 'react'
 import type { Convention, ConventionGroup } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'

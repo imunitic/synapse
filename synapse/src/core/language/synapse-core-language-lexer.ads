@@ -29,6 +29,7 @@ with Synapse.Core.Language.Source_Errors;
 
 package Synapse.Core.Language.Lexer is
 
+   --  The kinds of token listed above.
    type Token_Kind is
      (Identifier, String_Literal, Integer_Literal, Variable, JSON_Literal,
       Arrow, Fat_Arrow, Left_Brace, Right_Brace, Left_Bracket, Right_Bracket,
@@ -64,8 +65,10 @@ package Synapse.Core.Language.Lexer is
       end case;
    end record;
 
+   --  Tokens in source order.
    package Token_Vectors is new Ada.Containers.Vectors (Positive, Token);
 
+   --  The tokens, or the first error.
    package Lex_Results is new Synapse.Core.Results
      (Token_Vectors.Vector, Source_Errors.Source_Error);
 
