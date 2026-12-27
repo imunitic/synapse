@@ -1,7 +1,6 @@
-//! Starting a harness with the bundled Synapse loaded for that session only: its skills, commands and
-//! hooks come from directories of the app's own, which the harness is pointed at, and nothing is
-//! written into the harness's own configuration. A harness that has Synapse installed is used as it
-//! is.
+//! Starting a harness with the bundled Synapse loaded for that session only: its skills and hooks
+//! come from directories of the app's own, which the harness is pointed at, and nothing is written
+//! into the harness's own configuration. A harness that has Synapse installed is used as it is.
 
 use crate::environment::{join_paths, Environment};
 use crate::messages::Harness;
@@ -194,39 +193,6 @@ fn copy_skills(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn copy_commands(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)?.flatten() {
-        if entry.file_name().to_string_lossy().ends_with(".md") {
-            fs::copy(entry.path(), to.join(entry.file_name()))?;
-        }
-    }
-    Ok(())
-}
-
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)?.flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_dir(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
-}
-
-/// Every skill that is only Codex's, which OpenCode is shown too: a model is shown skills and not
-/// commands, so the instructions the commands carry are skills there.
-fn copy_codex_skills(root: &Path, to: &Path) -> std::io::Result<()> {
-    let from = root.join("harness/codex/skills");
-    for name in skill_names(&from) {
-        copy_dir(&from.join(&name), &to.join(&name))?;
-    }
-    Ok(())
-}
-
 struct Made {
     args: Vec<String>,
     env: BTreeMap<String, String>,
@@ -249,7 +215,6 @@ fn claude_session(
     let overlay = dir.join("overlay");
     reset_dir(data_dir, &overlay)?;
     copy_skills(&root.join("skills"), &overlay.join(".claude/skills"))?;
-    copy_commands(&root.join("commands"), &overlay.join(".claude/commands"))?;
     let mut settings = json!({ "env": { "SYNAPSE_CONTENT_ROOT": text(root) } });
     if let Some(hook) = hook_binary {
         settings["hooks"] =
@@ -334,7 +299,6 @@ fn codex_session(
     let skills = dir.join("skills");
     reset_dir(&deps.data_dir, &skills)?;
     copy_skills(&root.join("skills"), &skills)?;
-    copy_codex_skills(root, &skills)?;
     if let Some(hook) = hook_binary {
         let hooks = render_hooks(&root.join("harness/codex/hooks.json"), &text(hook))?;
         fs::write(
@@ -359,12 +323,12 @@ fn opencode_session(
     hook_binary: Option<&Path>,
     data_dir: &Path,
 ) -> std::io::Result<Made> {
-    for sub in ["skill", "command", "plugin"] {
+    for sub in ["skill", "plugin"] {
         reset_dir(data_dir, &dir.join(sub))?;
     }
+    // A command here would stand beside the skill of the same name.
+    let _ = fs::remove_dir_all(dir.join("command"));
     copy_skills(&root.join("skills"), &dir.join("skill"))?;
-    copy_codex_skills(root, &dir.join("skill"))?;
-    copy_commands(&root.join("commands"), &dir.join("command"))?;
     if let Some(hook) = hook_binary {
         let template = fs::read_to_string(root.join("harness/opencode/plugin/synapse.js"))?;
         let literal = serde_json::to_string(&slashed(&text(hook))).unwrap_or_default();

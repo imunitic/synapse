@@ -32,7 +32,7 @@ guessing, and its rename (`vault-rename`) rewrites every referring wikilink. One
 without changing how anything reads or writes the vault (see
 [synapse-extended-store.md](synapse-extended-store.md) for the general decorator shape).
 
-Hooks and the `synapse` CLI's `vault-*` subcommands (the door skills and commands use to reach the
+Hooks and the `synapse` CLI's `vault-*` subcommands (the door skills use to reach the
 vault, instead of naming a tool directly) both go through `Store`/`LinkGraph`/`Renamer`, so none of
 them cares which backend is actually configured.
 
@@ -62,7 +62,7 @@ Every note lands in one of these, chosen by what kind of thing it is, not what p
 
 | Folder | What goes there |
 |---|---|
-| `tasks/` | Concrete, tracked tasks — created only via `/synapse-task-note` or `/synapse-note --task`, never freeform |
+| `tasks/` | Concrete, tracked tasks — created only by the `synapse-task-note` skill or the `synapse-note` skill's task mode, never freeform |
 | `research/` | General research on a topic, project-related or not |
 | `scratchpad/` | High-churn notes iterating on whether an idea works at all, not yet worth filing anywhere else |
 | `inbox/` | Needs more input or reflection before it's settled, or otherwise doesn't cleanly fit the others — reviewed periodically, meant to stay small |

@@ -126,14 +126,14 @@ When the vault uses the git integration (`SYNAPSE_VAULT_INTEGRATIONS=git`), ever
 
 Search first. If a note already covers the topic, link to it or extend it instead of writing a duplicate.
 
-Create notes with the authoring commands:
+Create notes with the authoring skills:
 
-- `/synapse-note` creates a plain note in a category folder.
-- `/synapse-note --task` creates a tracked task note under `tasks/{project}/`.
-- `/synapse-design-note` creates a design note under `designs/{project}/`.
-- `/synapse-task-note` compiles a `Ready` design note into a task note.
+- `synapse-note` creates a plain note in a category folder.
+- `synapse-note`, asked to track something as a task, creates a tracked task note under `tasks/{project}/`.
+- `synapse-design-note` creates a design note under `designs/{project}/`.
+- `synapse-task-note` compiles a `Ready` design note into a task note.
 
-They pick the folder, the id, the tags and the time. If you must create a note with `vault-write` directly, follow the steps of the matching command exactly. After creating a note, report its id and its link as "Give the link with the name" says.
+They pick the folder, the id, the tags and the time. If you must create a note with `vault-write` directly, follow the steps of the matching skill exactly. After creating a note, report its id and its link as "Give the link with the name" says.
 
 The rules every note follows:
 
@@ -196,7 +196,7 @@ To tag many existing notes at once, decide from the title, the folder and the fr
 
 `Index.md` is the authority on the vault's folders and what each is for. Read it before choosing a folder: with a brain the session start does not inject it, so run `synapse vault-read Index.md` first.
 
-- `designs/` and `tasks/` are fixed. Notes there go into a project subfolder: `designs/{project}/`, `tasks/{project}/`, with `{project}` the project's prefix, the note's `project` value. Only the authoring commands write there.
+- `designs/` and `tasks/` are fixed. Notes there go into a project subfolder: `designs/{project}/`, `tasks/{project}/`, with `{project}` the project's prefix, the note's `project` value. Only the authoring skills write there.
 - Every other top-level folder in `Index.md` is a category a plain note can go in. If nothing fits, use the catch-all folder `Index.md` names (`inbox/` by default).
 - Folders go at most two levels deep (`folder/subfolder`).
 - When you create a new top-level folder, add its section to `Index.md` in the same step.

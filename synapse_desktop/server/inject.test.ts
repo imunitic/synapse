@@ -47,12 +47,12 @@ const HOOKS = JSON.stringify({
   },
 })
 
-// A package like the `synapse` one: skills, commands and a file for each harness.
+// A package like the `synapse` one: skills and a file for each harness, with a command
+// and a Codex skill that no session is given.
 async function makePackage(root: string): Promise<void> {
   await put(join(root, 'skills', 'query', 'SKILL.md'), '---\nname: query\n---\n')
   await put(join(root, 'skills', 'vault', 'SKILL.md'), '---\nname: vault\n---\n')
   await put(join(root, 'commands', 'note.md'), 'note command\n')
-  await put(join(root, 'commands', 'notes.txt'), 'not a command\n')
   await put(join(root, 'harness', 'claude', 'hooks.json'), HOOKS)
   await put(join(root, 'harness', 'codex', 'hooks.json'), HOOKS)
   await put(join(root, 'harness', 'codex', 'skills', 'codex-only', 'SKILL.md'), 'codex skill\n')
@@ -156,7 +156,7 @@ describe('a harness that has Synapse installed', () => {
 })
 
 describe('Claude Code', () => {
-  it('gets skills and commands as an added folder and hooks as a settings file', async () => {
+  it('gets skills as an added folder and hooks as a settings file', async () => {
     const plan = await planSession('Claude', deps)
     const overlay = join(deps.dataDir, 'claude', 'overlay')
     const settings = join(deps.dataDir, 'claude', 'settings.json')
@@ -165,7 +165,7 @@ describe('Claude Code', () => {
     expect(plan.loaded).toBe(true)
     expect(plan.env).toEqual({ SYNAPSE_CONTENT_ROOT: pkg })
     expect((await readdir(join(overlay, '.claude', 'skills'))).sort()).toEqual(['query', 'vault'])
-    expect(await readdir(join(overlay, '.claude', 'commands'))).toEqual(['note.md'])
+    expect(await readdir(join(overlay, '.claude'))).toEqual(['skills'])
     const written = JSON.parse(await readFile(settings, 'utf8')) as {
       env: Record<string, string>
       hooks: unknown
@@ -210,7 +210,7 @@ describe('Codex', () => {
     expect(plan.env).toEqual({ CODEX_HOME: home, SYNAPSE_CONTENT_ROOT: pkg })
     expect(await readlink(join(home, 'auth.json'))).toBe(join(deps.home, '.codex', 'auth.json'))
     expect(await readFile(join(home, 'config.toml'), 'utf8')).toBe('model = "m"\n')
-    expect((await readdir(join(home, 'skills'))).sort()).toEqual(['codex-only', 'query', 'vault'])
+    expect((await readdir(join(home, 'skills'))).sort()).toEqual(['query', 'vault'])
     expect(await readFile(join(home, 'hooks.json'), 'utf8')).toContain(`${hook} session-start`)
     // The user's own home is not touched.
     expect((await readdir(join(deps.home, '.codex'))).sort()).toEqual(['auth.json', 'config.toml'])
@@ -243,19 +243,21 @@ describe('Codex', () => {
 })
 
 describe('OpenCode', () => {
-  it('gets a configuration folder with skills, commands and the plugin that has the hook in it', async () => {
+  it('gets a configuration folder with skills and the plugin that has the hook in it', async () => {
     const plan = await planSession('Opencode', deps)
     const config = join(deps.dataDir, 'opencode')
     expect(plan.env).toEqual({ OPENCODE_CONFIG_DIR: config, SYNAPSE_CONTENT_ROOT: pkg })
-    // The skill forms of the commands are skills as well, as for Codex, since a model is
-    // shown skills and not commands.
-    expect((await readdir(join(config, 'skill'))).sort()).toEqual(['codex-only', 'query', 'vault'])
-    expect(await readFile(join(config, 'skill', 'codex-only', 'SKILL.md'), 'utf8')).toBe(
-      'codex skill\n',
-    )
-    expect(await readdir(join(config, 'command'))).toEqual(['note.md'])
+    expect((await readdir(join(config, 'skill'))).sort()).toEqual(['query', 'vault'])
+    expect((await readdir(config)).sort()).toEqual(['plugin', 'skill'])
     const plugin = await readFile(join(config, 'plugin', 'synapse.js'), 'utf8')
     expect(plugin).toBe(`const bin = ${JSON.stringify(hook)}\n`)
+  })
+
+  it('removes the command folder that its configuration folder has', async () => {
+    const config = join(deps.dataDir, 'opencode')
+    await put(join(config, 'command', 'note.md'), 'note command\n')
+    await planSession('Opencode', deps)
+    expect((await readdir(config)).sort()).toEqual(['plugin', 'skill'])
   })
 
   it('has no plugin without the hook program', async () => {

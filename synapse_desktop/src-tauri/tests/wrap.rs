@@ -816,7 +816,6 @@ mod unix {
         let content = w.base.join("the app's content");
         let data = w.base.join("data folder");
         fs::create_dir_all(content.join("skills")).unwrap();
-        fs::create_dir_all(content.join("commands")).unwrap();
         fs::create_dir_all(content.join("harness")).unwrap();
         let programs = s(Path::new(WRAP).parent().unwrap());
         let deps = InjectDeps {

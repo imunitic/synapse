@@ -35,7 +35,7 @@ usage: synapse <subcommand> [args]
   config list [--format json|text]   every setting of synapse.conf, its value and where it comes from
   config set <KEY> <value>   write one setting into the file that holds it, byte-preserving
   config unset <KEY>         remove one setting from that file
-  configure <claude|codex|opencode>   install Synapse's hooks, skills and commands for a harness
+  configure <claude|codex|opencode>   install Synapse's hooks and skills for a harness
   work-dir [--root | --list | --namespace <repo>@<branch>]   where Synapse keeps its working files
   projects [list] [--format json|text]   the projects of synapse-projects.conf
   projects add <name> <prefix>   one more project, checked first
@@ -182,13 +182,16 @@ usage: synapse config list [--format json|text]
 ```
 usage: synapse configure <claude|codex|opencode>
 
-Installs Synapse for a harness: its skills and commands, and its hooks, which
-run the synapse-hook beside this program. A hooks file that holds more than
-Synapse's own is merged into, and a copy is kept beside it as .bak.
-A synapse.conf is made from its template when there is none.
+Installs Synapse for a harness: its skills, and its hooks, which run the
+synapse-hook beside this program. A hooks file that holds more than Synapse's
+own is merged into, and a copy is kept beside it as .bak. A synapse.conf is
+made from its template when there is none.
+
+For claude and opencode, the files that the .synapse-managed.json of the
+harness's command folder names are removed, with that file.
 
 Environment:
-  SYNAPSE_CONTENT_ROOT  the folder that holds skills/, commands/, harness/ and
+  SYNAPSE_CONTENT_ROOT  the folder that holds skills/, harness/ and
                         synapse.conf.template; the folder above this program's
                         own when not set
 ```

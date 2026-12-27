@@ -5,7 +5,7 @@ either concludes with nothing to build, or compiles into a single tracked checkl
 
 ![Design note to task note workflow](diagrams/design-task-workflow.png)
 
-## `/synapse-design-note`: the discussion
+## `synapse-design-note`: the discussion
 
 Free-form, no fixed step order — same philosophy as a private, repo-local design note, except this
 one lives in the Vault's `designs/` folder instead of a repo's gitignored `docs/notes/`, so it's
@@ -17,16 +17,16 @@ decides the note's `designs/{project}/` subfolder.
 A design note is created on the first substantive answer and updated after every meaningful
 exchange, not batched up to the end. It concludes one of two ways:
 
-- **`Status: Ready`** — there's something to build. The natural next step is `/synapse-task-note`.
+- **`Status: Ready`** — there's something to build. The natural next step is `synapse-task-note`.
 - **`Status: Reference`** — a real conclusion with nothing to implement. Just as valid an ending;
   nothing forces every discussion toward a task.
 
-## `/synapse-task-note`: the compile step
+## `synapse-task-note`: the compile step
 
 Reads a `Ready` design note — never invents one from scratch — and compiles its approach into an
 ordered checklist of small, independently-completable steps, each written the way the `synapse-task`
 skill's own convention expects (`- [ ] {Do}`, with an inline code block for any substantive
-interface/signature). This command's only job is that compile step; everything about *tracking*
+interface/signature). This skill's only job is that compile step; everything about *tracking*
 progress afterward belongs entirely to `synapse-task`.
 
 The task note gets a `task_id` — the same short project prefix, zero-padded and incremented
@@ -45,7 +45,7 @@ status values `TODO`, `IN-PROGRESS`, `REVIEW`, `DONE`, and `CANCELED`; `last_upd
 ## Revising a design mid-implementation
 
 A design that turns out to be wrong once you start building it is the normal case, not a new task.
-Re-running `/synapse-task-note` on the same design **updates the existing task note in place** — same
+Re-running `synapse-task-note` on the same design **updates the existing task note in place** — same
 `task_id`, same filename, same `status`, and any `## Notes` a human added are preserved. Checklist
 items that survive the recompile unchanged keep their `- [x]` marks, because work already done
 doesn't become undone just because the plan around it grew.
@@ -56,7 +56,7 @@ plan reads as though it was always that shape, which hides the fact that impleme
 
 ## `synapse-task`: status tracking
 
-A skill, not a command — invoked proactively, not waited for. Two transitions it owns entirely:
+Invoked proactively, not waited for. Two transitions it owns entirely:
 
 - **Starting work** → `status: IN-PROGRESS`, no notes needed yet.
 - **Finishing a pass** → `status: REVIEW` if every checklist item is checked, `IN-PROGRESS`

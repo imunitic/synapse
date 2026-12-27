@@ -26,7 +26,8 @@ fn put(path: &Path, text: &str) {
 
 const HOOKS: &str = r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"synapse-hook session-start"}]},{"hooks":[{"type":"command","command":"echo not-ours"}]}]}}"#;
 
-/// A package like the `synapse` one: skills, commands and a file for each harness.
+/// A package like the `synapse` one: skills and a file for each harness, with a command and a Codex
+/// skill that no session is given.
 fn make_package(root: &Path) {
     put(
         &root.join("skills/query/SKILL.md"),
@@ -37,7 +38,6 @@ fn make_package(root: &Path) {
         "---\nname: vault\n---\n",
     );
     put(&root.join("commands/note.md"), "note command\n");
-    put(&root.join("commands/notes.txt"), "not a command\n");
     put(&root.join("harness/claude/hooks.json"), HOOKS);
     put(&root.join("harness/codex/hooks.json"), HOOKS);
     put(
@@ -283,7 +283,7 @@ fn the_variables_the_host_reads_are_spelled_one_way_however_windows_spells_them(
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn claude_gets_skills_and_commands_as_an_added_folder_and_hooks_as_a_settings_file() {
+fn claude_gets_skills_as_an_added_folder_and_hooks_as_a_settings_file() {
     let w = World::new();
     let plan = plan_session(Harness::Claude, &w.deps(&w.bin(), &[])).unwrap();
     let overlay = w.data.join("claude").join("overlay");
@@ -299,7 +299,7 @@ fn claude_gets_skills_and_commands_as_an_added_folder_and_hooks_as_a_settings_fi
         BTreeMap::from([("SYNAPSE_CONTENT_ROOT".to_string(), s(&w.pkg))])
     );
     assert_eq!(names(&overlay.join(".claude/skills")), ["query", "vault"]);
-    assert_eq!(names(&overlay.join(".claude/commands")), ["note.md"]);
+    assert_eq!(names(&overlay.join(".claude")), ["skills"]);
     let written: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(written["env"]["SYNAPSE_CONTENT_ROOT"], s(&w.pkg));
@@ -360,10 +360,7 @@ fn codex_gets_a_home_of_its_own_with_the_login_linked_the_settings_copied_and_sk
         fs::read_to_string(home.join("config.toml")).unwrap(),
         "model = \"m\"\n"
     );
-    assert_eq!(
-        names(&home.join("skills")),
-        ["codex-only", "query", "vault"]
-    );
+    assert_eq!(names(&home.join("skills")), ["query", "vault"]);
     assert!(fs::read_to_string(home.join("hooks.json"))
         .unwrap()
         .contains(&format!("{} session-start", forward(&w.hook))));
@@ -410,8 +407,7 @@ fn codex_works_for_a_user_with_no_codex_yet() {
 }
 
 #[test]
-fn opencode_gets_a_configuration_folder_with_skills_commands_and_the_plugin_that_has_the_hook_in_it(
-) {
+fn opencode_gets_a_configuration_folder_with_skills_and_the_plugin_that_has_the_hook_in_it() {
     let w = World::new();
     let plan = plan_session(Harness::Opencode, &w.deps(&w.bin(), &[])).unwrap();
     let config = w.data.join("opencode");
@@ -422,22 +418,23 @@ fn opencode_gets_a_configuration_folder_with_skills_commands_and_the_plugin_that
             ("SYNAPSE_CONTENT_ROOT".to_string(), s(&w.pkg)),
         ])
     );
-    // The skill forms of the commands are skills as well, as for Codex.
-    assert_eq!(
-        names(&config.join("skill")),
-        ["codex-only", "query", "vault"]
-    );
-    assert_eq!(
-        fs::read_to_string(config.join("skill/codex-only/SKILL.md")).unwrap(),
-        "codex skill\n"
-    );
-    assert_eq!(names(&config.join("command")), ["note.md"]);
+    assert_eq!(names(&config.join("skill")), ["query", "vault"]);
+    assert_eq!(names(&config), ["plugin", "skill"]);
     // The plugin is JavaScript, which takes forward slashes on every platform.
     let literal = serde_json::to_string(&s(&w.hook).replace('\\', "/")).unwrap();
     assert_eq!(
         fs::read_to_string(config.join("plugin/synapse.js")).unwrap(),
         format!("const bin = {literal}\n")
     );
+}
+
+#[test]
+fn opencode_loses_the_command_folder_that_its_configuration_folder_has() {
+    let w = World::new();
+    let config = w.data.join("opencode");
+    put(&config.join("command/note.md"), "note command\n");
+    plan_session(Harness::Opencode, &w.deps(&w.bin(), &[])).unwrap();
+    assert_eq!(names(&config), ["plugin", "skill"]);
 }
 
 #[test]

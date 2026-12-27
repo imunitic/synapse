@@ -1,11 +1,10 @@
 // Starting a harness with the bundled Synapse loaded for that session only: its
-// skills, commands and hooks come from directories of the app's own, which the
-// harness is pointed at, and nothing is written into the harness's own
-// configuration. A harness that has Synapse installed is used as it is.
+// skills and hooks come from directories of the app's own, which the harness is
+// pointed at, and nothing is written into the harness's own configuration. A
+// harness that has Synapse installed is used as it is.
 
 import {
   copyFile,
-  cp,
   mkdir,
   readdir,
   readFile,
@@ -64,7 +63,7 @@ async function isFile(path: string): Promise<boolean> {
   return (await stat(path).catch(() => null))?.isFile() ?? false
 }
 
-// The folder with the skills, commands and harness files of the `synapse`
+// The folder with the skills and harness files of the `synapse`
 // package: named by SYNAPSE_CONTENT_ROOT, else the package the launcher on PATH
 // belongs to, else the one of this checkout.
 export async function findContentRoot(
@@ -187,13 +186,6 @@ async function copySkills(from: string, to: string): Promise<void> {
   }
 }
 
-async function copyCommands(from: string, to: string): Promise<void> {
-  await mkdir(to, { recursive: true })
-  for (const file of await readdir(from)) {
-    if (file.endsWith('.md')) await copyFile(join(from, file), join(to, file))
-  }
-}
-
 async function claudeSession(
   dir: string,
   root: string,
@@ -203,7 +195,6 @@ async function claudeSession(
   const overlay = join(dir, 'overlay')
   await resetDir(dataDir, overlay)
   await copySkills(join(root, 'skills'), join(overlay, '.claude', 'skills'))
-  await copyCommands(join(root, 'commands'), join(overlay, '.claude', 'commands'))
   const settings: Record<string, unknown> = { env: { SYNAPSE_CONTENT_ROOT: root } }
   if (hookBinary !== null) {
     settings.hooks = (
@@ -252,11 +243,6 @@ async function codexSession(
   const skills = join(dir, 'skills')
   await resetDir(deps.dataDir, skills)
   await copySkills(join(root, 'skills'), skills)
-  for (const name of await skillNames(join(root, 'harness', 'codex', 'skills'))) {
-    await cp(join(root, 'harness', 'codex', 'skills', name), join(skills, name), {
-      recursive: true,
-    })
-  }
   if (hookBinary !== null) {
     const hooks = await renderHooks(join(root, 'harness', 'codex', 'hooks.json'), hookBinary)
     await writeFile(hooksFile, JSON.stringify(hooks, null, 2) + '\n')
@@ -272,16 +258,10 @@ async function opencodeSession(
   hookBinary: string | null,
   dataDir: string,
 ) {
-  for (const sub of ['skill', 'command', 'plugin']) await resetDir(dataDir, join(dir, sub))
+  for (const sub of ['skill', 'plugin']) await resetDir(dataDir, join(dir, sub))
+  // A command here would stand beside the skill of the same name.
+  await rm(join(dir, 'command'), { recursive: true, force: true })
   await copySkills(join(root, 'skills'), join(dir, 'skill'))
-  // A model is shown skills and not commands, so the instructions the commands carry
-  // are skills here too, the ones Codex gets.
-  for (const name of await skillNames(join(root, 'harness', 'codex', 'skills'))) {
-    await cp(join(root, 'harness', 'codex', 'skills', name), join(dir, 'skill', name), {
-      recursive: true,
-    })
-  }
-  await copyCommands(join(root, 'commands'), join(dir, 'command'))
   if (hookBinary !== null) {
     const template = await readFile(
       join(root, 'harness', 'opencode', 'plugin', 'synapse.js'),

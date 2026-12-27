@@ -1,18 +1,20 @@
 ---
-description: Start or continue a design discussion as a Synapse Vault design note.
+name: synapse-design-note
+description: Start or continue a design discussion as a Synapse Vault design note. Use when the user wants to design or think through something, to resume a design discussion, or to list the design notes.
 ---
 
 # Synapse Design Note
 
-A design note records one design discussion in Synapse Vault, under `designs/{project}/`. Because it lives in the vault, every project can find it. A discussion stays `Discussing` until it concludes as `Ready` (there is something to build; the synapse-task-note command compiles it into a task note) or `Reference` (a decision with nothing to build).
+A design note records one design discussion in Synapse Vault, under `designs/{project}/`. Because it lives in the vault, every project can find it. A discussion stays `Discussing` until it concludes as `Ready` (there is something to build; the synapse-task-note skill compiles it into a task note) or `Reference` (a decision with nothing to build).
 
-## Usage
+## When this runs, and what the user means
 
-```
-/synapse-design-note "topic"           # Start or resume a design discussion
-/synapse-design-note --continue        # Resume a design note that is still Discussing
-/synapse-design-note --list            # List every design note, grouped by status
-```
+Read the intent from how the user asks:
+
+- A topic named or described ("let's design X", "let's think through Y"): follow "With a topic" below.
+- Asking to pick up a design where it left off ("continue the design note", "resume that design"): follow "Resuming a design" below.
+- Asking what design notes exist ("what design notes are there", "list the designs"): follow "Listing design notes" below.
+- Only "let's write a design note", with no topic: follow "No specific request" below.
 
 ## Prerequisites
 
@@ -33,9 +35,9 @@ The status of a design note is the line directly under its `## Status` heading. 
 
 Each output row is `path<TAB>note_id<TAB>title`.
 
-## Handling arguments
+## Handling the request
 
-**No arguments:**
+**No specific request:**
 1. Find the notes with status `Discussing`.
 2. If there are any, show each one's title and the section the discussion last worked on, and offer to resume one.
 3. If there are none, ask "What are we designing?"
@@ -47,15 +49,15 @@ Each output row is `path<TAB>note_id<TAB>title`.
 4. If a match has status `Reference`, ask "This concluded as Reference (nothing to build). Reopen it to revise, or is it still accurate?"
 5. Otherwise start a new design note (see "Project and id" below).
 
-**--continue:**
+**Resuming a design:**
 1. Find the notes with status `Discussing`.
 2. Several: list them and ask which one to continue.
 3. One: resume it.
-4. None: say "No incomplete design note found. Start one with `/synapse-design-note \"topic\"`."
+4. None: say "No incomplete design note found. Tell me what you want to design and I will start one."
 
-**--list:**
+**Listing design notes:**
 1. Run the status lookup three times, once each for `Discussing`, `Ready` and `Reference`.
-2. If all three are empty, say "No design notes yet. Start one with `/synapse-design-note \"topic\"`."
+2. If all three are empty, say "No design notes yet. Tell me what you want to design and I will start one."
 3. Otherwise print two groups: **Active** (`Discussing`, then `Ready`) and **Closed** (`Reference`). One line per note, with the id, title and status in backticks.
 
 ## Project and id
@@ -94,7 +96,7 @@ A note stays `Discussing` by default. Mark it `Ready` only when both of these ho
 - No question left in `## Open Questions` blocks the work. A deferred question that synapse-task-note does not need answered is allowed; a blocking one is not.
 
 Then:
-- Both hold: set `Ready` and say "Design note ready: `designs/{project}/{Topic}.md` ({note_id}, synapse://note/{note_id}). Generate the task with `/synapse-task-note \"{topic}\"` whenever you want to implement it."
+- Both hold: set `Ready` and say "Design note ready: `designs/{project}/{Topic}.md` ({note_id}, synapse://note/{note_id}). Ask me to compile it into a task note whenever you want to implement it."
 - There is nothing to build: set `Reference` and say "Design note concluded as Reference: `designs/{project}/{Topic}.md` ({note_id}, synapse://note/{note_id}). No task note needed."
 - Anything else: it stays `Discussing`. This is the usual outcome and needs no apology.
 
@@ -145,7 +147,7 @@ Discussing
 - The status value (`Discussing`, `Ready` or `Reference`) goes on the line directly under `## Status`, and the first bullet of `## Open Questions` directly under its heading, with no blank line between. The report `Status` (`synapse vault-search --report Status`) only recognizes them there.
 - `### Alternatives considered`, `## Open Questions` and `## References` are optional. Leave out a section that would be empty. Never add a suffix to a heading (such as `## Open Questions (optional)`): the schema and the report `Status` match the exact heading text.
 - There is no `## Notes` or changelog section.
-- Do not write a `> Compiled task:` line. The synapse-task-note command adds it under the `# ` heading when it compiles the note.
+- Do not write a `> Compiled task:` line. The synapse-task-note skill adds it under the `# ` heading when it compiles the note.
 
 ## Filename
 
@@ -153,26 +155,26 @@ Discussing
 
 ## Integration
 
-- `/synapse-task-note "{topic}"` reads the matching `Ready` note as its only input.
+- The synapse-task-note skill reads the matching `Ready` note as its only input.
 - `synapse vault-search --report Status [--format json]` reports `Discussing` notes, `Ready` notes not yet compiled, and `Ready` notes with open questions. A vault may change `Status` by putting its own `Status.synapse` in the vault's `.synapse/reports/`, or write its own reports beside it there.
 
 ## Example
 
 ```
-User: /synapse-design-note "rollup direct storage"
+User: let's design "rollup direct storage"
 
-Claude: [searches designs/ for existing matches; none found]
+Agent: [searches designs/ for existing matches; none found]
 
-        What are we designing?
+       What are we designing?
 
 User: Replacing the AggregatingMergeTree rollup resolution with direct-value storage.
 
-Claude: [creates designs/{project}/Rollup direct storage.md, Status: Discussing]
+Agent: [creates designs/{project}/Rollup direct storage.md, Status: Discussing]
 
-        What's driving this over just tuning the current argMaxMerge query?
+       What's driving this over just tuning the current argMaxMerge query?
 ...
 User: The resolution cost alone dominates the query, tuning won't fix that. Mark it ready.
 
-Claude: Design note ready: designs/{project}/Rollup direct storage.md.
-        Generate the task with /synapse-task-note "rollup direct storage" whenever you're ready.
+Agent: Design note ready: designs/{project}/Rollup direct storage.md.
+       Ask me to compile the task note whenever you're ready to implement.
 ```

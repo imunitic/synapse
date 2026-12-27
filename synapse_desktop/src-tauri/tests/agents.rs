@@ -543,7 +543,7 @@ fn a_note_of_a_schema_is_written_from_its_starting_note_and_one_without_is_uncha
             schema.skeleton.trim_end()
         )));
         assert!(text.contains("`synapse vault-write`, which checks it against the schema"));
-        assert!(!text.contains("synapse-note skill in bare mode"));
+        assert!(!text.contains("synapse-note skill to make a note, not a tracked task"));
         assert!(text.ends_with("Description:\nWeekly sync"));
         assert_eq!(
             note_prompt_with(NoteKind::Note, "x", harness, &[], None, None),
@@ -590,15 +590,15 @@ fn a_note_prompt_names_the_skill_of_the_kind_of_note_and_holds_the_description()
         &[],
         None,
     );
-    assert!(note.contains("use the synapse-note skill in bare mode"));
+    assert!(note.contains("use the synapse-note skill to make a note, not a tracked task"));
     assert!(note.contains("Description:\nWhy the cache is keyed by branch"));
     for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
         assert!(note_prompt(NoteKind::Task, "x", harness, &[], None)
-            .contains("synapse-note skill with --task"));
+            .contains("synapse-note skill to track this as a task"));
         assert!(note_prompt(NoteKind::Design, "x", harness, &[], None)
             .contains("use the synapse-design-note skill"));
         assert!(note_prompt(NoteKind::Note, "x", harness, &[], None)
-            .contains("use the synapse-note skill in bare mode"));
+            .contains("use the synapse-note skill to make a note, not a tracked task"));
     }
 }
 

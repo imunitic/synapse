@@ -133,7 +133,7 @@ jobs:
         if: always()
         run: ./docs/desktop/check-screenshots.sh
 
-      - name: npm package includes every shipped schema document
+      - name: npm package and shipped skills are valid
         if: always()
         run: just npm-check
 

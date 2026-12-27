@@ -1,17 +1,17 @@
 ---
 name: synapse-vault-tidy
-description: "One on-demand tidy pass over Synapse Vault: recategorization and note-health findings as a single proposal."
+description: "One on-demand tidy pass over Synapse Vault: recategorization and note-health findings as a single proposal. Use when the user asks to tidy the vault or check its health, such as to find orphaned or duplicate notes."
 ---
 
 # Synapse Vault Tidy: recategorization proposals and note-health fixes
 
 One pass over the vault's category folders (the folders `Index.md` lists, such as `inbox/`, `research/` and `scratchpad/`). It finds what a person would otherwise have to notice by hand: a note in the wrong folder, notes that share enough to deserve their own folder, a folder nobody uses any more, broken links, notes nothing links to, and duplicate titles. It fills missing `title` and `created` fields directly and writes everything else as one proposal note for the vault owner. It runs only when asked.
 
-Out of scope: `designs/` and `tasks/` (gaps there are `/synapse-status`'s job), `Index.md` and a vault-root `README.md`.
+Out of scope: `designs/` and `tasks/` (`synapse vault-search --report Status` shows the gaps there), `Index.md` and a vault-root `README.md`.
 
 ## When this runs
 
-Run this when the user asks to tidy the vault or check its health ("tidy the vault", "find orphaned or duplicate notes"), or names this skill. It takes no arguments.
+Run this when the user asks to tidy the vault or check its health ("tidy the vault", "find orphaned or duplicate notes"), or names this skill.
 
 ## Prerequisites
 
@@ -82,7 +82,7 @@ Do not move notes or create folders. Each conclusion becomes one line in the pro
 
 If Steps 3 to 5 found nothing, do not write a note; say so in the report.
 
-Otherwise create one plain note, `inbox/Vault tidy — {YYYY-MM-DD}.md`, with today's date from `synapse now`. Create it the way `/synapse-note` creates a plain note: its `note_id`, tags and time come from that command's steps, and it is written with `synapse vault-write`. If `Index.md` has no `inbox/` section, add one in the same step. Leave out a section that has no findings.
+Otherwise create one plain note, `inbox/Vault tidy — {YYYY-MM-DD}.md`, with today's date from `synapse now`. Create it the way the `synapse-note` skill creates a plain note: its `note_id`, tags and time come from that skill's steps, and it is written with `synapse vault-write`. If `Index.md` has no `inbox/` section, add one in the same step. Leave out a section that has no findings.
 
 ```
 ---

@@ -29,7 +29,7 @@
 #   about to push               just check
 #
 # Needs Alire (`alr`) on PATH; it fetches GNAT, gprbuild, AUnit and GNATprove
-# itself on first use. `just --list` shows the comment line immediately above
+# itself on first use. `npm-check` needs Python 3.11 or later. `just --list` shows the comment line immediately above
 # a recipe.
 
 # Every build passes `-m` to gprbuild, which then recompiles a unit only when
@@ -182,7 +182,7 @@ docs-check:
     for f in {{ reference_pages }}; do cmp -s "docs/synapse/$f" "packages/synapse/reference/$f" || { echo "packages/synapse/reference/$f differs from docs/synapse/$f: run just sync-reference" >&2; exit 1; }; done
     ./docs/desktop/check-screenshots.sh
 
-# Verify the npm package actually includes every shipped schema document, that every shipped skill's frontmatter is valid YAML, and the checks' own tests.
+# Verify the npm package actually includes every shipped schema document, that every shipped skill passes the Agent Skills reference validator (needs Python 3.11) and the frontmatter check, and the checks' own tests.
 npm-check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -190,8 +190,10 @@ npm-check:
     for f in schema/vault-note/v1.synapse schema/vault-design-note/v1.synapse schema/vault-task-note/v1.synapse views/Ready_Without_Task.synapse reports/Status.synapse reports/Vault_Health.synapse; do
         grep -qF "$f" <<< "$out" || { echo "npm package is missing $f" >&2; exit 1; }
     done
+    # Ahead of the tests: it installs the validator that one of them runs.
+    ci/validate-skills.sh packages/*/skills/*/
     node --test ci/*.test.cjs
-    node ci/check-skill-frontmatter.cjs packages/*/skills/*/SKILL.md packages/synapse/harness/codex/skills/*/SKILL.md
+    node ci/check-skill-frontmatter.cjs packages/*/skills/*/SKILL.md
     echo "npm-check ok"
 
 # Run the desktop app in dev mode, with this checkout's programs: web changes apply live, a change under src-tauri/ rebuilds and relaunches it.
