@@ -7,6 +7,7 @@ with Synapse.Core.Optional_Text;
 --  directory, how much of a listing to read, and running `grep`.
 package Synapse.Commands.Graph_Support is
 
+   --  A path, or none when it could not be resolved.
    subtype Maybe_Path is Synapse.Core.Optional_Text.Option;
 
    --  The work directory of the repository at Repo: the folder of its

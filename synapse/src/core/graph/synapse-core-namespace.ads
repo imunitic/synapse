@@ -35,8 +35,10 @@ package Synapse.Core.Namespace is
 
    use Ada.Strings.Unbounded;
 
+   --  A value a rule extracted or names, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
+   --  Where a rule looks: in the file itself or in a build file above it.
    type Kind is (In_File, Build_File);
 
    --  An additional identity on the same nearest-ancestor file as the rule's
@@ -48,6 +50,7 @@ package Synapse.Core.Namespace is
       Terminator : Maybe_Text;
    end record;
 
+   --  The additional identities of a rule.
    package Alias_Vectors is new Ada.Containers.Vectors (Positive, Alias);
 
    --  One extension's rule. File is set for a build file: the name to look for
@@ -61,6 +64,7 @@ package Synapse.Core.Namespace is
       Aliases    : Alias_Vectors.Vector;
    end record;
 
+   --  Extension to rule.
    package Rule_Maps is new Ada.Containers.Indefinite_Ordered_Maps
      (String, Rule);
 
@@ -84,8 +88,10 @@ package Synapse.Core.Namespace is
    --  instead of walking every file to learn it.
    function Is_Empty (R : Registry) return Boolean is (R.Rules.Is_Empty);
 
+   --  A rule, or none.
    package Maybe_Rule_Options is new Synapse.Core.Options (Rule);
 
+   --  What Rule_For_Path returns.
    subtype Maybe_Rule is Maybe_Rule_Options.Option;
 
    --  The rule of the extension a path ends in: after the last dot of its base
@@ -111,6 +117,7 @@ package Synapse.Core.Namespace is
    --  The file name: everything after the last `/`, or the whole path.
    function Base_Of (Path : String) return String;
 
+   --  Directory to the namespace its build file declares.
    package Dir_Maps is new Ada.Containers.Indefinite_Ordered_Maps
      (String, String);
 
@@ -143,6 +150,7 @@ package Synapse.Core.Namespace is
       Namespace : Unbounded_String;
    end record;
 
+   --  One row per file and declared identity.
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
 
    --  Every path of Kept with its declared namespaces: a row per identity that

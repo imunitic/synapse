@@ -15,8 +15,6 @@ import {
   notesWithId,
   parseHits,
   parseNote,
-  recentlyUpdated,
-  updatedNotes,
   readNote,
   resolveLink,
   groupHits,
@@ -548,53 +546,6 @@ describe('the title heading', () => {
     expect(withoutTitleHeading('# Another\n\ntext', ['Talk'])).toBe('# Another\n\ntext')
     expect(withoutTitleHeading('text\n# Talk\n', ['Talk'])).toBe('text\n# Talk\n')
     expect(withoutTitleHeading('## Talk\ntext', ['Talk'])).toBe('## Talk\ntext')
-  })
-})
-
-describe('the notes updated last', () => {
-  const row = (path: string, title: unknown, updated: unknown) => ({
-    path,
-    fields: { 'frontmatter.title': title, 'frontmatter.updated': updated },
-  })
-  const sections = [
-    {
-      id: 'Recently_Updated',
-      title: 'Recently_Updated',
-      rows: [
-        row('b.md', 'B', '2026-11-07T10:00:00+01:00'),
-        row('c.md', null, '2026-11-05T10:00:00+01:00'),
-        row('d.md', 'D', 'not a date'),
-        row('a.md', 'A', '2026-11-01T10:00:00+01:00'),
-        row('e.md', 'E', null),
-      ],
-    },
-  ]
-
-  it('are in the order of the view, titled by the file when they have no title, with no bad dates', () => {
-    expect(updatedNotes(sections, 10)).toEqual([
-      { path: 'b.md', title: 'B', updated: '2026-11-07T10:00:00+01:00' },
-      { path: 'c.md', title: 'c', updated: '2026-11-05T10:00:00+01:00' },
-      { path: 'a.md', title: 'A', updated: '2026-11-01T10:00:00+01:00' },
-    ])
-    expect(updatedNotes(sections, 2).map((n) => n.path)).toEqual(['b.md', 'c.md'])
-  })
-
-  it('are read from the shipped view Recently_Updated', async () => {
-    let seen: string[] | null = null
-    const transport = {
-      cli: (_binary: string, args: string[]) => {
-        seen = args
-        const stdout = JSON.stringify({ format: 'synapse-vault-search/v1', sections })
-        return Promise.resolve({ code: 0, stdout, stderr: '' })
-      },
-    } as unknown as Transport
-    expect((await recentlyUpdated(transport, 1))[0]?.path).toBe('b.md')
-    expect(seen).toEqual(['vault-search', '--view', 'Recently_Updated', '--format', 'json'])
-    const failing = {
-      cli: () =>
-        Promise.resolve({ code: 1, stdout: '', stderr: 'synapse-vault-search: no vault\n' }),
-    } as unknown as Transport
-    await expect(recentlyUpdated(failing, 5)).rejects.toThrow('no vault')
   })
 })
 

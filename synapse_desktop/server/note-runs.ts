@@ -10,6 +10,7 @@ type Push = (data: unknown, cursor?: Cursor) => void
 // How long a finished run stays readable, for a subscriber that comes after it ended.
 const KEEP_MS = 60_000
 
+// What the code running an agent holds of its run.
 export interface NoteRunHandle {
   signal: AbortSignal
   publish(line: string): void
@@ -17,6 +18,7 @@ export interface NoteRunHandle {
   stopped(): boolean
 }
 
+// The runs of agents on notes and definitions, by the id the client made.
 export interface NoteRuns {
   start(id: string): NoteRunHandle
   stop(id: string): void
@@ -37,6 +39,7 @@ interface Entry {
   finished: boolean
 }
 
+// An empty set of runs.
 export function createNoteRuns(): NoteRuns {
   const entries = new Map<string, Entry>()
   // Subscribers of an id that has not started: a client watches before it sends the request.

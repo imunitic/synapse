@@ -20,6 +20,7 @@ with Synapse.Pipeline.Harnesses;
 
 package Synapse.Pipeline.Activities is
 
+   --  What has been read of the output of one session.
    type Tracker (Harness : Harnesses.Harness_Kind) is tagged private;
 
    --  Reads Output, what the harness has written since the last call. It may
@@ -39,6 +40,7 @@ package Synapse.Pipeline.Activities is
    --  there were, and the number of the one Open_Call gives, 0 when there is
    --  none.
    function Calls (T : Tracker) return Natural;
+   --  The number of the call Open_Call gives, 0 when there is none.
    function Open_Number (T : Tracker) return Natural;
 
    --  Whether the harness prints a call when it begins.

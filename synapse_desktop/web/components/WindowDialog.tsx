@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 
 const onBackdrop = (event: MouseEvent<HTMLDialogElement>) => event.target === event.currentTarget
 
+// A modal dialog that fills the window, with a bar that names it and closes it.
 export function WindowDialog({
   label,
   name,

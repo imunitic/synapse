@@ -14,6 +14,7 @@ with Synapse.Pipeline.Terminal_Process;
 
 package Synapse.Pipeline.System_Terminal is
 
+   --  Exit codes of ended programs, by handle.
    package Ended_Maps is new Ada.Containers.Ordered_Maps
      (Terminal_Process.Handle, Integer, "<" => Terminal_Process."<");
 
@@ -24,6 +25,7 @@ package Synapse.Pipeline.System_Terminal is
       Job     : System.Address := System.Null_Address;
    end record;
 
+   --  The programs going on, by handle.
    package Live_Maps is new Ada.Containers.Ordered_Maps
      (Terminal_Process.Handle, Live_Process, "<" => Terminal_Process."<");
 
@@ -61,32 +63,40 @@ package Synapse.Pipeline.System_Terminal is
       Modes_Kept     : Boolean := False;
    end record;
 
+   --  Starts the program of Request on this program's terminal.
    overriding
    function Start
      (T       : in out System_Terminal;
       Request : Session_Process.Process_Request)
       return Terminal_Process.Launch;
 
+   --  Says whether the program Id is running or how it ended.
    overriding
    function Look
      (T  : in out System_Terminal;
       Id : Terminal_Process.Handle) return Terminal_Process.Progress;
 
+   --  Ends the program Id.
    overriding
    procedure Stop
      (T  : in out System_Terminal;
       Id : Terminal_Process.Handle);
 
+   --  Drops pending input, and on POSIX sets the kept modes again, before an
+   --  answer is read.
    overriding
    procedure Ready_For_Answer (T : in out System_Terminal);
 
+   --  Reads one line of the answer, or nothing at the end of the input.
    overriding
    function Read_Line
      (T : in out System_Terminal) return Synapse.Core.Optional_Text.Option;
 
+   --  Whether standard error is a terminal.
    overriding
    function Error_Is_Terminal (T : System_Terminal) return Boolean;
 
+   --  Whether standard output is a terminal.
    overriding
    function Output_Is_Terminal (T : System_Terminal) return Boolean;
 

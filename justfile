@@ -20,16 +20,17 @@
 #                               (just test-one --list for the names)
 #   changed a proved unit       just prove
 #   changed a command's output  just acceptance
-#   changed docs/ or README     nothing -- prose has no test to fail
+#   changed docs/ or README     node ci/check-doc-links.cjs -- prose has no test to fail,
+#                               but its links and anchors can break
 #   changed packages/**/*.md    just acceptance -- a "shipped instruction names
 #                               a real command" check covers them
 #   changed synapse_desktop/    just desktop-check
 #   changed synapse_desktop/src-tauri/  just desktop-host-check
-#   changed a screen shown in docs/desktop/  just docs-screenshots
+#   changed a screen shown in docs/user/  just docs-screenshots
 #   about to push               just check
 #
 # Needs Alire (`alr`) on PATH; it fetches GNAT, gprbuild, AUnit and GNATprove
-# itself on first use. `just --list` shows the comment line immediately above
+# itself on first use. `npm-check` needs Python 3.11 or later. `just --list` shows the comment line immediately above
 # a recipe.
 
 # Every build passes `-m` to gprbuild, which then recompiles a unit only when
@@ -158,8 +159,7 @@ syntax:
     # the `[ -f ]` guard below makes an empty match harmless, and the moment
     # a `.sh` script reappears in any plugin's hooks dir, this starts
     # checking it again automatically.
-    # docs/*/*.sh reaches synapse's own generators (docs/synapse/); docs/*.sh
-    # still needed for generate-site.sh, which stays at the top level.
+    # docs/*.sh reaches the generators and the site build; docs/*/*.sh the screenshot check in docs/user/.
     for f in ci/*.sh docs/*.sh docs/*/*.sh plugins/*/hooks/*.sh; do
         [ -f "$f" ] || continue
         bash -n "$f"
@@ -167,22 +167,23 @@ syntax:
     done
     echo "syntax ok: $n scripts"
 
-# The reference pages on note schemas, the npm package's own copies of docs/synapse/: the app gives them to an agent that writes a schema.
+# The reference pages on note schemas, copied from docs/cli/ into the npm package for the app, and into the synapse-schema skill.
 reference_pages := "synapse-note-schema.md synapse-schema-rules.md"
+reference_dirs := "packages/synapse/reference packages/synapse/skills/synapse-schema/references"
 
-# Copy the reference pages from docs/synapse/ into packages/synapse/reference/.
+# Copy the reference pages from docs/cli/ into each folder that ships them.
 sync-reference:
-    mkdir -p packages/synapse/reference
-    for f in {{ reference_pages }}; do cp "docs/synapse/$f" "packages/synapse/reference/$f"; done
+    for d in {{ reference_dirs }}; do mkdir -p "$d"; for f in {{ reference_pages }}; do cp "docs/cli/$f" "$d/$f"; done; done
 
-# Verify the generated cli.md and rendered diagrams match their sources, that the package's reference pages match docs/synapse/, and that the desktop docs pages, screenshots and screenshot spec agree.
+# Verify the generated cli.md and rendered diagrams match their sources, that the package's copies of the reference pages match docs/cli/, that the desktop docs pages, screenshots and screenshot spec agree, and that the documentation's relative links and anchors resolve.
 docs-check:
-    ./docs/synapse/generate-cli-reference.sh --check
-    ./docs/synapse/generate-diagrams.sh --check
-    for f in {{ reference_pages }}; do cmp -s "docs/synapse/$f" "packages/synapse/reference/$f" || { echo "packages/synapse/reference/$f differs from docs/synapse/$f: run just sync-reference" >&2; exit 1; }; done
-    ./docs/desktop/check-screenshots.sh
+    ./docs/generate-cli-reference.sh --check
+    ./docs/generate-diagrams.sh --check
+    for d in {{ reference_dirs }}; do for f in {{ reference_pages }}; do cmp -s "docs/cli/$f" "$d/$f" || { echo "$d/$f differs from docs/cli/$f: run just sync-reference" >&2; exit 1; }; done; done
+    ./docs/user/check-screenshots.sh
+    node ci/check-doc-links.cjs
 
-# Verify the npm package actually includes every shipped schema document, that every shipped skill's frontmatter is valid YAML, and the checks' own tests.
+# Verify the npm package actually includes every shipped schema document, that every shipped skill passes the Agent Skills reference validator (needs Python 3.11) and the frontmatter check, and the checks' own tests.
 npm-check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -190,8 +191,10 @@ npm-check:
     for f in schema/vault-note/v1.synapse schema/vault-design-note/v1.synapse schema/vault-task-note/v1.synapse views/Ready_Without_Task.synapse reports/Status.synapse reports/Vault_Health.synapse; do
         grep -qF "$f" <<< "$out" || { echo "npm package is missing $f" >&2; exit 1; }
     done
+    # Ahead of the tests: it installs the validator that one of them runs.
+    ci/validate-skills.sh packages/*/skills/*/
     node --test ci/*.test.cjs
-    node ci/check-skill-frontmatter.cjs packages/*/skills/*/SKILL.md packages/synapse/harness/codex/skills/*/SKILL.md
+    node ci/check-skill-frontmatter.cjs packages/*/skills/*/SKILL.md
     echo "npm-check ok"
 
 # Run the desktop app in dev mode, with this checkout's programs: web changes apply live, a change under src-tauri/ rebuilds and relaunches it.
@@ -219,15 +222,15 @@ desktop-check:
 
 # Format-check, lint and test the Rust host of the desktop app; needs a Rust toolchain.
 desktop-host-check:
-    cd synapse_desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --no-fail-fast
+    cd synapse_desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets --features wrap -- -D warnings && cargo test --no-fail-fast --features wrap
 
 # Run the desktop app's end-to-end tests in a browser, on the programs `just build` made, against the host `node` or `rust`.
 desktop-e2e host="node":
     cd synapse_desktop && npm ci && npx playwright install chromium && npm run e2e -- --host {{host}}
 
-# Take the docs screenshots into docs/desktop/img/, on the programs `just build` made.
+# Take the docs screenshots into docs/user/img/, on the programs `just build` made.
 docs-screenshots:
-    cd synapse_desktop && npm ci && npx playwright install chromium && DOCS_SCREENSHOTS_DIR="$PWD/../docs/desktop/img" npm run e2e -- docs-screenshots.spec.ts
+    cd synapse_desktop && npm ci && npx playwright install chromium && DOCS_SCREENSHOTS_DIR="$PWD/../docs/user/img" npm run e2e -- docs-screenshots.spec.ts
 
 # Show what changed against the pushed branch.
 diff:
@@ -235,8 +238,8 @@ diff:
 
 # Regenerate all generated artefacts; diagrams need mermaid-cli and its Chromium.
 fix:
-    ./docs/synapse/generate-cli-reference.sh
-    ./docs/synapse/generate-diagrams.sh
+    ./docs/generate-cli-reference.sh
+    ./docs/generate-diagrams.sh
     just sync-reference
 
 # The full gate -- run before pushing (see WHAT TO RUN WHEN at the top).

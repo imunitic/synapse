@@ -8,9 +8,11 @@ import { effectiveHarness, harnessAvailability, type Availability } from '../dom
 import { useConfig } from './config.tsx'
 import { TERMINAL_LABELS } from './state.ts'
 
+// The diagnosis as far as it is read.
 export type DiagnosisState =
   { status: 'loading' } | { status: 'ready'; data: Diagnosis } | { status: 'failed'; error: string }
 
+// What the diagnosis' provider gives.
 export interface DiagnosisApi {
   state: DiagnosisState
   // Whether it is being looked at again, while the last answer stays.
@@ -25,12 +27,14 @@ export interface DiagnosisApi {
 // What DiagnosisProvider (its own file, so that a hot update cannot make a second context) supplies.
 export const DiagnosisContext = createContext<DiagnosisApi | null>(null)
 
+// The diagnosis of the surrounding provider.
 export function useDiagnosis(): DiagnosisApi {
   const api = useContext(DiagnosisContext)
   if (api === null) throw new Error('useDiagnosis needs a DiagnosisProvider')
   return api
 }
 
+// Which harnesses can be used.
 export interface Harnesses {
   availability: Record<Harness, Availability>
   // Whether the harness is known not to be there.

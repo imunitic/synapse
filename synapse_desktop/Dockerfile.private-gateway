@@ -3,6 +3,8 @@ WORKDIR /opt/synapse
 COPY synapse_desktop/package.json synapse_desktop/package-lock.json ./
 RUN npm ci
 COPY synapse_desktop/ ./
+# The app bundles the documentation, which it imports from ../docs.
+COPY docs /opt/docs
 RUN npm run build
 
 FROM node:24-bookworm-slim

@@ -1,7 +1,7 @@
 // Having an agent change a note that is there already. The session is told which note
-// and to touch no other; the app cannot confine a session to one note, since the
-// synapse program writes any, so it reads the note before and after, gives the two back
-// to be shown and undone, and checks that no other note moved.
+// and to touch no other, and `synapse` refuses it a write, rename or delete of any other.
+// The harness's file tools are not confined, so the app reads the note before and after,
+// gives the two back to be shown and undone, and checks that no other note moved.
 
 import type { AppConfig, CliResult, Harness, NoteEdit } from '../shared/transport.ts'
 import type { CliRunner } from './cli.ts'
@@ -35,6 +35,7 @@ export function notePathProblem(path: string): string | null {
   return null
 }
 
+// What changing a note runs and reads with.
 export interface EditDeps {
   run: CliRunner
   config: AppConfig
@@ -93,6 +94,8 @@ export function touchedElsewhere(
   return [...moved].sort((a, b) => a.localeCompare(b))
 }
 
+// Has an agent change the note and gives its text before and after; refused when the note is
+// unchanged.
 export async function editNote(
   deps: EditDeps,
   path: string,

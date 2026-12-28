@@ -1,0 +1,34 @@
+---
+title: Synapse — the programs and how they talk
+---
+flowchart TB
+    classDef program fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
+    classDef harness fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef files fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
+    classDef hook fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
+
+    APP["Synapse Desktop<br/>Node or Rust host"]
+    HARNESS["harness session<br/>Claude Code · Codex · OpenCode"]
+    PIPE["synapse-pipeline"]
+    HOOK["synapse-hook"]
+    CLI["synapse"]
+    VAULT[("Vault<br/>Markdown notes")]
+    WORK[("work directory<br/>code index · brain")]
+    RUNS[("run records")]
+
+    APP -->|"terminals"| HARNESS
+    APP -->|"commands"| CLI
+    APP -->|"commands, socket"| PIPE
+    PIPE -->|"one session per step"| HARNESS
+    HARNESS -->|"hook events"| HOOK
+    HARNESS -->|"shell commands"| CLI
+    HOOK -->|"starts"| CLI
+    HOOK --> VAULT
+    HOOK --> WORK
+    CLI --> VAULT
+    CLI --> WORK
+    PIPE --> RUNS
+
+    class APP,PIPE,HOOK,CLI program
+    class HARNESS harness
+    class VAULT,WORK,RUNS files

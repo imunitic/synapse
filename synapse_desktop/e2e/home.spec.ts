@@ -43,7 +43,7 @@ test('what is not set up is listed, each finding leading to the page that does i
   await expect(page.getByRole('heading', { level: 1, name: 'Vault' })).toBeVisible()
   // A missing vault is not a fault, so Needs attention does not list it.
   await page.getByRole('button', { name: 'Home', exact: true }).click()
-  await expect(card(page)).not.toContainText('No vault is configured')
+  await expect(card(page).filter({ hasText: 'No vault is configured' })).toHaveCount(0)
 })
 
 test('a run that failed lately is listed with why, and opens', async ({ page }) => {
@@ -110,7 +110,7 @@ test('the cards over the shipped views list what the vault wants decided, and a 
     )
     // The Vault card and the vault's groups of Needs attention are gone.
     await expect(page.getByRole('region', { name: 'Vault', exact: true })).toHaveCount(0)
-    await expect(card(page)).not.toContainText('Discussing')
+    await expect(card(page).filter({ hasText: 'Discussing' })).toHaveCount(0)
 
     await page
       .getByRole('region', { name: 'Open questions', exact: true })
@@ -163,35 +163,6 @@ test('a report card added on the settings page lists its rows under their sectio
     await expect(page.getByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true')
   } finally {
     rmSync(vault, { recursive: true, force: true })
-  }
-})
-
-test('the pipelines card counts the week and lists the latest runs', async ({ page }) => {
-  const dir = join(world().work, 'pipelines', 'exec-home-2')
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(
-    join(dir, 'execution.json'),
-    JSON.stringify({
-      format: 'synapse-pipeline-execution/v1',
-      id: 'exec-home-2',
-      pipeline: 'Develop_Feature',
-      started: new Date().toISOString(),
-      ended: new Date().toISOString(),
-      status: 'completed',
-      current_step: null,
-      state: { steps_run: 2 },
-    }),
-  )
-  try {
-    await page.goto('/')
-    const pipelines = page.getByLabel('Pipelines', { exact: true })
-    await expect(pipelines.locator('.tile').filter({ hasText: 'completed' })).toContainText(/[1-9]/)
-    await expect(pipelines.getByRole('button', { name: /Develop_Feature/ })).toContainText(
-      'completed',
-    )
-    await expect(pipelines).toContainText('pipelines defined')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
   }
 })
 

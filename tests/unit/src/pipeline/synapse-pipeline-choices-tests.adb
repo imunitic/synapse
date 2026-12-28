@@ -126,6 +126,12 @@ package body Synapse.Pipeline.Choices.Tests is
       Assert_Problem
         (With_Case ("{""when"": {""frob"": [1]}, ""pipeline"": ""A""}"),
          "case 1: 'frob' is not a JsonLogic operator");
+      Assert_Problem
+        (With_Case
+           ("{""when"": [[{""variable"": ""result""}, {""name"": "
+            & """outcome""}, ""Done""]], ""pipeline"": ""A""}"),
+         "case 1: a guard is a single JsonLogic rule, an object with one key "
+         & "such as {""=="": [...]}");
       Assert_Problem (With_Case ("{" & Rule & "}"), No_Name);
       Assert_Problem
         (With_Case ("{" & Rule & ", ""pipeline"": 3}"), No_Name);

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::environment;
 use synapse_desktop_host::agents::{AgentRunner, NoteSession};
+use synapse_desktop_host::brain::{BrainFollower, BrainOptions};
 use synapse_desktop_host::cli::CliRunner;
 use synapse_desktop_host::dispatch::{Push, Stop};
 use synapse_desktop_host::families::Context;
@@ -75,6 +76,11 @@ fn world_in(dir: TempDir) -> World {
         // One provider that says Codex is not installed, so that a subscription to `usage` shows
         // that it reached the usage.
         links: Default::default(),
+        // One whose command cannot be started: a subscriber is told at once all the same.
+        brain: BrainFollower::new(BrainOptions::new(
+            |_| Err("not used".to_string()),
+            || Ok(String::new()),
+        )),
         usage: Usage::new(UsageOptions::new(vec![Arc::new(|| {
             Box::pin(async {
                 UsageReading {
@@ -227,6 +233,26 @@ async fn the_definition_folders_are_watched_too() {
         "Agent New [Prompt => \"x\"];",
     )
     .unwrap();
+    until(|| !seen.lock().unwrap().is_empty()).await;
+    stop_all(stops);
+}
+
+#[tokio::test]
+async fn a_changed_config_is_told_even_from_a_broken_file_and_nothing_of_its_neighbours() {
+    let w = world();
+    let mut stops = vec![];
+    let seen = subscribed(&w, "files.config", None, &mut stops).await;
+    settle(&seen).await;
+    let config = w.dir.path().join("config.json");
+    std::fs::write(w.dir.path().join("other.json"), "{}").unwrap();
+    sleep(200).await;
+    assert!(seen.lock().unwrap().is_empty());
+    std::fs::write(&config, "{ broken").unwrap();
+    until(|| !seen.lock().unwrap().is_empty()).await;
+    settle(&seen).await;
+    let temporary = w.dir.path().join("config.json.tmp");
+    std::fs::write(&temporary, "{}").unwrap();
+    std::fs::rename(&temporary, &config).unwrap();
     until(|| !seen.lock().unwrap().is_empty()).await;
     stop_all(stops);
 }
@@ -393,6 +419,18 @@ async fn a_usage_subscription_reaches_the_usage_and_is_given_its_event() {
             }] }),
             None
         )
+    );
+    stop_all(stops);
+}
+
+#[tokio::test]
+async fn a_brain_subscription_reaches_the_follower_of_the_brain() {
+    let w = world();
+    let mut stops = vec![];
+    let seen = subscribed(&w, "brain", None, &mut stops).await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![(json!({ "began": true }), None)]
     );
     stop_all(stops);
 }

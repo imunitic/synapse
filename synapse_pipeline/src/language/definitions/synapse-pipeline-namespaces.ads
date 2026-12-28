@@ -20,20 +20,25 @@ package Synapse.Pipeline.Namespaces is
       Item : Syntax.Definition;
    end record;
 
+   --  The definitions and failed names, by name.
    type Namespace is private;
 
    Empty : constant Namespace;
 
+   --  How many names hold a definition.
    function Count (N : Namespace) return Natural;
 
+   --  Whether Name holds a definition.
    function Contains (N : Namespace; Name : String) return Boolean;
 
+   --  The definition called Name.
    function Element (N : Namespace; Name : String) return Loaded
    with Pre => Contains (N, Name);
 
    --  Whether Name failed to load, and why.
    function Has_Failed (N : Namespace; Name : String) return Boolean;
 
+   --  Why Name failed to load.
    function Failure (N : Namespace; Name : String)
       return Source_Errors.Source_Error
    with Pre => Has_Failed (N, Name);

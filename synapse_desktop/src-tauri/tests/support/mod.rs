@@ -222,6 +222,7 @@ impl Host {
             bundled_roots: vec![],
             usage: synapse_desktop_host::usage::Usage::none(),
             links: Default::default(),
+            brain: synapse_desktop_host::brain::BrainFollower::none(),
             environment,
         };
         let mut handlers = Handlers::new();

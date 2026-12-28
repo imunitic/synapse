@@ -55,6 +55,7 @@ package Synapse.Core.Index_Map_Format is
    --  case to support.
    Max_Nodes_Per_Path : constant := 255;
 
+   --  The fields of the file's header after the magic.
    type Header is record
       Version          : U32;
       --  Paths with at least one owning node. Unassigned paths are counted
@@ -71,6 +72,7 @@ package Synapse.Core.Index_Map_Format is
       Crc32            : U32;
    end record;
 
+   --  One fixed-width row: where its path is and which slots name its nodes.
    type Table_Record is record
       Path_Off : U64;
       Path_Len : Natural;
@@ -86,6 +88,7 @@ package Synapse.Core.Index_Map_Format is
       Nodes : Text_Lists.Vector;
    end record;
 
+   --  Entries in path order.
    package Entry_Vectors is new Ada.Containers.Vectors (Positive, Entry_Type);
 
    --  Paths not strictly ascending.
@@ -111,12 +114,15 @@ package Synapse.Core.Index_Map_Format is
      (Entries : Entry_Vectors.Vector; Unassigned : Text_Lists.Vector)
       return String;
 
+   --  Why a file cannot be used as an index.
    type Parse_Error is
      (Not_An_Index, Version_Mismatch, Truncated, Checksum_Mismatch,
       Offset_Out_Of_Range);
 
+   --  The header, or why the file is refused.
    package Parse_Results is new Synapse.Core.Results (Header, Parse_Error);
 
+   --  What Parse returns.
    subtype Parse_Result is Parse_Results.Result;
 
    --  Validates the file and returns its header. Every offset a reader below
@@ -127,11 +133,13 @@ package Synapse.Core.Index_Map_Format is
    function Parse
      (Source : in out Ports.Byte_Source.Source'Class) return Parse_Result;
 
+   --  The row at a position from 0, which must be below the count.
    function Record_At
      (Source : in out Ports.Byte_Source.Source'Class; Head : Header;
       Index  :        Natural) return Table_Record with
      Pre => U32 (Index) < Head.Entry_Count;
 
+   --  The path of a row.
    function Path_Of
      (Source : in out Ports.Byte_Source.Source'Class; Head : Header;
       Item   :        Table_Record) return String;
@@ -147,8 +155,10 @@ package Synapse.Core.Index_Map_Format is
      (Source : in out Ports.Byte_Source.Source'Class; Head : Header;
       Item   :        Table_Record) return Text_Lists.Vector;
 
+   --  A position, or none.
    package Maybe_Index_Options is new Synapse.Core.Options (Natural);
 
+   --  A position in the record or node table, or none.
    subtype Maybe_Index is Maybe_Index_Options.Option;
 
    --  The position of a path, by bisection.
@@ -173,6 +183,7 @@ package Synapse.Core.Index_Map_Format is
       Unassigned : Text_Lists.Vector;
    end record;
 
+   --  The whole file as entries and unassigned paths.
    function Decode
      (Source : in out Ports.Byte_Source.Source'Class; Head : Header)
       return Decoded;

@@ -7,7 +7,7 @@ import type { Transport } from '../../shared/transport.ts'
 import { timeAgo } from './format.ts'
 import { idAndStatus } from './note-summary.ts'
 import { schemaRoles, type SchemaRoles } from './schemas.ts'
-import { runView, searchRule, type SearchSection } from './views.ts'
+import { searchRule } from './views.ts'
 
 async function vault(transport: Transport, args: string[], stdin?: string): Promise<string> {
   const result = await transport.cli('synapse', args, stdin === undefined ? undefined : { stdin })
@@ -26,6 +26,7 @@ export async function listNotes(transport: Transport): Promise<string[]> {
   return lines(await vault(transport, ['vault-list']))
 }
 
+// What a row of the vault tree says of a note.
 export interface NoteDetails {
   id: string | null
   status: string | null
@@ -33,6 +34,7 @@ export interface NoteDetails {
   updated: string | null
 }
 
+// A note with its details.
 export interface NoteRow {
   path: string
   details: NoteDetails
@@ -147,12 +149,14 @@ export function titleOf(path: string): string {
   return name.endsWith('.md') ? name.slice(0, -3) : name
 }
 
+// A note in the vault tree.
 export interface TreeNote {
   name: string
   path: string
   details: NoteDetails
 }
 
+// A folder in the vault tree.
 export interface TreeFolder {
   name: string
   path: string
@@ -235,6 +239,7 @@ export function idMatches(rows: readonly NoteRow[], query: string): string[] {
   return [...equal.sort(byId), ...suffix.sort(byId)].map((match) => match.path)
 }
 
+// A note the ranked search found.
 export interface SearchHit {
   path: string
   score: number
@@ -279,6 +284,7 @@ export async function notesWithId(
   return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
 }
 
+// The notes a search found, grouped by how they match.
 export interface SearchGroups {
   // The notes whose id is the query, or ends in `-` and the query.
   id: string[]
@@ -340,6 +346,7 @@ export async function searchGroups(
   }
 }
 
+// A note as it is read.
 export interface Note {
   path: string
   title: string
@@ -365,6 +372,7 @@ export function parseNote(path: string, raw: string): Note {
   return { path, title, frontmatter, body: raw.slice(match[0].length) }
 }
 
+// Reads a note from the vault.
 export async function readNote(transport: Transport, path: string): Promise<Note> {
   return parseNote(path, await vault(transport, ['vault-read', path]))
 }
@@ -374,6 +382,7 @@ export async function noteLinks(transport: Transport, path: string): Promise<str
   return lines(await vault(transport, ['vault-links', path]))
 }
 
+// A note that links to this one, and how often.
 export interface Backlink {
   path: string
   count: number
@@ -445,41 +454,6 @@ export function withoutTitleHeading(body: string, titles: readonly string[]): st
   const match = /^\s*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/.exec(body)
   if (match === null || !titles.includes((match[1] ?? '').trim())) return body
   return body.slice(match[0].length).replace(/^\s*\n/, '')
-}
-
-export interface UpdatedNote {
-  path: string
-  title: string
-  updated: string
-}
-
-// The shipped view of the notes updated last, newest first. A vault may write its own in its place.
-export const RECENTLY_UPDATED_VIEW = 'Recently_Updated'
-
-// The rows of the view `Recently_Updated`, in its order: each note with its title and the date it
-// was updated. A note with no title is titled by its file, and one with no date that reads as one
-// is left out.
-export function updatedNotes(sections: readonly SearchSection[], limit: number): UpdatedNote[] {
-  return sections
-    .flatMap((section) => section.rows)
-    .flatMap((row) => {
-      const title = row.fields['frontmatter.title']
-      const updated = row.fields['frontmatter.updated']
-      if (typeof updated !== 'string' || Number.isNaN(Date.parse(updated))) return []
-      return [
-        {
-          path: row.path,
-          title: typeof title === 'string' && title !== '' ? title : titleOf(row.path),
-          updated,
-        },
-      ]
-    })
-    .slice(0, limit)
-}
-
-// The notes that were updated last, as the view `Recently_Updated` gives them.
-export async function recentlyUpdated(transport: Transport, limit: number): Promise<UpdatedNote[]> {
-  return updatedNotes(await runView(transport, RECENTLY_UPDATED_VIEW), limit)
 }
 
 // The nodes of a code graph, `synapse/<repo>@<branch>/<node>.md`, are written by the

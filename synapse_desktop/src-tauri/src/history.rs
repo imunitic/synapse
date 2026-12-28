@@ -10,8 +10,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const MAX_WORKSPACES: usize = 50;
-/// How many sessions are listed for a harness, and how many of the newest files are looked into to
-/// find them.
+/// How many sessions are listed for a harness, and how many of the newest are looked into to find
+/// them.
 pub const MAX_SESSIONS: usize = 20;
 pub const CANDIDATES: usize = 2 * MAX_SESSIONS;
 
@@ -71,6 +71,27 @@ pub fn json_line(line: &str, longest: usize) -> Option<Map<String, Value>> {
     }
 }
 
+/// The sessions to list from session files that come newest first. `read` gives none for a file
+/// with no session to list. The files are read a batch at a time until enough of them have a
+/// session whose folder is there, or none are left.
+fn listed_sessions<T>(files: &[T], read: impl Fn(&T) -> Option<PastSession>) -> Vec<PastSession> {
+    let mut found = Vec::new();
+    for batch in files.chunks(CANDIDATES) {
+        found.extend(
+            batch
+                .iter()
+                .filter_map(&read)
+                .filter(|s| Path::new(&s.path).is_dir()),
+        );
+        if found.len() >= MAX_SESSIONS {
+            break;
+        }
+    }
+    let mut listed = sessions_first(&found);
+    listed.truncate(MAX_SESSIONS);
+    listed
+}
+
 fn modified(path: &Path) -> Option<std::time::SystemTime> {
     fs::metadata(path).ok()?.modified().ok()
 }
@@ -108,10 +129,11 @@ pub fn claude_workspaces(text: &str) -> Vec<Workspace> {
     workspaces_first(&found)
 }
 
-/// Where a session file says its folder is, and what it is called, from the start of the file. A
-/// line that holds a whole request or a file is long and is not read.
-pub fn claude_session_head(text: &str) -> (Option<String>, Option<String>) {
-    let (mut cwd, mut named, mut prompt) = (None, None, None);
+/// Where a session file says its folder is, what it is called, and whether it was started
+/// headless, from the start of the file. A line that holds a whole request or a file is long and is
+/// not read.
+pub fn claude_session_head(text: &str) -> (Option<String>, Option<String>, bool) {
+    let (mut cwd, mut entrypoint, mut named, mut prompt) = (None, None, None, None);
     for line in text.split('\n') {
         let Some(record) = json_line(line, 200_000) else {
             continue;
@@ -119,6 +141,11 @@ pub fn claude_session_head(text: &str) -> (Option<String>, Option<String>) {
         if cwd.is_none() {
             if let Some(Value::String(c)) = record.get("cwd") {
                 cwd = Some(c.clone());
+            }
+        }
+        if entrypoint.is_none() {
+            if let Some(Value::String(e)) = record.get("entrypoint") {
+                entrypoint = Some(e.clone());
             }
         }
         let kind = record.get("type").and_then(Value::as_str);
@@ -133,7 +160,11 @@ pub fn claude_session_head(text: &str) -> (Option<String>, Option<String>) {
             }
         }
     }
-    (cwd, title_of(named.or(prompt).as_deref().unwrap_or("")))
+    (
+        cwd,
+        title_of(named.or(prompt).as_deref().unwrap_or("")),
+        entrypoint.as_deref() == Some("sdk-cli"),
+    )
 }
 
 /// How much of the start of a session file is read: the title is in the first few hundred kilobytes
@@ -161,6 +192,7 @@ fn claude_paths(environment: &Environment) -> (PathBuf, PathBuf) {
     (file, projects)
 }
 
+/// The folders Claude Code has worked in, the most recently used first.
 pub fn claude_workspaces_of(environment: &Environment) -> Vec<Workspace> {
     let (file, projects) = claude_paths(environment);
     let found = claude_workspaces(&fs::read_to_string(file).unwrap_or_default());
@@ -181,6 +213,7 @@ pub fn claude_workspaces_of(environment: &Environment) -> Vec<Workspace> {
     workspaces_first(&timed)
 }
 
+/// The newest sessions Claude Code kept, the most recently used first.
 pub fn claude_sessions_of(environment: &Environment) -> Vec<PastSession> {
     let (_, projects) = claude_paths(environment);
     let mut files: Vec<(String, PathBuf, std::time::SystemTime)> = Vec::new();
@@ -199,20 +232,15 @@ pub fn claude_sessions_of(environment: &Environment) -> Vec<PastSession> {
         }
     }
     files.sort_by_key(|file| std::cmp::Reverse(file.2));
-    let read: Vec<PastSession> = files
-        .into_iter()
-        .take(CANDIDATES)
-        .filter_map(|(id, file, used)| {
-            let (cwd, title) = claude_session_head(&head(&file, CLAUDE_HEAD_BYTES));
-            cwd.map(|path| PastSession {
-                id,
-                path,
-                title,
-                last_used: Some(iso_of(used)),
-            })
+    listed_sessions(&files, |(id, file, used)| {
+        let (cwd, title, headless) = claude_session_head(&head(file, CLAUDE_HEAD_BYTES));
+        cwd.filter(|_| !headless).map(|path| PastSession {
+            id: id.clone(),
+            path,
+            title,
+            last_used: Some(iso_of(*used)),
         })
-        .collect();
-    sessions_first(&read)
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -253,11 +281,11 @@ pub fn codex_workspaces(text: &str) -> Vec<Workspace> {
     found
 }
 
-/// What a rollout file says of its session in its first lines: the id and the folder, and the first
+/// What a rollout file says of its session in its first lines: the id and the folder, the first
 /// prompt, which is the first message of the user that is not context the harness added (those are
-/// in tags).
-pub fn codex_session_head(text: &str) -> (Option<String>, Option<String>, Option<String>) {
-    let (mut id, mut cwd, mut title) = (None, None, None);
+/// in tags), and whether it was started headless.
+pub fn codex_session_head(text: &str) -> (Option<String>, Option<String>, Option<String>, bool) {
+    let (mut id, mut cwd, mut title, mut headless) = (None, None, None, false);
     for line in text.split('\n') {
         let Some(record) = json_line(line, 500_000) else {
             continue;
@@ -272,6 +300,9 @@ pub fn codex_session_head(text: &str) -> (Option<String>, Option<String>, Option
             }
             if let Some(Value::String(v)) = payload.get("cwd") {
                 cwd = Some(v.clone());
+            }
+            if payload.get("source").and_then(Value::as_str) == Some("exec") {
+                headless = true;
             }
         } else if title.is_none()
             && kind == Some("response_item")
@@ -296,7 +327,7 @@ pub fn codex_session_head(text: &str) -> (Option<String>, Option<String>, Option
             break;
         }
     }
-    (id, cwd, title)
+    (id, cwd, title, headless)
 }
 
 fn names_newest_first(dir: &Path) -> Vec<String> {
@@ -343,6 +374,7 @@ fn newest_rollouts(
 
 const CODEX_HEAD_BYTES: usize = 512 * 1024;
 
+/// The newest rollout file of the Codex session `id` under `sessions`.
 pub(crate) fn codex_session_file(sessions: &Path, id: &str) -> Option<PathBuf> {
     let suffix = format!("-{id}.jsonl");
     newest_rollouts(sessions, 1, |name, path| {
@@ -363,28 +395,29 @@ fn codex_home(environment: &Environment) -> PathBuf {
         .unwrap_or_else(|| environment.home.join(".codex"))
 }
 
+/// The folders Codex's configuration names.
 pub fn codex_workspaces_of(environment: &Environment) -> Vec<Workspace> {
     codex_workspaces(
         &fs::read_to_string(codex_home(environment).join("config.toml")).unwrap_or_default(),
     )
 }
 
+/// The newest sessions Codex kept, without the headless ones.
 pub fn codex_sessions_of(environment: &Environment) -> Vec<PastSession> {
     let home = codex_home(environment);
-    let read: Vec<PastSession> = newest_rollouts(&home.join("sessions"), CANDIDATES, |_, _| true)
-        .into_iter()
-        .filter_map(|path| {
-            let (id, cwd, title) = codex_session_head(&head(&path, CODEX_HEAD_BYTES));
-            let (id, cwd) = (id?, cwd?);
-            Some(PastSession {
-                id,
-                path: cwd,
-                title,
-                last_used: modified(&path).map(iso_of),
-            })
+    let files = newest_rollouts(&home.join("sessions"), usize::MAX, |_, _| true);
+    listed_sessions(&files, |path| {
+        let (id, cwd, title, headless) = codex_session_head(&head(path, CODEX_HEAD_BYTES));
+        if headless {
+            return None;
+        }
+        Some(PastSession {
+            id: id?,
+            path: cwd?,
+            title,
+            last_used: modified(path).map(iso_of),
         })
-        .collect();
-    sessions_first(&read)
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -406,6 +439,7 @@ fn session_table(db: &rusqlite::Connection) -> &'static str {
     }
 }
 
+/// The database OpenCode keeps its sessions in, whether or not it is there.
 pub fn opencode_database(environment: &Environment) -> PathBuf {
     environment
         .var("XDG_DATA_HOME")
@@ -455,13 +489,14 @@ pub fn opencode_workspaces(database: &Path) -> Vec<Workspace> {
     .unwrap_or_default()
 }
 
-/// The newest sessions of OpenCode's database, which holds a title for each.
+/// The newest sessions of OpenCode's database, which holds a title for each, without the
+/// archived ones.
 pub fn opencode_sessions(database: &Path) -> Vec<PastSession> {
     let Some(db) = open_read_only(database) else {
         return vec![];
     };
     let sql = format!(
-        "select id, directory, title, time_updated as used from {} where parent_id is null and directory <> '' order by used desc limit ?1",
+        "select id, directory, title, time_updated as used from {} where parent_id is null and directory <> '' and time_archived is null order by used desc limit ?1",
         session_table(&db)
     );
     let Ok(mut statement) = db.prepare(&sql) else {

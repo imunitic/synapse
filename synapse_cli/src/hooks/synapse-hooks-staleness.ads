@@ -14,6 +14,7 @@ with Synapse.Hooks.Common;
 --  any repository, no index, or nothing changed.
 package Synapse.Hooks.Staleness is
 
+   --  Runs the `staleness` hook on the payload on standard input.
    procedure Run (Env : Environment);
 
    --  The context for an edit of Raw_File, or none when nothing should be

@@ -1,3 +1,5 @@
+// The page of a pipeline.
+
 import { useCallback, useMemo, useState } from 'react'
 import { listDefinitions, type Definition } from '../domain/definitions.ts'
 import { formatDuration } from '../domain/format.ts'

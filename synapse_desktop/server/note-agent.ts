@@ -27,8 +27,8 @@ export class NoteFailed extends HostError {
 }
 
 const KIND_INSTRUCTIONS: Record<NoteKind, string> = {
-  note: 'a plain note: use the synapse-note skill in bare mode',
-  task: 'a tracked task note: use the synapse-note skill with --task',
+  note: 'a plain note: use the synapse-note skill to make a note, not a tracked task',
+  task: 'a tracked task note: use the synapse-note skill to track this as a task',
   design: 'a design note: use the synapse-design-note skill',
 }
 
@@ -138,6 +138,7 @@ function whatToWrite(kind: NoteKind, schema?: NoteSchema): string[] {
   ]
 }
 
+// The prompt for a session that creates one note from a description.
 export function notePrompt(
   kind: NoteKind,
   description: string,
@@ -237,6 +238,7 @@ export const OPENCODE_READ_PERMISSION: {
   webfetch: 'deny',
 }
 
+// The arguments, variables and input a headless session is started with.
 export interface NoteCommand {
   args: string[]
   // Added to the session's environment.
@@ -311,6 +313,7 @@ export function noteCommand(
           '--standalone',
           ...(stream ? ['--format', 'json'] : []),
           '--auto',
+          '--archived',
           ...plan.args,
           ...modelArgs(harness, model, effort),
           prompt,
@@ -325,6 +328,7 @@ export function noteCommand(
   }
 }
 
+// One headless session that writes in the vault.
 export interface NoteSessionRun {
   harness: Harness
   prompt: string
@@ -346,6 +350,7 @@ export interface NoteSessionRun {
   onLine?: (line: string) => void
 }
 
+// Runs a headless session that writes a note.
 export type NoteSession = (run: NoteSessionRun) => Promise<CliResult>
 
 // A non-zero exit is a result, not an error. The session runs in an empty folder of its
@@ -441,6 +446,7 @@ export function lineSplitter(onLine: (line: string) => void): {
   }
 }
 
+// A note session that starts each harness as `plan` says, in a temporary folder of its own.
 export function createNoteSession(plan: (harness: Harness) => Promise<SessionPlan>): NoteSession {
   return async (run) => {
     const session = await plan(run.harness)
@@ -536,6 +542,7 @@ export function createdPath(
   return added.find((path) => !path.startsWith('synapse/')) ?? null
 }
 
+// The paths of a listing that has one to a line.
 export function pathsOf(listing: string): string[] {
   return listing.split('\n').filter((line) => line !== '')
 }

@@ -1,10 +1,9 @@
 with Synapse.Core.Optional_Text;
+with Ada.Strings.Unbounded;
+
 --  Frontmatter operations that build lists or need to raise: scalars as a
 --  YAML reader sees them, one-field writes, and tag edits. Everything here is
 --  built on the proved scanning and splicing in Synapse.Core.Frontmatter.
-
-with Ada.Strings.Unbounded;
-
 package Synapse.Core.Frontmatter.Edit with SPARK_Mode => Off is
 
    --  Largest scalar and list that Set_Scalar and Set_List accept: quoting can
@@ -13,9 +12,11 @@ package Synapse.Core.Frontmatter.Edit with SPARK_Mode => Off is
    Max_List_Text     : constant := 2**17;
    Max_List_Items    : constant := 2**12;
 
+   --  The items of a list value.
    type String_Array is
      array (Positive range <>) of Ada.Strings.Unbounded.Unbounded_String;
 
+   --  A scalar, or none when the key is absent.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The note has no frontmatter block to write into.
@@ -39,6 +40,7 @@ package Synapse.Core.Frontmatter.Edit with SPARK_Mode => Off is
        and then Value'Last < Positive'Last
        and then Value'Length <= Max_Scalar_Length;
 
+   --  The bytes of all Items together.
    function Total_Length (Items : String_Array) return Natural;
 
    --  Note with Key set to a flow sequence of Items, `[a, b]`, each quoted

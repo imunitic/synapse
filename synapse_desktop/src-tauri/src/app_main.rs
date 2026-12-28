@@ -6,17 +6,19 @@
 //! page on a channel of its own, which the page gives with `links_listen`.
 
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use synapse_desktop_host::agent_runs::{self, Listening};
 use synapse_desktop_host::app_links::AppLinks;
 use synapse_desktop_host::environment::{join_paths, split_paths, Environment};
 use synapse_desktop_host::host::Host;
 use synapse_desktop_host::link::link_pair;
+use synapse_desktop_host::login_path::{starting_environment, BACKGROUND_LIMIT, LIMIT};
 use synapse_desktop_host::protocol::{ClientMessage, HostKind};
-use synapse_desktop_host::status::{read_login_path, user_shell, with_login_path};
+use synapse_desktop_host::status::LoginPath;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -155,17 +157,20 @@ fn bundled(resources: &Path, environment: Environment) -> (Environment, Vec<Path
     (environment, roots)
 }
 
-/// This process's environment with the PATH of the user's login shell, read once at start: an app
-/// opened from Finder or the Dock has only the system's short PATH, and the harnesses, shells and
-/// programs it starts need the user's. The shell is given its usual time; when it does not answer,
-/// the app goes on with the PATH it has.
+/// This process's environment with the PATH `login_path` decides on, so that the harnesses, shells and
+/// programs the app starts are found also when it was opened from Finder or the Dock.
 fn login_environment() -> Environment {
     let environment = Environment::from_process();
     if cfg!(windows) {
         return environment;
     }
-    let login = tauri::async_runtime::block_on(read_login_path(&user_shell(&environment)));
-    with_login_path(environment, login.as_deref())
+    let login = LoginPath::shell(&environment);
+    tauri::async_runtime::block_on(starting_environment(
+        environment,
+        login,
+        LIMIT,
+        BACKGROUND_LIMIT,
+    ))
 }
 
 fn main() {
@@ -193,7 +198,25 @@ fn main() {
             receive_links(app.handle())?;
             let resources = app.path().resource_dir()?;
             let (environment, roots) = bundled(&resources, login_environment());
-            let host = Arc::new(Host::system(environment, HostKind::Tauri, roots));
+            // Where an agent's interactive run in a tab is handed to. Without it, tabs are not
+            // told of one, and such a run stays in the agent's own shell.
+            let runs = agent_runs::listen()
+                .map_err(|error| eprintln!("agent runs: {error}"))
+                .ok();
+            let tabs = runs
+                .as_ref()
+                .map(Listening::environment)
+                .unwrap_or_default();
+            let host = Arc::new(Host::system_with_terminals(
+                environment,
+                HostKind::Tauri,
+                roots,
+                BTreeMap::new(),
+                tabs,
+            ));
+            if let Some(runs) = runs {
+                tauri::async_runtime::spawn(host.serve_agent_runs(runs));
+            }
             let refreshing = host.clone();
             tauri::async_runtime::spawn(async move { refreshing.refresh_models().await });
             app.manage(App {

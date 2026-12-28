@@ -18,10 +18,13 @@ package Synapse.Core.Graph_Model with SPARK_Mode => Off is
    function Image (R : Role) return String
    is (case R is when Def => "def", when Ref => "ref");
 
+   --  A role, or none.
    package Maybe_Role_Options is new Synapse.Core.Options (Role);
 
+   --  What Parse returns for a role.
    subtype Maybe_Role is Maybe_Role_Options.Option;
 
+   --  The role a `def` or `ref` text names, none for any other text.
    function Parse (Text : String) return Maybe_Role;
 
    --  One tagged symbol occurrence.
@@ -42,8 +45,10 @@ package Synapse.Core.Graph_Model with SPARK_Mode => Off is
    --  and compared with one comparison.
    type Hash is array (1 .. 20) of Natural range 0 .. 255;
 
+   --  A hash, or none.
    package Hash_Options is new Synapse.Core.Options (Hash);
 
+   --  What Hash_From_Hex returns.
    subtype Hash_Result is Hash_Options.Option;
 
    --  Exactly 40 hexadecimal digits, either case. Anything else is refused
@@ -60,6 +65,7 @@ package Synapse.Core.Graph_Model with SPARK_Mode => Off is
       Which : Hash;
    end record;
 
+   --  The sources of a node.
    package Source_Vectors is new Ada.Containers.Vectors (Positive, Source_Ref);
 
    --  A graph node: a cluster of sources with prose about them. Only what the

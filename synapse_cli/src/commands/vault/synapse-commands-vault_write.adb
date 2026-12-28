@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Git_Sync;
 with Synapse.Adapters.System_Spawner;
+with Synapse.Commands.Brain_Notice;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Graph_Support;
 with Synapse.Commands.Vault_Support;
@@ -24,8 +25,8 @@ package body Synapse.Commands.Vault_Write is
    Prog : constant String    := "synapse-vault";
    LF   : constant Character := Character'Val (10);
 
-   --  Stores Text as the note Path, and says what came of it: the path on
-   --  success, why not otherwise.
+   --  Stores Text as the note Path and tells the brain. Says why when it
+   --  cannot be stored.
    function Store_Note
      (Env  : Environment; Stack : in out Support.Store_Resolve.Stack;
       Path : String; Text : String) return Boolean
@@ -43,6 +44,7 @@ package body Synapse.Commands.Vault_Write is
                To_String (Wrote.Body_Text) & LF);
             return False;
          end if;
+         Brain_Notice.Note_Changed (Env, Path);
          return True;
       end;
    exception
@@ -75,7 +77,8 @@ package body Synapse.Commands.Vault_Write is
          Text : constant String := Env.Console.Read_Stdin;
       begin
          Support.Open
-           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access);
+           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access,
+            For_Change => True);
          if not Ok then
             return 1;
          end if;
@@ -241,7 +244,8 @@ package body Synapse.Commands.Vault_Write is
          Path    : constant String := To_String (Wanted.Path);
       begin
          Support.Open
-           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access);
+           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access,
+            For_Change => True);
          if not Ok then
             return 1;
          end if;
@@ -448,7 +452,8 @@ package body Synapse.Commands.Vault_Write is
             Old := Wanted.Old;
          end if;
          Support.Open
-           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access);
+           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access,
+            For_Change => True);
          if not Ok then
             return 1;
          end if;
@@ -529,7 +534,8 @@ package body Synapse.Commands.Vault_Write is
       if not Found then
          return 1;
       end if;
-      Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
+      Support.Open
+        (Env, Prog, To_String (Vault), Stack, Ok, For_Change => True);
       if not Ok then
          return 1;
       end if;
@@ -538,6 +544,7 @@ package body Synapse.Commands.Vault_Write is
          New_Path : constant String := To_String (Args (2));
       begin
          Support.Store_Resolve.Renamer (Stack).Rename (Old_Path, New_Path);
+         Brain_Notice.Note_Changed (Env, Old_Path, Renamed_To => New_Path);
          Say (Env, New_Path & LF);
          return 0;
       exception
@@ -546,6 +553,10 @@ package body Synapse.Commands.Vault_Write is
             return 1;
          when Port.Store_Failure | Port.Unsafe_Node =>
             Complain (Env, Prog & ": rename failed" & LF);
+            return 1;
+         when Port.Write_Refused                    =>
+            Complain
+              (Env, Prog & ": " & Support.Store_Resolve.Refusal (Stack) & LF);
             return 1;
       end;
    end Run_Rename;
@@ -569,12 +580,14 @@ package body Synapse.Commands.Vault_Write is
       if not Found then
          return 1;
       end if;
-      Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
+      Support.Open
+        (Env, Prog, To_String (Vault), Stack, Ok, For_Change => True);
       if not Ok then
          return 1;
       end if;
       begin
          Support.Store_Resolve.Deleter (Stack).Delete (To_String (Path));
+         Brain_Notice.Note_Changed (Env, To_String (Path));
          Say (Env, To_String (Path) & LF);
          return 0;
       exception
@@ -583,6 +596,10 @@ package body Synapse.Commands.Vault_Write is
             return 1;
          when Port.Store_Failure | Port.Unsafe_Node =>
             Complain (Env, Prog & ": delete failed" & LF);
+            return 1;
+         when Port.Write_Refused                    =>
+            Complain
+              (Env, Prog & ": " & Support.Store_Resolve.Refusal (Stack) & LF);
             return 1;
       end;
    end Run_Delete;

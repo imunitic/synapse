@@ -4,6 +4,7 @@
 use crate::cli::{CliRun, CliRunner};
 use crate::dispatch::HostError;
 use crate::environment::{join_paths, split_paths, Environment};
+use crate::login_path::{resolve_path, LIMIT};
 use crate::messages::{
     AppConfig, BundledSynapse, CliBinary, Counts, Diagnosis, DoctorFinding, Harness, Integration,
     IntegrationState, Integrations,
@@ -16,11 +17,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MARK: &str = "__SYNAPSE_PATH__";
-const LOOK: Duration = Duration::from_secs(5);
+
+/// How long the login shell has to give its whole environment. Without an answer a run or a harness
+/// starts without the user's variables, so it is given longer than for its PATH alone.
+const ENVIRONMENT_LIMIT: Duration = Duration::from_secs(30);
 
 /// The PATH a login shell has, or none when it cannot be had. The shell is asked as an interactive
 /// login shell, the way a terminal is started, so that what its start-up files add is there; it is
-/// told to mark the answer, since those files may print.
+/// told to mark the answer, since those files may print. How long to wait is for the caller to say; the
+/// shell is ended when it no longer waits.
 pub async fn read_login_path(shell: &str) -> Option<String> {
     let mut command = tokio::process::Command::new(shell);
     command
@@ -29,10 +34,7 @@ pub async fn read_login_path(shell: &str) -> Option<String> {
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(LOOK, command.output())
-        .await
-        .ok()?
-        .ok()?;
+    let output = command.output().await.ok()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     if !output.status.success() && stdout.is_empty() {
         return None;
@@ -74,39 +76,35 @@ pub fn user_shell(environment: &Environment) -> String {
         })
 }
 
-/// The environment with the login shell's PATH: its directories first, then those this process had.
-/// An app opened from Finder or the Dock has only the short PATH the system gives it
-/// (`/usr/bin:/bin:/usr/sbin:/sbin`), so a harness it starts would not be found; one started from a
-/// terminal already has the login PATH, and is given the same directories once each.
-pub fn with_login_path(environment: Environment, login: Option<&str>) -> Environment {
-    let mut environment = environment;
-    let own = environment.env.get("PATH").cloned();
-    environment
-        .env
-        .insert("PATH".into(), combined_path(login, own.as_deref()));
-    environment
-}
-
 type Login = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 
 /// How the PATH of the login shell is had; the real one asks the user's shell, and a test says.
+/// It also names the folders outside the home folder where programs usually are, for when there is
+/// no PATH to go by.
 #[derive(Clone)]
-pub struct LoginPath(Arc<dyn Fn() -> Login + Send + Sync>);
+pub struct LoginPath {
+    read: Arc<dyn Fn() -> Login + Send + Sync>,
+    system_places: &'static [&'static str],
+}
 
 impl LoginPath {
+    /// Reads the PATH with `read`, with no usual places to add.
     pub fn new<F, Fut>(read: F) -> LoginPath
     where
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Option<String>> + Send + 'static,
     {
-        LoginPath(Arc::new(move || Box::pin(read())))
+        LoginPath {
+            read: Arc::new(move || Box::pin(read())),
+            system_places: &[],
+        }
     }
 
     /// Asks the user's own shell; there is none to ask on Windows.
     pub fn shell(environment: &Environment) -> LoginPath {
         let shell = user_shell(environment);
         let none = cfg!(windows);
-        LoginPath::new(move || {
+        let asked = LoginPath::new(move || {
             let shell = shell.clone();
             async move {
                 if none {
@@ -115,13 +113,26 @@ impl LoginPath {
                     read_login_path(&shell).await
                 }
             }
-        })
+        });
+        LoginPath {
+            system_places: SYSTEM_PLACES,
+            ..asked
+        }
     }
 
+    /// The usual folders of programs that the system's short PATH leaves out; none where no login shell is
+    /// asked.
+    pub fn system_places(&self) -> &'static [&'static str] {
+        self.system_places
+    }
+
+    /// The login shell's PATH; `None` when it cannot be read.
     pub async fn read(&self) -> Option<String> {
-        (self.0)().await
+        (self.read)().await
     }
 }
+
+const SYSTEM_PLACES: &[&str] = &["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"];
 
 const ENV_MARK: &str = "__SYNAPSE_ENV__";
 
@@ -153,7 +164,7 @@ pub async fn read_login_environment(shell: &str) -> Option<BTreeMap<String, Stri
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(LOOK, command.output())
+    let output = tokio::time::timeout(ENVIRONMENT_LIMIT, command.output())
         .await
         .ok()?
         .ok()?;
@@ -226,6 +237,7 @@ type Captured = Pin<Box<dyn Future<Output = Option<BTreeMap<String, String>>> + 
 pub struct LoginEnvironment(Arc<dyn Fn() -> Captured + Send + Sync>);
 
 impl LoginEnvironment {
+    /// Reads the environment with `read`.
     pub fn new<F, Fut>(read: F) -> LoginEnvironment
     where
         F: Fn() -> Fut + Send + Sync + 'static,
@@ -250,6 +262,7 @@ impl LoginEnvironment {
         })
     }
 
+    /// The login shell's variables; `None` when they cannot be read.
     pub async fn read(&self) -> Option<BTreeMap<String, String>> {
         (self.0)().await
     }
@@ -268,7 +281,7 @@ pub async fn diagnose(
     // shell finds; the login shell's directories after it, for the harnesses only it can find.
     let path = combined_path(
         environment.env.get("PATH").map(String::as_str),
-        login.read().await.as_deref(),
+        Some(&resolve_path(environment, login, LIMIT).await.path),
     );
     let mut run = CliRun::new(
         CliBinary::Synapse,
@@ -319,6 +332,7 @@ type Version = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 pub struct VersionOf(Arc<dyn Fn(PathBuf) -> Version + Send + Sync>);
 
 impl VersionOf {
+    /// Asks a program for its version with `read`.
     pub fn new<F, Fut>(read: F) -> VersionOf
     where
         F: Fn(PathBuf) -> Fut + Send + Sync + 'static,

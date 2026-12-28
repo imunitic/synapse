@@ -1,0 +1,12 @@
+--  The one project GNATdoc reads for the Ada API reference: it processes every
+--  project a root depends on, so this one reaches the library and both programs.
+with "../../synapse_cli/synapse_cli.gpr";
+with "../../synapse_pipeline/synapse_pipeline.gpr";
+
+project Ada_Docs is
+   for Source_Dirs use ();
+
+   package Documentation is
+      for Resources_Dir ("html") use "gnatdoc";
+   end Documentation;
+end Ada_Docs;

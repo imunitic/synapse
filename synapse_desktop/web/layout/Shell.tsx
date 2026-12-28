@@ -1,3 +1,5 @@
+// The frame of the app: the rail, the side panel, the tabs, the page and the status bar.
+
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useConfig } from '../state/config.tsx'
 import type { RunSelection } from '../../shared/transport.ts'
@@ -30,6 +32,7 @@ import {
   worksIn,
 } from '../state/session-folders.ts'
 import { isLiveRun, openRunTerminal, reduce, startState, sidebarOf } from '../state/state.ts'
+import { BrainProvider } from '../state/BrainProvider.tsx'
 import { useAppLinks } from '../state/useAppLinks.ts'
 import { fileCount, ownerOf, useChanges, type ChangesSource } from '../state/useChanges.ts'
 import { useCodeIndexes } from '../state/useCodeIndexes.ts'
@@ -44,6 +47,7 @@ import { TabBar } from './TabBar.tsx'
 import { readExecution } from '../domain/executions.ts'
 import { childRunsOf } from '../domain/progress.ts'
 import '../app/shell.css'
+import '../app/docs.css'
 
 // A window this narrow, or narrower, has no room for the side panel beside a page.
 const NARROW_PX = 1000
@@ -95,6 +99,7 @@ function useRunningChildren(ids: readonly string[]): readonly string[] {
   return children
 }
 
+// Holds the shell's state and everything that acts on it from outside a page.
 export function Shell() {
   const [state, dispatch] = useReducer(reduce, startState)
   useEffect(() => {
@@ -126,6 +131,11 @@ export function Shell() {
       current = false
     }
   }, [])
+  // The sessions the host starts by itself are adopted as they are announced.
+  useEffect(
+    () => transport.watchTerminals?.((session) => dispatch({ type: 'announcedTerminal', session })),
+    [],
+  )
   // A session that leaves the state was closed, by its tab or with the page of the terminals:
   // the host ends it. Its view going away does not, since a view also goes away when its code is
   // swapped in development, and the session has to outlive that.
@@ -202,6 +212,8 @@ export function Shell() {
       ? null
       : {
           folder: kept.folder,
+          works: worksIn(kept),
+          worker: session === null ? 'run' : 'session',
           head: kept.head,
           heads: kept.heads ?? {},
           known: kept.known ?? [],
@@ -239,7 +251,7 @@ export function Shell() {
     dispatch(openRunTerminal(id, pipeline, input, folder, runName, selection))
   }
 
-  return (
+  const shell = (
     // The Home cards' state, and the timer that refreshes them whatever page shows.
     <HomeCardsProvider>
       <div className="shell">
@@ -376,6 +388,10 @@ export function Shell() {
                         onRestartChange={(id, restart) =>
                           dispatch({ type: 'setRestart', id, restart })
                         }
+                        brainMarked={state.brainMarked}
+                        onMarkBrainEntry={(address) =>
+                          dispatch({ type: 'markBrainEntry', address })
+                        }
                         onDismissRun={(session) => {
                           clearReview(session)
                           dispatch({ type: 'closeTerminal', id: session })
@@ -509,6 +525,7 @@ export function Shell() {
                       onSearch: (query) => dispatch({ type: 'setGitQuery', owner, query }),
                       onLoadMore: commits.loadMore,
                       onRefresh: commits.refresh,
+                      loadBranches: commits.loadBranches,
                     }
               }
             />
@@ -541,4 +558,9 @@ export function Shell() {
       </div>
     </HomeCardsProvider>
   )
+  const brainShown =
+    (state.panelOpen && state.section === 'brain') ||
+    active?.page.kind === 'brain-entry' ||
+    active?.page.kind === 'brain-map'
+  return <BrainProvider listShown={brainShown}>{shell}</BrainProvider>
 }

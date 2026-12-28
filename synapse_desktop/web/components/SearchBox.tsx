@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import type { SearchKey } from '../domain/search.ts'
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from './icons.tsx'
 
+// The box of a search: its text, what it found, and buttons to step through the matches and close.
 export function SearchBox({
   label,
   query,

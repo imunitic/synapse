@@ -337,6 +337,7 @@ function BothVersions({ oldVersion, newVersion, oldLine, newLine }: Versions) {
   )
 }
 
+// The old and the new version of a file next to each other, in a window over the app.
 export function SideBySide({
   old: oldVersion,
   new: newVersion,

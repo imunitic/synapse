@@ -81,7 +81,8 @@ package body Synapse.Pipeline.Resolution.Tests is
          & " A -> B; B -> A [When => Changes_Requested, Max_Iterations => 3, "
          & "Ask => True];"
          & " A -> A [When => {""=="": [{""var"": ""data.n""}, 1]}, "
-         & "Max_Iterations => 2, Max_Extensions => 4]; }");
+         & "Max_Iterations => 2, Max_Extensions => 4];"
+         & " A -> End [When => [[:result, ""n"", :n], [gt, :n, 0]]]; }");
       F.Add_File
         ("/defs/Judge.synapse",
          "System Judge [Harness => Claude, Prompt => ""Judge."", Outcomes => "
@@ -459,7 +460,7 @@ package body Synapse.Pipeline.Resolution.Tests is
       pragma Unreferenced (T);
       P : constant Resolved.Pipeline := Resolve_OK ("Edges");
    begin
-      Assert (Natural (P.Edges.Length) = 3, "three edges, in order");
+      Assert (Natural (P.Edges.Length) = 4, "four edges, in order");
       Assert (P.Max_Steps = 250, "the pipeline's step limit");
       Assert
         (To_String (P.Edges (1).From) = "A"
@@ -480,6 +481,13 @@ package body Synapse.Pipeline.Resolution.Tests is
          JSON.Parse ("{""=="": [{""var"": ""data.n""}, 1]}").Item
          and then P.Edges (3).Max_Iterations = 2,
          "a JSON guard is kept as written");
+      Assert
+        (P.Edges (4).Has_Guard
+         and then P.Edges (4).Guard =
+           JSON.Parse
+             ("[[{""variable"": ""result""}, ""n"", {""variable"": ""n""}], "
+              & "[{""name"": ""gt""}, {""variable"": ""n""}, 0]]").Item,
+         "patterns are a JSON array");
       Assert
         ((for all E of P.Edges => Length (E.While_Decreasing) = 0),
          "none names a field");

@@ -1,11 +1,20 @@
 import { useCallback, useState } from 'react'
 import { UsagePanel } from '../components/UsagePanel.tsx'
-import { ageText, describe, dot, figureText, headlineLimit, shownInBar } from '../domain/usage.ts'
+import {
+  ageText,
+  describe,
+  dot,
+  figureText,
+  headlineLimit,
+  saysNoUsage,
+  shownInBar,
+} from '../domain/usage.ts'
 import { useConfig } from '../state/config.tsx'
 import { useUsage } from '../state/useUsage.ts'
 
+// The bar at the foot of the window: the work directory, settings trouble and the harnesses' usage.
 export function StatusBar() {
-  const { state } = useConfig()
+  const { state, reloadError } = useConfig()
   const workDir =
     state.status === 'ready'
       ? (state.config.workDir ?? 'none')
@@ -21,6 +30,11 @@ export function StatusBar() {
   return (
     <footer className="statusbar">
       <span className="mono">work dir: {workDir}</span>
+      {state.status === 'ready' && reloadError !== null && (
+        <span className="statusbar-error" role="alert" title={reloadError}>
+          The settings file could not be read; the last good settings stay.
+        </span>
+      )}
       {/* No `mono` class here: the docs screenshots select `.statusbar .mono`. */}
       <div className="statusbar-usage">
         {shown.map((reading) => (
@@ -40,6 +54,17 @@ export function StatusBar() {
             {figureText(reading, now)}
           </button>
         ))}
+        {saysNoUsage(event?.readings ?? null) && (
+          <button
+            type="button"
+            className="usage-item"
+            aria-expanded={open}
+            onClick={() => setOpen((was) => !was)}
+          >
+            <span className="usage-dot usage-dot-grey" aria-hidden="true" />
+            No usage
+          </button>
+        )}
         {open && readings.length > 0 && (
           <UsagePanel readings={readings} now={now} onClose={close} />
         )}

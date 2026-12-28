@@ -3,11 +3,13 @@
 
 const unsaved = new Set<string>()
 
+// Records whether a page has changes that are not saved.
 export function setUnsaved(pageId: string, has: boolean): void {
   if (has) unsaved.add(pageId)
   else unsaved.delete(pageId)
 }
 
+// The ids of the pages with unsaved changes.
 export function unsavedPages(): ReadonlySet<string> {
   return unsaved
 }

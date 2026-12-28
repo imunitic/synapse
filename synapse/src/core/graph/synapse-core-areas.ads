@@ -19,13 +19,16 @@ is
 
    use Ada.Strings.Unbounded;
 
+   --  A cluster's key and the folder it sits at.
    type Placed_Cluster is record
       Key, Folder : Unbounded_String;
    end record;
 
+   --  Clusters to group, in any order.
    package Placed_Vectors is new Ada.Containers.Vectors
      (Positive, Placed_Cluster);
 
+   --  One area: a folder and the clusters under it.
    type Area_Group is record
       --  Its folder, or the cluster key when there is one area per cluster.
       Key      : Unbounded_String;
@@ -36,6 +39,7 @@ is
       Clusters : Text_Lists.Vector;
    end record;
 
+   --  Areas in key order.
    package Area_Group_Vectors is new Ada.Containers.Vectors
      (Positive, Area_Group);
 

@@ -7,6 +7,7 @@
 
 import { E2E_SERVER_PORT, E2E_WEB_PORT, SERVER_PORT, WEB_PORT } from './constants.ts'
 
+// The ports of the web app and the server, which an end-to-end run and a variable change.
 export function ports(env: Record<string, string | undefined>): { web: number; server: number } {
   const defaults =
     env.SYNAPSE_DESKTOP_E2E === undefined

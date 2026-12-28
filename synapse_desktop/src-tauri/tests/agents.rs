@@ -25,8 +25,8 @@ use synapse_desktop_host::families::{agent_families, first_families, next_famili
 use synapse_desktop_host::inject::SessionPlan;
 use synapse_desktop_host::link::{link_pair, ClientLink};
 use synapse_desktop_host::messages::{
-    AgentRunParams, AppConfig, CliResult, DefinitionKind, DefinitionName, Harness, HomeLayout,
-    NoteKind, Project,
+    AgentRunParams, AppConfig, CliResult, DefinitionKind, DefinitionName, Harness, HomeColumns,
+    HomeLayout, NoteKind, Project,
 };
 use synapse_desktop_host::models::ModelStore;
 use synapse_desktop_host::note_runs::NoteRuns;
@@ -233,7 +233,7 @@ fn the_schema_reference_is_read_from_the_package_else_from_docs_in_the_checkout(
         &wanted.example,
     )
     .unwrap();
-    let docs = dir.path().join("docs/synapse");
+    let docs = dir.path().join("docs/cli");
     fs::create_dir_all(&docs).unwrap();
     fs::write(docs.join("synapse-note-schema.md"), "docs page").unwrap();
     fs::write(docs.join("synapse-schema-rules.md"), "docs rules").unwrap();
@@ -397,8 +397,15 @@ fn the_model_of_a_headless_session_is_given_by_the_flag_of_each_harness_and_else
         .any(|w| w == ["-m", "some/model"]));
     let opencode = agent_command(&run(Harness::Opencode, model)).args;
     assert_eq!(
-        &opencode[..5],
-        ["run", "--standalone", "--auto", "-m", "some/model"]
+        &opencode[..6],
+        [
+            "run",
+            "--standalone",
+            "--auto",
+            "--archived",
+            "-m",
+            "some/model"
+        ]
     );
     assert!(opencode.last().unwrap().contains("ASK"));
     for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
@@ -434,8 +441,15 @@ fn opencode_is_given_model_hash_variant() {
     ))
     .args;
     assert_eq!(
-        &args[..5],
-        ["run", "--standalone", "--auto", "-m", "prov/model#high"]
+        &args[..6],
+        [
+            "run",
+            "--standalone",
+            "--auto",
+            "--archived",
+            "-m",
+            "prov/model#high"
+        ]
     );
 }
 
@@ -529,7 +543,7 @@ fn a_note_of_a_schema_is_written_from_its_starting_note_and_one_without_is_uncha
             schema.skeleton.trim_end()
         )));
         assert!(text.contains("`synapse vault-write`, which checks it against the schema"));
-        assert!(!text.contains("synapse-note skill in bare mode"));
+        assert!(!text.contains("synapse-note skill to make a note, not a tracked task"));
         assert!(text.ends_with("Description:\nWeekly sync"));
         assert_eq!(
             note_prompt_with(NoteKind::Note, "x", harness, &[], None, None),
@@ -576,15 +590,15 @@ fn a_note_prompt_names_the_skill_of_the_kind_of_note_and_holds_the_description()
         &[],
         None,
     );
-    assert!(note.contains("use the synapse-note skill in bare mode"));
+    assert!(note.contains("use the synapse-note skill to make a note, not a tracked task"));
     assert!(note.contains("Description:\nWhy the cache is keyed by branch"));
     for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
         assert!(note_prompt(NoteKind::Task, "x", harness, &[], None)
-            .contains("synapse-note skill with --task"));
+            .contains("synapse-note skill to track this as a task"));
         assert!(note_prompt(NoteKind::Design, "x", harness, &[], None)
             .contains("use the synapse-design-note skill"));
         assert!(note_prompt(NoteKind::Note, "x", harness, &[], None)
-            .contains("use the synapse-note skill in bare mode"));
+            .contains("use the synapse-note skill to make a note, not a tracked task"));
     }
 }
 
@@ -901,7 +915,7 @@ fn opencode_gets_the_prompt_as_its_message_and_is_held_to_the_commands_that_are_
     assert_eq!(command.stdin, "");
     assert_eq!(
         command.args,
-        ["run", "--standalone", "--auto", "the prompt"]
+        ["run", "--standalone", "--auto", "--archived", "the prompt"]
     );
     let given: Value = serde_json::from_str(&command.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
     let permission = &given["permission"];
@@ -1662,6 +1676,7 @@ impl Rig {
             bundled_roots: vec![],
             usage: synapse_desktop_host::usage::Usage::none(),
             links: Default::default(),
+            brain: synapse_desktop_host::brain::BrainFollower::none(),
             environment: env,
         };
         let context = Arc::new(context);
@@ -2000,6 +2015,7 @@ async fn a_note_is_written_with_the_prompt_of_its_kind_and_answered_with_the_not
     let sessions = rig.sessions.lock().unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].harness, Harness::Claude);
+    assert!(!sessions[0].env.contains_key("SYNAPSE_VAULT_ONLY_NOTE"));
     assert!(sessions[0].prompt.contains("synapse-design-note skill"));
     assert!(sessions[0].prompt.contains("Why keys are per branch"));
     // The session gets the environment the app runs programs in.
@@ -2219,6 +2235,10 @@ async fn a_note_is_changed_and_given_back_as_it_was_and_as_it_is() {
     let prompt = rig.sessions.lock().unwrap()[0].prompt.clone();
     assert!(prompt.contains("The note is `a.md`") && prompt.contains("Say new instead of old"));
     assert!(prompt.contains("change no other note"));
+    assert_eq!(
+        rig.sessions.lock().unwrap()[0].env["SYNAPSE_VAULT_ONLY_NOTE"],
+        "a.md"
+    );
 }
 
 #[tokio::test]
@@ -2358,9 +2378,11 @@ async fn a_note_is_put_back_with_the_program_told_where_the_schemas_are() {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,
@@ -2368,6 +2390,7 @@ async fn a_note_is_put_back_with_the_program_told_where_the_schemas_are() {
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     };
     let (before, after) = (note("1", "old"), note("2", "new"));
     restore_note(
@@ -2636,9 +2659,11 @@ fn plain_config() -> AppConfig {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,
@@ -2646,6 +2671,7 @@ fn plain_config() -> AppConfig {
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     }
 }
 

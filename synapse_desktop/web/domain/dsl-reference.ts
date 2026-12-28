@@ -2,11 +2,13 @@
 // the rules it is held to. It is the language reference of the documentation, cut to the kind
 // being written, and a test holds it to the attribute table of the language's own source.
 
+// The kind of definition a person writes.
 export type DslKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
 // Where an attribute may be written: `pipeline` is the attribute list of a pipeline itself.
 export type DslWhere = 'pipeline' | 'step' | 'edge' | 'system' | 'agent' | 'prompt'
 
+// An attribute of the definition language.
 export interface DslAttribute {
   name: string
   on: readonly DslWhere[]
@@ -128,7 +130,13 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     meaning:
       "A step name: a failure of the step, or on the pipeline of any step without its own, goes to that handler step instead of failing the run. Continue: with Pipeline, a failed child run goes to the step's session to report; needs two or more declared outcomes.",
   },
-  { name: 'When', on: ['edge'], value: 'outcome name or JSON', meaning: 'The guard of the edge.' },
+  {
+    name: 'When',
+    on: ['edge'],
+    value: 'outcome name, a list of patterns or a JSON object',
+    meaning:
+      'The guard of the edge: the outcome it is for, or patterns that have to fit the result. See Patterns below. A JSON object is the older form, a JsonLogic rule.',
+  },
   {
     name: 'Max_Iterations',
     on: ['edge'],
@@ -167,6 +175,7 @@ const WHERE: Record<DslKind, readonly DslWhere[]> = {
   prompt: ['prompt'],
 }
 
+// The attributes that can be written in a definition of this kind.
 export function attributesFor(kind: DslKind): DslAttribute[] {
   return DSL_ATTRIBUTES.filter((a) => a.on.some((where) => WHERE[kind].includes(where)))
 }

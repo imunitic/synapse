@@ -8,20 +8,35 @@ package body Synapse.Adapters.System_Spawner is
    use type GNAT.OS_Lib.Process_Id;
 
    procedure Spawn_Detached
-     (Program, Command, Argument : String; Success : out Boolean)
+     (Program : String;
+      Args    : Core.Text_Lists.Vector;
+      Success : out Boolean)
    is
-      Args : GNAT.OS_Lib.Argument_List :=
-        (if Argument = "" then [1 => new String'(Command)]
-         else [1 => new String'(Command), 2 => new String'(Argument)]);
+      List : GNAT.OS_Lib.Argument_List (1 .. Natural (Args.Length));
       Id   : GNAT.OS_Lib.Process_Id;
    begin
+      for I in List'Range loop
+         List (I) := new String'(To_String (Args (I)));
+      end loop;
       Id :=
         GNAT.OS_Lib.Non_Blocking_Spawn
-          (Program, Args, "NUL", Err_To_Out => True);
+          (Program, List, "NUL", Err_To_Out => True);
       Success := Id /= GNAT.OS_Lib.Invalid_Pid;
-      for Item of Args loop
+      for Item of List loop
          GNAT.OS_Lib.Free (Item);
       end loop;
+   end Spawn_Detached;
+
+   procedure Spawn_Detached
+     (Program, Command, Argument : String; Success : out Boolean)
+   is
+      Args : Core.Text_Lists.Vector;
+   begin
+      Args.Append (To_Unbounded_String (Command));
+      if Argument /= "" then
+         Args.Append (To_Unbounded_String (Argument));
+      end if;
+      Spawn_Detached (Program, Args, Success);
    end Spawn_Detached;
 
    overriding procedure Spawn_Pusher

@@ -1,3 +1,4 @@
+with Ada.Calendar;
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -9,11 +10,13 @@ with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Graph_Support;
 with Synapse.Commands.Index_Refresh;
 with Synapse.Core.Code_Index;
+with Synapse.Core.Enumerate;
 with Synapse.Core.Identity;
 with Synapse.Core.Index_Search;
 with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
 with Synapse.Core.UTF8;
+with Synapse.Ports.Process_Runner;
 
 package body Synapse.Commands.Index is
 
@@ -134,11 +137,112 @@ package body Synapse.Commands.Index is
         else Core.Code_Index.Folder_Name
             (To_String (A.Folder), Index.Boilerplate)));
 
-   --  How an index stands against the checkout its stamp names: `gone`
-   --  when that is no longer a checkout of the stamp's branch, `behind`
-   --  when its head has moved on, else `current`. Reads the checkout's git
-   --  files and spawns nothing.
-   function State_Of (S : Code_Index_Store.Stamp) return String is
+   --  Whether a file of the checkout at Root changed after the index in Work
+   --  was written, and no commit holds that yet: one `git status` names that
+   --  is younger than the stamp, or is gone and still in `all.txt`. Files the
+   --  index leaves out do not count. False when git fails.
+   function Changed_Since_Built
+     (Env : Environment; Root, Work : String) return Boolean
+   is
+      package Runner renames Synapse.Ports.Process_Runner;
+      use type Ada.Calendar.Time;
+      use type Ada.Directories.File_Kind;
+
+      Built : constant Ada.Calendar.Time :=
+        Ada.Directories.Modification_Time (Code_Index_Store.Stamp_Path (Work));
+
+      Listing      : Unbounded_String;
+      Listing_Read : Boolean := False;
+
+      function Is_Listed (Path : String) return Boolean is
+         Found : Boolean;
+      begin
+         if not Listing_Read then
+            Support.Read_File
+              (Work & "/all.txt", 256 * 1_024 * 1_024, Listing, Found);
+            Listing      := LF & Listing;
+            Listing_Read := True;
+         end if;
+         return Ada.Strings.Unbounded.Index (Listing, LF & Path & LF) > 0;
+      end Is_Listed;
+
+      function Counts (Path : String) return Boolean is
+         Full : constant String := Root & "/" & Path;
+      begin
+         if Core.Enumerate.Is_Excluded (Path) then
+            return False;
+         elsif not Ada.Directories.Exists (Full) then
+            return Is_Listed (Path);
+         end if;
+         return
+           Ada.Directories.Kind (Full) = Ada.Directories.Ordinary_File
+           and then Ada.Directories.Modification_Time (Full) > Built;
+      exception
+         --  A file that cannot be looked at says nothing about the others.
+         when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
+            return False;
+      end Counts;
+
+      Args   : Lists.Vector;
+      Status : Runner.Result;
+   begin
+      --  Without its optional locks, so that it is never in the way of a git
+      --  command the user runs in that checkout.
+      Args.Append (To_Unbounded_String ("--no-optional-locks"));
+      Args.Append (To_Unbounded_String ("status"));
+      Args.Append (To_Unbounded_String ("--porcelain"));
+      Args.Append (To_Unbounded_String ("-z"));
+      Args.Append (To_Unbounded_String ("--untracked-files=all"));
+      Status :=
+        Env.Runner.Run
+          ("git", Args, (Cwd => To_Unbounded_String (Root), others => <>));
+      if not Runner.Succeeded (Status) then
+         return False;
+      end if;
+      declare
+         --  Each entry is two letters, a space and a path, ended by a NUL.
+         --  After a renamed or copied file the path it had follows, as an
+         --  entry without the letters.
+         Text     : constant String := To_String (Status.Output);
+         Start    : Positive        := Text'First;
+         Old_Path : Boolean         := False;
+      begin
+         for I in Text'Range loop
+            if Text (I) = ASCII.NUL then
+               declare
+                  Item : constant String := Text (Start .. I - 1);
+                  Path : constant String :=
+                    (if Old_Path then Item
+                     else Item (Item'First + 3 .. Item'Last));
+               begin
+                  if Counts (Path) then
+                     return True;
+                  end if;
+                  Old_Path :=
+                    not Old_Path
+                    and then (for some C of Item
+                                (Item'First .. Item'First + 1) =>
+                                C in 'R' | 'C');
+               end;
+               Start := I + 1;
+            end if;
+         end loop;
+      end;
+      return False;
+   exception
+      when Runner.Process_Failure =>
+         return False;
+   end Changed_Since_Built;
+
+   --  How the index in Work, whose stamp is S, stands against the checkout
+   --  the stamp names: `gone` when that is no longer a checkout of the
+   --  stamp's branch, `behind` when its head has moved on or files changed
+   --  without a commit, else `current`. Runs git only when the head is still
+   --  the stamp's.
+   function State_Of
+     (Env : Environment; Work : String; S : Code_Index_Store.Stamp)
+      return String
+   is
       Root : constant String := To_String (S.Root);
    begin
       if Root = "" then
@@ -157,7 +261,9 @@ package body Synapse.Commands.Index is
       if Adapters.Git_Identity.Head_Commit (Root) /= To_String (S.Head) then
          return "behind";
       end if;
-      return "current";
+      return
+        (if Changed_Since_Built (Env, Root, Work) then "behind"
+         else "current");
    exception
       when others =>
          return "gone";
@@ -208,7 +314,7 @@ package body Synapse.Commands.Index is
      (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
 
    --  `synapse index list`: one line, or one JSON object, per namespace
-   --  with a code index, from its stamp alone.
+   --  with a code index, from its stamp and what State_Of looks at.
    function List (Env : Environment; As_JSON : Boolean) return Exit_Code is
       package JSON renames Core.JSON;
       Root  : constant String := Adapters.Work_Dirs.Root (Env.Vars.all);
@@ -228,7 +334,8 @@ package body Synapse.Commands.Index is
                S     : constant Code_Index_Store.Stamp :=
                  Code_Index_Store.Read_Stamp (Root & "/" & Name);
                State : constant String :=
-                 (if S.Found then State_Of (S) else "unknown");
+                 (if S.Found then State_Of (Env, Root & "/" & Name, S)
+                  else "unknown");
                Head  : constant String := To_String (S.Head);
 
                function Str (V : String) return JSON.Value is
@@ -423,7 +530,10 @@ package body Synapse.Commands.Index is
            Code_Index_Store.Read_Stamp (To_String (Work.Value));
          Root : constant String := To_String (S.Root);
       begin
-         if S.Found and then State_Of (S) in "current" | "behind" then
+         if S.Found
+           and then State_Of (Env, To_String (Work.Value), S) in
+             "current" | "behind"
+         then
             return Index_Refresh.Refresh (Env, Root);
          end if;
          Complain

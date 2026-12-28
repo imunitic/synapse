@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react'
 import {
+  BrainIcon,
   DefinitionsIcon,
+  DocsIcon,
   ExecutionsIcon,
   HomeIcon,
   SettingsIcon,
@@ -25,5 +27,8 @@ export const TAB_ICONS: Record<Page['kind'], ComponentType> = {
   'new-view': VaultIcon,
   schema: VaultIcon,
   'new-schema': VaultIcon,
+  'brain-entry': BrainIcon,
+  'brain-map': BrainIcon,
+  docs: DocsIcon,
   settings: SettingsIcon,
 }

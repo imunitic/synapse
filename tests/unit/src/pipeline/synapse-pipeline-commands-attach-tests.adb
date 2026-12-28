@@ -155,6 +155,10 @@ package body Synapse.Pipeline.Commands.Attach.Tests is
          Assert
            (To_String (Started.Directory) = "/repo",
             "where the session ran");
+         Assert
+           (To_String (Started.Environment.Last_Element) =
+            "SYNAPSE_BRAIN=off",
+            "with the brain switched off, as in every session of a step");
       end;
       Assert
         (Ada.Strings.Fixed.Index

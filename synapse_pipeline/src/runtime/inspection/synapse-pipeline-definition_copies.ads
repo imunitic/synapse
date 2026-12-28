@@ -14,11 +14,13 @@ with Synapse.Pipeline.Resolved;
 
 package Synapse.Pipeline.Definition_Copies is
 
+   --  One definition file: its path in a configuration directory and its text.
    type Copy is record
       Path    : Ada.Strings.Unbounded.Unbounded_String;
       Content : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  Definition files, in the order collected.
    package Copy_Vectors is new Ada.Containers.Vectors (Positive, Copy);
 
    --  Pipeline_File is where the pipeline was loaded from.

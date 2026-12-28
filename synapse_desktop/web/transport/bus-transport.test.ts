@@ -23,6 +23,8 @@ function host() {
   return { transport: new BusTransport(new Bus(client)), asked }
 }
 
+const settled = () => new Promise((resolve) => setTimeout(resolve, 10))
+
 describe('the Transport over a bus', () => {
   it('sends the folder of a run only when it is given', async () => {
     const { transport, asked } = host()
@@ -228,6 +230,84 @@ describe('the Transport over a bus', () => {
     expect(topics).toEqual(['usage'])
     expect(received).toEqual([event])
     stop()
+  })
+
+  it('watches the brain on its topic and drops a message that does not parse', async () => {
+    const { client, host: end } = linkPair()
+    const topics: string[] = []
+    const event = {
+      at: '2026-01-31T15:00:00Z',
+      topic: 'garden',
+      harness: 'claude',
+      session: 'session-1',
+      event: 'used',
+      id: 'f-1a2b3c4d',
+      other: '',
+      cue: 'water roses',
+      query: '',
+    }
+    serve(end, {
+      handlers: {},
+      capabilities: { host: 'fake', shell: true, installActions: false },
+      subscribe: (topic, _after, push) => {
+        topics.push(topic)
+        push({ began: true })
+        push({ event: 'used' })
+        push(event)
+        return () => undefined
+      },
+    })
+    const transport = new BusTransport(new Bus(client))
+    const received: unknown[] = []
+    const stop = transport.watchBrain((message) => received.push(message))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(topics).toEqual(['brain'])
+    expect(received).toEqual([{ began: true }, event])
+    stop()
+  })
+
+  describe('the sessions the host starts by itself', () => {
+    const session = (id: string, kind: 'Pipeline' | 'Shell') => ({
+      session: id,
+      title: 'P',
+      kind,
+      cwd: '/repo',
+      loaded: false,
+      note: '',
+      exited: null,
+    })
+
+    it('are told as they are announced, and after a lost connection from the list', async () => {
+      const held = [session('a', 'Pipeline'), session('s', 'Shell')]
+      let announce: (data: unknown) => void = () => undefined
+      const connect = () => {
+        const { client, host: end } = linkPair()
+        serve(end, {
+          handlers: { 'terminal.list': () => ({ sessions: held }) } as unknown as Handlers,
+          capabilities: { host: 'fake', shell: true, installActions: false },
+          subscribe: (_topic, _after, push) => {
+            announce = push
+            return () => undefined
+          },
+        })
+        return client
+      }
+      const bus = new Bus(connect())
+      const told: string[] = []
+      new BusTransport(bus).watchTerminals((s) => told.push(s.session))
+      await settled()
+      expect(told).toEqual([])
+
+      announce(session('a', 'Pipeline'))
+      announce({ session: 'not a session' })
+      await settled()
+      expect(told).toEqual(['a'])
+
+      held.push(session('b', 'Pipeline'))
+      bus.attach(connect())
+      await settled()
+      expect(told).toEqual(['a', 'a', 'b'])
+    })
   })
 
   describe('a terminal', () => {

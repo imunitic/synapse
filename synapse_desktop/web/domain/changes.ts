@@ -5,6 +5,7 @@
 import type { AddedFile } from '../../shared/changes.ts'
 import { parseUnifiedDiff, type FileDiff, type FileStatus } from './unified-diff.ts'
 
+// A file of a set of changes.
 export interface ChangedFile {
   path: string
   // Where a renamed file was.
@@ -18,12 +19,14 @@ export interface ChangedFile {
   deferred: boolean
 }
 
+// The changed files and their diffs.
 export interface ChangeSet {
   files: ChangedFile[]
   // The diff of each file the patch holds, by its path.
   diffs: ReadonlyMap<string, FileDiff>
 }
 
+// Puts together a patch and the new files whose content the patch leaves out.
 export function changeSet(patch: string, added: readonly AddedFile[]): ChangeSet {
   const diffs = new Map<string, FileDiff>()
   const files: ChangedFile[] = []
@@ -60,6 +63,7 @@ export function folderOf(path: string): string {
   return slash === -1 ? '' : path.slice(0, slash)
 }
 
+// The changed files of one folder.
 export interface FolderGroup {
   folder: string
   files: ChangedFile[]

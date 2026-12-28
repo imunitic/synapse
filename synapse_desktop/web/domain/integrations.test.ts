@@ -105,6 +105,15 @@ describe('integrations', () => {
     }
   })
 
+  it('name the skill folder of each harness and no command folder', () => {
+    expect(writesFor('Claude')).toContain('~/.claude/skills: the skills of Synapse')
+    expect(writesFor('Codex')).toContain('~/.codex/skills: the skills of Synapse')
+    expect(writesFor('Opencode')).toContain('~/.config/opencode/skill: the skills of Synapse')
+    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
+      expect(writesFor(harness).join(' ')).not.toContain('command')
+    }
+  })
+
   it('name the three harnesses as people do', () => {
     expect(Object.values(HARNESS_NAMES)).toEqual(['Claude Code', 'Codex', 'OpenCode'])
   })

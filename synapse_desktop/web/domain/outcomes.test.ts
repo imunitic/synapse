@@ -10,6 +10,17 @@ describe('outcomeOf', () => {
     expect(outcomeOf({ '==': [{ var: 'outcome' }, 'Done'] })).toBe('Done')
   })
 
+  it('reads it from the one pattern that tests it', () => {
+    const result = { variable: 'result' }
+    const done = [result, { name: 'outcome' }, 'Done']
+    expect(outcomeOf([done])).toBe('Done')
+    expect(outcomeOf([done, [result, 'failing', 0]])).toBeNull()
+    expect(outcomeOf([[result, { name: 'outcome' }, ['Done', 'Failed']]])).toBeNull()
+    expect(outcomeOf([[result, { name: 'summary' }, 'Done']])).toBeNull()
+    // In quotes it is a field of the result's data.
+    expect(outcomeOf([[result, 'outcome', 'Done']])).toBeNull()
+  })
+
   it('finds none in another rule or in no guard', () => {
     expect(outcomeOf({ '>': [{ var: 'data.failing' }, 0] })).toBeNull()
     expect(outcomeOf({ '==': [{ var: 'summary' }, 'Done'] })).toBeNull()
@@ -88,6 +99,17 @@ describe('routesFrom', () => {
 
   it('lists nothing for a step that no edge leaves', () => {
     expect(routesFrom(develop, 'Develop')).toEqual([])
+  })
+
+  it('writes patterns as they stand in the file', () => {
+    const guard = [[{ variable: 'result' }, 'failing', 2]]
+    const description = {
+      ...develop,
+      edges: [{ index: 0, from: 'A', to: 'B', guard, max_iterations: null }],
+    }
+    expect(routesFrom(description, 'A')).toMatchObject([
+      { outcome: null, rule: '[[:result, "failing", 2]]' },
+    ])
   })
 
   it('keeps another rule as JSON, and an edge with no guard as neither', () => {

@@ -99,6 +99,17 @@ package body Synapse.Commands.Doctor.Tests is
 
    No_Check : constant String := "<no check ";
 
+   --  The commands of a settings.json with every hook in it.
+   All_Hooks : constant String :=
+     "synapse-hook session-start --harness claude " &
+     "synapse-hook prompt-context --harness claude " &
+     "synapse-hook before-command --harness claude " &
+     "synapse-hook after-command --harness claude " &
+     "synapse-hook after-command --harness claude " &
+     "synapse-hook staleness " &
+     "synapse-hook stop-nudge --harness claude " &
+     "synapse-hook session-end --harness claude";
+
    --  A configured machine: a conf naming the vault, a checkout on `main`
    --  with a remote, and a namespace that agrees with it.
    procedure Setup (F : aliased in out Fixture; Dir : Scratch) is
@@ -143,10 +154,7 @@ package body Synapse.Commands.Doctor.Tests is
       F   : aliased Fixture;
    begin
       Setup (F, Dir);
-      Put_Config
-        (Dir, "settings.json",
-         "synapse-hook session-start synapse-hook prompt-context " &
-         "synapse-hook staleness synapse-hook stop-nudge");
+      Put_Config (Dir, "settings.json", All_Hooks);
       Put_Index (Dir, Remote, "main");
       Assert
         (Run (Env (F), Args ("--repo", Repo (Dir))) = 0,
@@ -173,7 +181,7 @@ package body Synapse.Commands.Doctor.Tests is
          "graph: " & Report (F));
       Assert
         (Has
-           (Report (F), "ok    hooks        all four registered once" & LF),
+           (Report (F), "ok    hooks        all seven registered" & LF),
          "hooks");
       Assert
         (Has (Report (F), "claude") and then Has (Report (F), "Synapse installed"),
@@ -425,34 +433,39 @@ package body Synapse.Commands.Doctor.Tests is
    begin
       Setup (F, Dir);
       Put_Config (Dir, "settings.json", "synapse-hook staleness");
-      Assert (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "three missing");
+      Assert (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "six missing");
       Assert
         (Has
            (Report (F),
-            "FAIL  hooks        3 of 4 not registered -- run `synapse-setup configure claude`" &
+            "FAIL  hooks        6 of 7 not registered -- run `synapse-setup configure claude`" &
             LF),
          "missing: " & Report (F));
       F.Console.Clear;
       Put_Config
         (Dir, "settings.json",
-         "synapse-hook session-start synapse-hook session-start synapse-hook prompt-context " &
-         "synapse-hook staleness synapse-hook stop-nudge");
+         "synapse-hook session-start --harness claude " & All_Hooks);
       Assert (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "one twice");
       Assert
         (Has
            (Report (F),
-            "FAIL  hooks        1 registered more than once -- each fires that many times; fix ~/.claude/settings.json or re-run `synapse-setup configure claude`" &
+            "FAIL  hooks        1 registered more often than needed -- each fires that many times; fix ~/.claude/settings.json or re-run `synapse-setup configure claude`" &
             LF),
          "twice: " & Report (F));
       F.Console.Clear;
       Put_Config
         (Dir, "settings.json",
-         "hooks/synapse-x.sh synapse-hook session-start synapse-hook prompt-context " &
-         "synapse-hook staleness synapse-hook stop-nudge");
+         "synapse-hook after-command --harness claude " & All_Hooks);
+      Assert
+        (Run (Env (F), Args ("--repo", Repo (Dir))) = 1,
+         "after-command answers two events and not three");
+      F.Console.Clear;
+      Put_Config
+        (Dir, "settings.json",
+         "hooks/synapse-x.sh " & All_Hooks);
       Assert (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "a wrapper");
       Assert
         (Has
-           (Report (F), "ok    hooks        all four registered once" & LF),
+           (Report (F), "ok    hooks        all seven registered" & LF),
          "still counted");
       Assert
         (Has
@@ -466,6 +479,49 @@ package body Synapse.Commands.Doctor.Tests is
          Remove (Dir);
          raise;
    end Doctor_Counts_The_Hooks_Registered;
+
+   procedure Doctor_Warns_Of_Hooks_That_Name_No_Harness
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+      Old : constant String :=
+        "synapse-hook session-start synapse-hook prompt-context " &
+        "synapse-hook staleness synapse-hook stop-nudge";
+      Warning : constant String :=
+        " registered without --harness, so the brain stays out of them -- " &
+        "run `synapse configure claude` again" & LF;
+   begin
+      Setup (F, Dir);
+      Put_Config (Dir, "settings.json", All_Hooks);
+      Assert
+        (Run (Env (F), Args ("--repo", Repo (Dir))) = 0
+         and then not Has (Report (F), "hook wiring"),
+         "staleness needs none: " & Report (F));
+      F.Console.Clear;
+      Put_Config
+        (Dir, "settings.json",
+         All_Hooks & " synapse-hook session-end");
+      Assert
+        (Run (Env (F), Args ("--repo", Repo (Dir))) = 1
+         and then Has (Report (F), "warn  hook wiring  1" & Warning),
+         "one of two registrations without it: " & Report (F));
+      F.Console.Clear;
+      Put_Config (Dir, "settings.json", Old);
+      Assert
+        (Run (Env (F), Args ("--repo", Repo (Dir))) = 1,
+         "a setup from before the brain misses hooks");
+      Assert
+        (Has (Report (F), "3 of 7 not registered")
+         and then Has (Report (F), "warn  hook wiring  3" & Warning),
+         "and the ones it has name no harness: " & Report (F));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Doctor_Warns_Of_Hooks_That_Name_No_Harness;
 
    procedure Doctor_Reports_Grammar_Locks (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -989,6 +1045,9 @@ package body Synapse.Commands.Doctor.Tests is
       Register_Routine
         (T, Doctor_Counts_The_Hooks_Registered'Access,
          "Doctor counts the hooks registered");
+      Register_Routine
+        (T, Doctor_Warns_Of_Hooks_That_Name_No_Harness'Access,
+         "Doctor warns of hooks that name no harness");
       Register_Routine
         (T, Doctor_Reports_Grammar_Locks'Access,
          "Doctor reports grammar locks");

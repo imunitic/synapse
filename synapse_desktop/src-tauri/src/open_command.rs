@@ -13,6 +13,7 @@ pub const LINK_LIMIT: usize = if cfg!(windows) { 2_000 } else { 100_000 };
 /// As many as the app takes for the name of a run, counted as it counts them, in UTF-16 units.
 const MAX_NAME_LENGTH: usize = 120;
 
+/// What the arguments ask for.
 #[derive(Debug, PartialEq)]
 pub enum Asked {
     Help,
@@ -20,6 +21,7 @@ pub enum Asked {
     Open(String),
 }
 
+/// Why the arguments give no link.
 #[derive(Debug, PartialEq)]
 pub struct Refused {
     /// The exit code: 2 for wrong usage, 1 for anything else.
@@ -303,18 +305,9 @@ pub fn run_opener(mut command: Command, wait: Duration) -> Result<(), String> {
 /// How long the host has to answer a link before the system's opener is used instead.
 pub const HOST_WAIT: Duration = Duration::from_secs(3);
 
-/// Sends the link to the host whose terminal this is, at `address` (`http://127.0.0.1:<port>/links`,
-/// from `SYNAPSE_DESKTOP_LINKS`) with the links token. True when a page of the app took it; an error
-/// says why it was not sent, such as no host answering, and the caller then opens it through the
-/// system.
-pub fn send_to_host(
-    link: &str,
-    address: &str,
-    token: &str,
-    wait: Duration,
-) -> Result<bool, String> {
-    use std::io::Write;
-    use std::net::{TcpStream, ToSocketAddrs};
+/// The authority, the path and the socket address of an `http://` address.
+pub(crate) fn endpoint(address: &str) -> Result<(String, String, std::net::SocketAddr), String> {
+    use std::net::ToSocketAddrs;
     let rest = address
         .strip_prefix("http://")
         .ok_or_else(|| format!("{address} is not an http address"))?;
@@ -327,6 +320,22 @@ pub fn send_to_host(
         .map_err(|e| e.to_string())?
         .next()
         .ok_or_else(|| format!("{authority} has no address"))?;
+    Ok((authority.to_string(), path.to_string(), socket))
+}
+
+/// Sends the link to the host whose terminal this is, at `address` (`http://127.0.0.1:<port>/links`,
+/// from `SYNAPSE_DESKTOP_LINKS`) with the links token. True when a page of the app took it; an error
+/// says why it was not sent, such as no host answering, and the caller then opens it through the
+/// system.
+pub fn send_to_host(
+    link: &str,
+    address: &str,
+    token: &str,
+    wait: Duration,
+) -> Result<bool, String> {
+    use std::io::Write;
+    use std::net::TcpStream;
+    let (authority, path, socket) = endpoint(address)?;
     let mut stream = TcpStream::connect_timeout(&socket, wait).map_err(|e| e.to_string())?;
     stream
         .set_read_timeout(Some(wait))

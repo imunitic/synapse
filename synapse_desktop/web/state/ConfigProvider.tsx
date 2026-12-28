@@ -1,26 +1,54 @@
-// Loads the app's settings once from the server and shares them through ConfigContext.
+// Loads the app's settings from the server, again whenever their file changes, and shares them
+// through ConfigContext.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppConfig } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { BUILT_IN_FONT, appRootPixels, fontStack } from '../domain/fonts.ts'
 import { ConfigContext, type ConfigState } from './config.tsx'
 import { useConnected } from './reconnected.ts'
+import { useWatch } from './useWatch.ts'
 
+// Reads the app's settings, follows their changes and saves them.
 export function ConfigProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ConfigState>({ status: 'loading' })
 
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
+  const [reloadError, setReloadError] = useState<string | null>(null)
+  // Counts the reads and the saves, so that an answer which a later one has overtaken is dropped.
+  const turn = useRef(0)
+
+  const accept = useCallback((config: AppConfig) => {
+    setReloadError(null)
+    // The app's own save is told as a change too: the same settings keep their identity, so that
+    // nothing that depends on them runs again.
+    setState((now) =>
+      now.status === 'ready' && JSON.stringify(now.config) === JSON.stringify(config)
+        ? now
+        : { status: 'ready', config },
+    )
+  }, [])
+
+  const load = useCallback(() => {
+    const mine = ++turn.current
     transport
       .getConfig()
-      .then((config) => setState({ status: 'ready', config }))
-      .catch((error: unknown) => setState({ status: 'failed', error: String(error) }))
-  }, [attempt])
-  // Settings that could not be read, as while the connection was down, are read when a connection
-  // is made. Read ones are kept: reading them again could race a save.
-  useConnected(() => {
-    if (state.status === 'failed') setAttempt((n) => n + 1)
+      .then((config) => {
+        if (mine === turn.current) accept(config)
+      })
+      .catch((error: unknown) => {
+        if (mine !== turn.current) return
+        const reason = String(error)
+        setReloadError(reason)
+        setState((now) => (now.status === 'ready' ? now : { status: 'failed', error: reason }))
+      })
+  }, [accept])
+
+  useEffect(load, [load])
+  useWatch('config', load)
+  // Settings that could not be read, or that changed while the connection was down, are read when a
+  // connection is made. `turn` keeps such a read from overtaking a save.
+  useConnected((reconnect) => {
+    if (reconnect || state.status === 'failed') load()
   })
 
   const config = state.status === 'ready' ? state.config : null
@@ -41,8 +69,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   async function save(patch: Partial<AppConfig>): Promise<void> {
     const config = await transport.setConfig(patch)
-    setState({ status: 'ready', config })
+    turn.current++
+    accept(config)
   }
 
-  return <ConfigContext value={{ state, save }}>{children}</ConfigContext>
+  return <ConfigContext value={{ state, reloadError, save }}>{children}</ConfigContext>
 }

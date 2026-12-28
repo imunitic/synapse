@@ -24,6 +24,7 @@ const kept = new Map<string, NoteComment[]>()
 const listeners = new Set<() => void>()
 let counter = 0
 
+// The comments on a note.
 export function noteReviewOf(path: string): NoteComment[] {
   return kept.get(path) ?? readAll()[path] ?? []
 }
@@ -42,11 +43,13 @@ function keep(path: string, comments: NoteComment[]): void {
   for (const listener of listeners) listener()
 }
 
+// Adds a comment to a note.
 export function addNoteComment(path: string, comment: Omit<NoteComment, 'id'>): void {
   counter += 1
   keep(path, [...noteReviewOf(path), { ...comment, id: `${Date.now()}-${counter}` }])
 }
 
+// Changes the text of a comment.
 export function editNoteComment(path: string, id: string, text: string): void {
   keep(
     path,
@@ -54,6 +57,7 @@ export function editNoteComment(path: string, id: string, text: string): void {
   )
 }
 
+// Removes a comment.
 export function removeNoteComment(path: string, id: string): void {
   keep(
     path,
@@ -70,6 +74,7 @@ export function removeNoteComments(path: string, ids: ReadonlySet<string>): void
   )
 }
 
+// Removes all comments of a note.
 export function clearNoteReview(path: string): void {
   keep(path, [])
 }

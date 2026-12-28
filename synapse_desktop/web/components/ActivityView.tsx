@@ -1,3 +1,5 @@
+// Showing what an agent did: the files it changed, its actions and the search over them.
+
 import { useCallback, useState } from 'react'
 import {
   matchKey,
@@ -295,6 +297,7 @@ function ChangedFiles({
   )
 }
 
+// The changed files and the actions of one activity, of the kinds and the file chosen.
 export function ActivityBody({
   activity,
   empty,

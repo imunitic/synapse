@@ -76,6 +76,7 @@ package Synapse.Pipeline.Recorders is
       end case;
    end record;
 
+   --  Passes what happens in one run to its context and its record.
    type Recorder
      (Context : not null access Contexts.Execution_Context;
       Store   : not null access Registry_Store.Store'Class;

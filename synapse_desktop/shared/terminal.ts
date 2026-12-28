@@ -57,6 +57,7 @@ export const terminalStartSchema = z.object({
   ...sizeSchema,
 })
 
+// What starting a terminal session takes.
 export type TerminalStartParams = z.infer<typeof terminalStartSchema>
 
 export const terminalAttachSchema = z.object({
@@ -83,6 +84,7 @@ export const terminalInfoSchema = z.object({
   exited: z.number().nullable(),
 })
 
+// What a host says of a terminal session.
 export type TerminalInfo = z.infer<typeof terminalInfoSchema>
 
 // The number of a line of a followed conversation: the first line the host kept is 0.
@@ -102,6 +104,7 @@ export const terminalClientStreamSchema = z.discriminatedUnion('type', [
   }),
 ])
 
+// What a page sends to a session.
 export type TerminalClientStream = z.infer<typeof terminalClientStreamSchema>
 
 // What the host sends on it. A snapshot is the screen and its scrollback as the program drew them,
@@ -143,4 +146,5 @@ export const terminalHostStreamSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('exit'), code: z.number() }),
 ])
 
+// What a host sends from a session.
 export type TerminalHostStream = z.infer<typeof terminalHostStreamSchema>

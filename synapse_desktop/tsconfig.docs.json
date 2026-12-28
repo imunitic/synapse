@@ -1,0 +1,6 @@
+{
+  // What TypeDoc reads: the page and both sides of the Node host in one program.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": { "types": ["vite/client", "node"] },
+  "include": ["server", "shared", "web"]
+}

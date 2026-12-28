@@ -10,7 +10,7 @@ use synapse_desktop_host::cli::{cli_environment, refuse_cli, CliRun, CliRunner};
 use synapse_desktop_host::messages::{
     AppConfig,
     CliBinary::{Synapse, SynapsePipeline},
-    HomeLayout,
+    HomeColumns, HomeLayout,
 };
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -45,9 +45,11 @@ fn empty_config() -> AppConfig {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,
@@ -55,6 +57,7 @@ fn empty_config() -> AppConfig {
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     }
 }
 
@@ -425,6 +428,104 @@ fn projects_may_be_listed_and_one_added_and_nothing_else_of_it() {
         "name and a prefix",
     );
     refuses(SynapsePipeline, &["projects"], "not allowed");
+}
+
+#[test]
+fn the_five_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
+    let forms: [&[&str]; 7] = [
+        &["brain", "list", "--format", "json"],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "json",
+        ],
+        &["brain", "pin", "f-0a1b2c3d"],
+        &["brain", "unpin", "f-0a1b2c3d"],
+        &["brain", "forget", "f-0a1b2c3d"],
+        &["brain", "forget", "e-0a1b2c3d"],
+        &["brain", "forget", "i-0a1b2c3d"],
+    ];
+    for form in forms {
+        allowed(Synapse, form);
+    }
+    let others: [&[&str]; 28] = [
+        &["brain"],
+        &["brain", "list"],
+        &["brain", "list", "--format", "text"],
+        &["brain", "list", "--format", "json", "x"],
+        &["brain", "pin"],
+        &["brain", "pin", "e-0a1b2c3d"],
+        &["brain", "unpin", "e-0a1b2c3d"],
+        &["brain", "pin", "f-0a1b2c3d", "x"],
+        &["brain", "pin", "f-0A1B2C3D"],
+        &["brain", "pin", "f-0a1b2c3"],
+        &["brain", "forget"],
+        &["brain", "forget", "--help"],
+        &["brain", "forget", "f-0a1b2c3d4"],
+        &["brain", "forget", "f-0a1b2c3g"],
+        &["brain", "forget", "x-0a1b2c3d"],
+        &["brain", "forget", "f-0a1b2c3d\n"],
+        &["brain", "forget", "e-0a1b2c3d", "f-0a1b2c3d"],
+        &["brain", "log"],
+        &["brain", "log", "--follow", "--format", "json"],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "json",
+            "--follow",
+        ],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "text",
+        ],
+        &["brain", "log", "--since", "2026-01-31", "--format", "json"],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00+01:00",
+            "--format",
+            "json",
+        ],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z\n",
+            "--format",
+            "json",
+        ],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "json",
+            "x",
+        ],
+        &["brain", "learn", "x"],
+        &["brain", "sleep"],
+        &["brain", "ask", "x"],
+    ];
+    for other in others {
+        refuses(Synapse, other, "brain takes only");
+    }
+    refuses(
+        SynapsePipeline,
+        &["brain", "list", "--format", "json"],
+        "not allowed",
+    );
 }
 
 #[test]

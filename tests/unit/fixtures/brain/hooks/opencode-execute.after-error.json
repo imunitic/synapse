@@ -1,0 +1,16 @@
+{
+  "tool": "read",
+  "codemode": false,
+  "sessionID": "ses_1",
+  "agent": "build",
+  "messageID": "msg_1",
+  "id": "id_1",
+  "input": {
+    "path": "missing-file.txt"
+  },
+  "status": "error",
+  "error": {
+    "_tag": "Tool.Error",
+    "message": "File not found: missing-file.txt"
+  }
+}

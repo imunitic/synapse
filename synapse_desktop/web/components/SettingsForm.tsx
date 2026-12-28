@@ -1,10 +1,14 @@
+// The inputs of the settings.
+
 import { useState } from 'react'
 import {
   clearSetting,
+  defaultChoice,
   isWholeNumber,
   saveSetting,
   type SynapseSetting,
   type SynapseSettings,
+  wordsOf,
 } from '../domain/settings.ts'
 import { transport } from '../transport/index.ts'
 import { PathInput } from './PathInput.tsx'
@@ -66,6 +70,7 @@ function SettingRow({ setting, onChanged }: { setting: SynapseSetting; onChanged
   }
 
   const id = `setting-${setting.key}`
+  const words = wordsOf(setting)
   return (
     <div className="setting">
       <div className="setting-head">
@@ -86,6 +91,22 @@ function SettingRow({ setting, onChanged }: { setting: SynapseSetting; onChanged
           />
           <span>On</span>
         </label>
+      ) : words !== null ? (
+        <select
+          id={id}
+          value={inFile}
+          disabled={saving}
+          onChange={(event) => void commit(event.target.value)}
+        >
+          <option value="">{defaultChoice(setting)}</option>
+          {/* A word the file has that does not fit is shown as it is, not as the default. */}
+          {inFile !== '' && !words.includes(inFile) && <option value={inFile}>{inFile}</option>}
+          {words.map((word) => (
+            <option key={word} value={word}>
+              {word}
+            </option>
+          ))}
+        </select>
       ) : setting.kind === 'path' ? (
         <PathInput
           id={id}

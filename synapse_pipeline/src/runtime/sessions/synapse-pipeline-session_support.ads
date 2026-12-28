@@ -89,8 +89,14 @@ package Synapse.Pipeline.Session_Support is
      (Request   : Sessions.Session_Request;
       Answering : Prompts.Answer_Mode) return String;
 
+   --  Switches the brain off in a session of a step: its hooks look nothing
+   --  up and record nothing, so that what an agent does in a step does not
+   --  become a memory of the person's own sessions.
+   No_Brain : constant String := "SYNAPSE_BRAIN=off";
+
    --  Adds the variables the configuration gives sessions to Into, as
-   --  `NAME=value`.
+   --  `NAME=value`, and No_Brain after them: the last of two values counts,
+   --  so a configured one does not win.
    procedure Add_Settings
      (Into     : in out Synapse.Core.Text_Lists.Vector;
       Settings : Configs.Config);

@@ -9,12 +9,15 @@ with Synapse.Pipeline.Session_Process;
 
 package Synapse.Pipeline.Fake_Process is
 
+   --  The requests received, in order.
    package Request_Vectors is new Ada.Containers.Vectors
      (Positive, Session_Process.Process_Request, Session_Process."=");
 
+   --  The outcomes to answer with, in order.
    package Outcome_Vectors is new Ada.Containers.Vectors
      (Positive, Session_Process.Process_Outcome, Session_Process."=");
 
+   --  The pieces of output of each run.
    package Written_Vectors is new Ada.Containers.Vectors
      (Positive, Synapse.Core.Text_Lists.Vector,
       Synapse.Core.Text_Lists.Vectors."=");
@@ -22,6 +25,7 @@ package Synapse.Pipeline.Fake_Process is
    --  The process id a watcher is given.
    Pid : constant := 4_711;
 
+   --  A process with scripted outcomes.
    type Fake_Process is limited new Session_Process.Process with record
       Requests : Request_Vectors.Vector;
 
@@ -36,6 +40,8 @@ package Synapse.Pipeline.Fake_Process is
       Written  : Written_Vectors.Vector;
    end record;
 
+   --  Records Request, shows its watcher the output and answers with the next
+   --  outcome.
    overriding
    function Run
      (P       : in out Fake_Process;

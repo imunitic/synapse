@@ -15,6 +15,7 @@ package Synapse.Core.Identity is
 
    use Ada.Strings.Unbounded;
 
+   --  A text read out of git data, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The repository name of a remote in every form it takes

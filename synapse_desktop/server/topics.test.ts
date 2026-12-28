@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -107,6 +107,20 @@ describe('the topic of a place', () => {
     await until(() => seen.length > 0)
   })
 
+  it('says when the config changes, even from a broken file, and nothing of its neighbours', async () => {
+    const seen = subscribed('files.config')
+    await settle(seen)
+    await writeFile(join(dir, 'other.json'), '{}')
+    await sleep(200)
+    expect(seen).toHaveLength(0)
+    await writeFile(join(dir, 'config.json'), '{ broken')
+    await until(() => seen.length > 0)
+    await settle(seen)
+    await writeFile(join(dir, 'config.json.tmp'), '{}')
+    await rename(join(dir, 'config.json.tmp'), join(dir, 'config.json'))
+    await until(() => seen.length > 0)
+  })
+
   it('stops telling when it is ended', async () => {
     const seen: unknown[] = []
     const subscribe = createTopics({ context, debounceMs: 30, relookMs: 100 })
@@ -207,5 +221,28 @@ describe('the topic of usage', () => {
     expect(seen).toEqual([{ data: { readings: [] }, cursor: undefined }])
     for (const stop of stops.splice(0)) stop()
     expect(stopped).toBe(1)
+  })
+})
+
+describe('the topic of the brain', () => {
+  it('reaches the follower of the brain, and its stop ends the subscription', () => {
+    let left = 0
+    context.brain = {
+      subscribe(push) {
+        push({ began: true })
+        return () => {
+          left += 1
+        }
+      },
+      stop: () => undefined,
+    }
+    const seen = subscribed('brain')
+    expect(seen).toEqual([{ data: { began: true }, cursor: undefined }])
+    for (const stop of stops.splice(0)) stop()
+    expect(left).toBe(1)
+  })
+
+  it('says nothing when the host does not follow the brain', () => {
+    expect(subscribed('brain')).toEqual([])
   })
 })

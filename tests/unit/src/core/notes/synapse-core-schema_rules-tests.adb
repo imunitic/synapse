@@ -346,6 +346,47 @@ package body Synapse.Core.Schema_Rules.Tests is
       Assert (S.Message_Present, "the message");
    end Per_Item_Keys_Are_Not_The_Rule;
 
+   procedure Patterns_Are_A_Rule_Of_Their_Own (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  A check whose patterns end with Last.
+      function Check (Last : String) return Value
+      is (Json_Of
+            ("{""checks"": [{""name"": ""X"", ""fails_when"": ["
+             & "[{""variable"": ""note""}, " & Last & ", {""variable"":"
+             & " ""x""}]], ""on"": ""create"", ""message"": ""m""}]}"));
+
+      S : constant Entry_Shape :=
+        Shape_Of
+          (Element (Member_Value (Check ("""status"""), "checks"), 1));
+   begin
+      Assert
+        (S.Is_Rule and then To_String (S.Key) = Patterns_Key,
+         "`on` is not the rule");
+      Assert (Has_Patterns (S), "a list of patterns");
+      Assert
+        (not Has_Patterns (Shape_Of (Json_Of ("{""eq"": [1, 1]}"))),
+         "a JsonLogic rule");
+      Assert
+        (not Needs_Blocks (Check ("""status""")), "a property reads no body");
+      Assert
+        (Needs_Blocks (Check ("{""name"": ""blocks""}")), "blocks are read");
+      Assert
+        (Needs_Blocks (Check ("{""name"": ""sections""}")),
+         "sections are read");
+      --  What would be a path in JsonLogic is none here.
+      declare
+         Schema : constant Value :=
+           Json_Of
+             ("{""checks"": [{""fails_when"": [{""var"": ""id_is_unique""},"
+              & " {""var"": ""vocabularies.tags""}]}]}");
+      begin
+         Assert
+           (Needed_Vocabulary_Stems (Schema)'Length = 0, "no vocabulary");
+         Assert (not Needs_Identity_Scan (Schema), "no scan");
+      end;
+   end Patterns_Are_A_Rule_Of_Their_Own;
+
    procedure A_Var_Prefix_Matches_Whole_Segments
      (T : in out Test_Cases_Class)
    is
@@ -533,6 +574,9 @@ package body Synapse.Core.Schema_Rules.Tests is
       Register_Routine
         (T, Per_Item_Keys_Are_Not_The_Rule'Access,
          "Per-item keys are not the rule");
+      Register_Routine
+        (T, Patterns_Are_A_Rule_Of_Their_Own'Access,
+         "Patterns are a rule of their own");
       Register_Routine
         (T, A_Var_Prefix_Matches_Whole_Segments'Access,
          "A var prefix matches whole segments");

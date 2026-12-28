@@ -32,15 +32,18 @@ package body Synapse.Commands.Configure is
 
    Help_Text : constant String :=
      Usage_Text & LF
-     & "Installs Synapse for a harness: its skills and commands, and its hooks, "
-     & "which" & LF
-     & "run the synapse-hook beside this program. A hooks file that holds more "
-     & "than" & LF
-     & "Synapse's own is merged into, and a copy is kept beside it as .bak." & LF
-     & "A synapse.conf is made from its template when there is none." & LF & LF
+     & "Installs Synapse for a harness: its skills, and its hooks, which run the"
+     & LF
+     & "synapse-hook beside this program. A hooks file that holds more than "
+     & "Synapse's" & LF
+     & "own is merged into, and a copy is kept beside it as .bak. A synapse.conf "
+     & "is" & LF
+     & "made from its template when there is none." & LF & LF
+     & "For claude and opencode, the files that the .synapse-managed.json of the"
+     & LF
+     & "harness's command folder names are removed, with that file." & LF & LF
      & "Environment:" & LF
-     & "  SYNAPSE_CONTENT_ROOT  the folder that holds skills/, commands/, "
-     & "harness/ and" & LF
+     & "  SYNAPSE_CONTENT_ROOT  the folder that holds skills/, harness/ and" & LF
      & "                        synapse.conf.template; the folder above this "
      & "program's" & LF
      & "                        own when not set" & LF;
@@ -134,11 +137,11 @@ package body Synapse.Commands.Configure is
       end if;
    end Backup_If_Exists;
 
-   --  The names of the directories, or of the files that end in Suffix,
-   --  directly in Directory, sorted.
+   --  The names of the directories, or of the files, directly in Directory,
+   --  sorted.
    function Entries
-     (Directory : String; Wanted : Ada.Directories.File_Kind;
-      Suffix : String := "") return Lists.Vector
+     (Directory : String; Wanted : Ada.Directories.File_Kind)
+      return Lists.Vector
    is
       Names  : Synapse.Core.Text_Lists.Sets.Set;
       Result : Lists.Vector;
@@ -159,11 +162,7 @@ package body Synapse.Commands.Configure is
          declare
             Name : constant String := Ada.Directories.Simple_Name (Item);
          begin
-            if Name not in "." | ".."
-              and then Name'Length >= Suffix'Length
-              and then Name (Name'Last - Suffix'Length + 1 .. Name'Last) =
-                       Suffix
-            then
+            if Name not in "." | ".." then
                Names.Include (Name);
             end if;
          end;
@@ -265,18 +264,21 @@ package body Synapse.Commands.Configure is
       return Names;
    end Copy_Skills;
 
-   function Copy_Commands (From, Folder : String) return Lists.Vector is
-      Names : constant Lists.Vector :=
-        Entries (From, Ada.Directories.Ordinary_File, ".md");
+   --  Removes the files that the manifest of the command folder Folder names,
+   --  and the manifest. Everything else stays, and a folder with no manifest is
+   --  not touched.
+   procedure Remove_Commands (Folder : String) is
    begin
-      Ada.Directories.Create_Path (Folder);
-      for Name of Names loop
-         Ada.Directories.Copy_File
-           (From & "/" & To_String (Name), Folder & "/" & To_String (Name),
-            "mode=overwrite");
+      if not Is_File (Folder & "/" & Manifest) then
+         return;
+      end if;
+      for Name of Listed (Folder) loop
+         if Is_File (Folder & "/" & To_String (Name)) then
+            Ada.Directories.Delete_File (Folder & "/" & To_String (Name));
+         end if;
       end loop;
-      return Names;
-   end Copy_Commands;
+      Ada.Directories.Delete_File (Folder & "/" & Manifest);
+   end Remove_Commands;
 
    -------------------------------------------------------------------------
    --  JSON
@@ -665,16 +667,10 @@ package body Synapse.Commands.Configure is
       Text     : constant String := Claude_Settings (From, Settings);
       Skills   : constant Lists.Vector :=
         Copy_Skills (Root_Of (From) & "/skills", Folder & "/skills");
-      Commands : Lists.Vector;
    begin
       Prune (Folder & "/skills", Skills);
-      Commands :=
-        Copy_Commands (Root_Of (From) & "/commands", Folder & "/commands");
-      Prune (Folder & "/commands", Commands);
-      Say
-        (Env,
-         "installed " & Count (Skills) & " skills, " & Count (Commands)
-         & " commands to ~/.claude" & LF);
+      Remove_Commands (Folder & "/commands");
+      Say (Env, "installed " & Count (Skills) & " skills to ~/.claude" & LF);
       Backup_If_Exists (Settings);
       Write_Text (Settings, Text);
       Say (Env, "configured " & Settings & LF & LF);
@@ -705,15 +701,12 @@ package body Synapse.Commands.Configure is
       Say (Env, "configured " & Hooks_File & LF);
 
       declare
-         Shared : Lists.Vector :=
+         Skills : constant Lists.Vector :=
            Copy_Skills (Root_Of (From) & "/skills", Folder);
-         Own    : constant Lists.Vector :=
-           Copy_Skills (Root_Of (From) & "/harness/codex/skills", Folder);
       begin
-         Shared.Append_Vector (Own);
-         Prune (Folder, Shared);
+         Prune (Folder, Skills);
          Say
-           (Env, "installed " & Count (Shared) & " skills to " & Folder & LF);
+           (Env, "installed " & Count (Skills) & " skills to " & Folder & LF);
       end;
       Say
         (Env,
@@ -746,25 +739,16 @@ package body Synapse.Commands.Configure is
       end;
       Say (Env, "installed " & Folder & "/plugin/synapse.js" & LF);
 
-      --  A model is shown skills and not commands, so the instructions the
-      --  commands carry are installed as skills as well, the same ones Codex
-      --  gets.
       declare
-         Skills   : Lists.Vector :=
+         Skills : constant Lists.Vector :=
            Copy_Skills (Root_Of (From) & "/skills", Folder & "/skill");
-         Own      : constant Lists.Vector :=
-           Copy_Skills
-             (Root_Of (From) & "/harness/codex/skills", Folder & "/skill");
-         Commands : constant Lists.Vector :=
-           Copy_Commands (Root_Of (From) & "/commands", Folder & "/command");
       begin
-         Skills.Append_Vector (Own);
          Prune (Folder & "/skill", Skills);
-         Prune (Folder & "/command", Commands);
+         Remove_Commands (Folder & "/command");
          Say
            (Env,
-            "installed " & Count (Skills) & " skills, " & Count (Commands)
-            & " commands to ~/.config/opencode" & LF);
+            "installed " & Count (Skills) & " skills to ~/.config/opencode"
+            & LF);
       end;
       Say
         (Env,

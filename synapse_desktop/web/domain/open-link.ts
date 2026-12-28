@@ -11,6 +11,7 @@ import { headingPath, noteOutline } from './outline.ts'
 import { listSchemas, schemaRoles } from './schemas.ts'
 import { listReports, listViews } from './views.ts'
 
+// What a link leads to: a page to show, or a problem to tell.
 export type LinkOutcome =
   | {
       kind: 'show'
@@ -125,6 +126,7 @@ function find(transport: Transport, target: LinkTarget): Promise<LinkOutcome> {
   }
 }
 
+// Works out what a link leads to. It does not throw.
 export async function resolveAppLink(transport: Transport, link: string): Promise<LinkOutcome> {
   const read = readAppLink(link)
   if (!read.ok) return problem(`The app does not understand this link: ${read.problem}`)

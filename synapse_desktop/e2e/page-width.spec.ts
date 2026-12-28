@@ -100,7 +100,7 @@ const FULL: Record<string, (page: Page) => Promise<void>> = {
   },
   Home: async (page) => {
     await page.goto('/')
-    await expect(page.getByRole('region', { name: 'Pipelines' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Discussing' })).toBeVisible()
   },
   'a settings page': (page) => openSettings(page),
   'the new note page': async (page) => {

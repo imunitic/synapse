@@ -1,5 +1,6 @@
 // An in-memory Transport for tests: files by path, and the runs that answer.
 
+import type { BrainMessage } from '../../shared/brain.ts'
 import type {
   AppConfig,
   AppPaths,
@@ -12,6 +13,7 @@ import type {
 } from '../../shared/transport.ts'
 import type { UsageEvent } from '../../shared/usage.ts'
 
+// What the fake transport of the tests serves.
 export interface FakeWorld {
   files: Record<string, string>
   paths: AppPaths
@@ -30,21 +32,24 @@ export interface FakeWorld {
 }
 
 // The fake, with what a test reads of it: the runs that were stopped, and ways to publish a line
-// to the watchers of a run and a usage event to the watchers of usage.
+// to the watchers of a run, a usage event to those of usage and a message to those of the brain.
 export interface FakeTransport extends Transport {
   stoppedRuns: string[]
   emitRunLine(run: string, line: string): void
   publishUsage(event: UsageEvent): void
+  publishBrain(message: BrainMessage): void
 }
 
 function unavailable(): never {
   throw new Error('not used by the tests')
 }
 
+// A Transport over `world` that records what is asked of it.
 export function fakeTransport(world: FakeWorld): FakeTransport {
   const stoppedRuns: string[] = []
   const watchers = new Map<string, Set<(line: string) => void>>()
   const usageWatchers = new Set<(event: UsageEvent) => void>()
+  const brainWatchers = new Set<(message: BrainMessage) => void>()
   let usage = world.usage
   const paths = Object.keys(world.files)
 
@@ -74,6 +79,14 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
       usageWatchers.add(onEvent)
       if (usage !== undefined) onEvent(usage)
       return () => usageWatchers.delete(onEvent)
+    },
+    publishBrain(message) {
+      for (const onMessage of brainWatchers) onMessage(message)
+    },
+    watchBrain(onMessage) {
+      brainWatchers.add(onMessage)
+      onMessage({ began: true })
+      return () => brainWatchers.delete(onMessage)
     },
     stopAgentRun(run) {
       stoppedRuns.push(run)
@@ -126,6 +139,7 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     diffChanges: unavailable,
     listCommits: unavailable,
     commitChanges: unavailable,
+    listBranches: unavailable,
     readChangedFile: unavailable,
     openChangedFile: unavailable,
     codeStates: unavailable,

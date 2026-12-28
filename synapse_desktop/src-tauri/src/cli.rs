@@ -33,6 +33,7 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "import",
         ],
         CliBinary::Synapse => &[
+            "brain",
             "callers",
             "config",
             "index",
@@ -375,6 +376,51 @@ fn refuse_schema(args: &[String]) -> Option<String> {
     }
 }
 
+/// The id of an entry of the brain: its letter, a hyphen and 8 lower-case hex digits.
+fn is_brain_id(text: &str, letter: char) -> bool {
+    text.strip_prefix(letter)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|digits| {
+            digits.len() == 8
+                && digits
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
+/// A time in UTC, such as `2026-01-31T09:00:00Z`.
+fn is_utc_time(text: &str) -> bool {
+    let shape = b"0000-00-00T00:00:00Z";
+    text.len() == shape.len()
+        && text.bytes().zip(shape).all(|(b, s)| match s {
+            b'0' => b.is_ascii_digit(),
+            _ => b == *s,
+        })
+}
+
+/// Five forms and nothing else of `synapse brain`: `brain list --format json`,
+/// `brain log --since <time> --format json`, `brain pin <fragment>`, `brain unpin <fragment>`
+/// and `brain forget <fragment, intention or experience>`.
+fn refuse_brain(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let fits = match words.as_slice() {
+        ["brain", "list", "--format", "json"] => true,
+        ["brain", "log", "--since", time, "--format", "json"] => is_utc_time(time),
+        ["brain", "pin" | "unpin", id] => is_brain_id(id, 'f'),
+        ["brain", "forget", id] => ['f', 'e', 'i'].iter().any(|&kind| is_brain_id(id, kind)),
+        _ => false,
+    };
+    if fits {
+        None
+    } else {
+        Some(
+            "brain takes only list with --format json, log with --since <time> and --format json, \
+             or pin, unpin or forget with an id"
+                .into(),
+        )
+    }
+}
+
 /// The reason the call is refused, or none when it may run.
 pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     let Some(subcommand) = args.first() else {
@@ -402,6 +448,7 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
         };
     }
     match subcommand.as_str() {
+        "brain" => refuse_brain(args),
         "projects" => refuse_projects(args),
         "schema" => refuse_schema(args),
         "index" | "callers" => refuse_index(args),
@@ -424,6 +471,7 @@ pub struct CliRun {
 }
 
 impl CliRun {
+    /// A run of `binary` with `args`: no stdin, no variables of its own and no working folder.
     pub fn new(binary: CliBinary, args: &[&str], config: AppConfig) -> CliRun {
         CliRun {
             binary,
@@ -477,6 +525,7 @@ type Run = Pin<Box<dyn Future<Output = Result<CliResult, String>> + Send>>;
 pub struct CliRunner(Arc<dyn Fn(CliRun) -> Run + Send + Sync>);
 
 impl CliRunner {
+    /// A runner that runs each request with `run`.
     pub fn new<F, Fut>(run: F) -> CliRunner
     where
         F: Fn(CliRun) -> Fut + Send + Sync + 'static,
@@ -485,6 +534,8 @@ impl CliRunner {
         CliRunner(Arc::new(move |request| Box::pin(run(request))))
     }
 
+    /// Runs the request. An error says why the program gave no result; an exit code that is not zero is
+    /// in the result.
     pub fn run(&self, request: CliRun) -> Run {
         (self.0)(request)
     }
@@ -635,6 +686,7 @@ type BytesRun = Pin<Box<dyn Future<Output = Result<CliBytes, String>> + Send>>;
 pub struct CliBytesRunner(Arc<dyn Fn(CliRun) -> BytesRun + Send + Sync>);
 
 impl CliBytesRunner {
+    /// A runner that runs each request with `run`.
     pub fn new<F, Fut>(run: F) -> CliBytesRunner
     where
         F: Fn(CliRun) -> Fut + Send + Sync + 'static,
@@ -643,6 +695,7 @@ impl CliBytesRunner {
         CliBytesRunner(Arc::new(move |request| Box::pin(run(request))))
     }
 
+    /// Runs the request, keeping the output as bytes.
     pub fn run(&self, request: CliRun) -> BytesRun {
         (self.0)(request)
     }

@@ -38,6 +38,7 @@ pub fn iso_millis(ms: i64) -> String {
     )
 }
 
+/// The time as an ISO 8601 text in UTC with milliseconds.
 pub fn iso_of(time: SystemTime) -> String {
     iso_millis(millis(time))
 }

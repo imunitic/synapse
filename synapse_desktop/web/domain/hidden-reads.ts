@@ -5,6 +5,7 @@ export interface HiddenReads {
   setVisible(visible: boolean): void
 }
 
+// The rule for one page, which starts out showing.
 export function hiddenReads(onShow: () => void): HiddenReads {
   let visible = true
   let changed = false

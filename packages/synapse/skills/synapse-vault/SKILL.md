@@ -1,6 +1,6 @@
 ---
 name: synapse-vault
-description: Synapse Vault is durable memory; only its Index.md is auto-injected. Load before answering from your own reasoning about tooling, a past decision, a convention or a gotcha a previous session may have recorded, and before creating or editing any vault note.
+description: Synapse Vault is durable memory; its notes have to be looked up, and at most Index.md or a few fragments of the brain are auto-injected. Load before answering from your own reasoning about tooling, a past decision, a convention or a gotcha a previous session may have recorded, and before creating or editing any vault note.
 ---
 
 # Synapse Vault: how to read and write it safely
@@ -11,7 +11,7 @@ Every `vault-*` command finds the vault itself (`SYNAPSE_VAULT_DIR`). Pass vault
 
 ## Search before you answer
 
-The SessionStart hook injects only the vault's `Index.md` (the folder layout). Every other note has to be looked up. Search the vault before you answer from your own reasoning about:
+The SessionStart hook injects at most the vault's `Index.md` (the folder layout). In a session with a brain it does not inject `Index.md` either: the instructions then say "There is a brain", and the hooks bring up short fragments and lines that name a note. Every note has to be looked up. Search the vault before you answer from your own reasoning about:
 
 - how a tool behaves, especially an option you have not used before
 - whether a decision was already made, and why
@@ -19,8 +19,9 @@ The SessionStart hook injects only the vault's `Index.md` (the folder layout). E
 - anything you would start with "I think it works like..."
 
 ```
+synapse brain ask <text>                   with a brain: it, the vault and memories of past sessions, each line with its origin
 synapse vault-search-text <query>          full-text, best 10 notes: path, score, matching line ranges
-synapse vault-search --fields <f1,f2,...>  JsonLogic on stdin over frontmatter, tags, content and path
+synapse vault-search --fields <f1,f2,...>  patterns or JsonLogic on stdin
 synapse vault-list                         every note path
 synapse vault-read <path>                  the whole note (there is no partial read)
 synapse vault-doc-map <path>               a note's heading paths, block ids and frontmatter keys
@@ -49,7 +50,7 @@ The first time a reply names a note, give its id and its link side by side: `syn
 
 ## Views and reports
 
-A view is a saved `vault-search`: a JsonLogic rule and the fields each row shows. A report is a named set of views. Use them when the question is already saved, instead of writing the rule again:
+A view is a saved `vault-search`: a list of patterns that picks notes and the fields each row shows. A report is a named set of views. Use them when the question is already saved, instead of writing the rule again:
 
 ```
 synapse vault-search --views              the views: id, shipped or vault, description
@@ -64,20 +65,23 @@ To write a view or a report, put one definition in one `.synapse` file named aft
 
 ```
 View Tasks_Open [Description => "Task notes that are to do or in progress.",
-   Where  => {"and": [{"glob": ["tasks/*", {"var": "path"}]},
-                      {"in": [{"var": "frontmatter.status"}, ["TODO", "IN-PROGRESS"]]}]},
+   Where  => [
+      [:note, folder, "tasks"],
+      [:note, "status", ["TODO", "IN-PROGRESS"]]],
    Sort   => "frontmatter.updated", Order => Descending, Limit => 20,
    Fields => ["frontmatter.title", "frontmatter.status"]];
 
 Report Work [Description => "Open and reviewable tasks."] {
    Open   [View => Tasks_Open];
    Review [Title => "Awaiting review",
-           Where => {"==": [{"var": "frontmatter.status"}, "REVIEW"]},
+           Where => [[:note, folder, "tasks"], [:note, "status", "REVIEW"]],
            Fields => ["frontmatter.title"]];
 }
 ```
 
-- A view needs `Where` (a JSON object) and `Fields` (a JSON array of field paths). `Description`, `Sort`, `Order` (`Ascending` or `Descending`) and `Limit` are optional.
+- A pattern is `[thing, name, value]` or `[operator, value, value]`, and all of them have to fit. `:note` is the note; any other `:name` is a variable that gets its value in the last place of a pattern above. A name without quotes is one Synapse knows (`folder`, `path`, `content`, `sections`, `blocks` and others); one in quotes is a property. A list as the value means one of these. Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `matches`, `glob` and `not`. The same list on stdin is a one-off search: `echo '[[:note, "status", "REVIEW"]]' | synapse vault-search --fields frontmatter.title`.
+- A JSON object is a JsonLogic rule, the older form. Use it only for an `or` across different things.
+- A view needs `Where` and `Fields` (a JSON array of field paths). `Description`, `Sort`, `Order` (`Ascending` or `Descending`) and `Limit` are optional.
 - A report section gives either `View => <id>` or its own `Where` and `Fields`, never both. `Title` is optional.
 - Check a draft before anyone saves it: `synapse vault-check --source - < Draft.synapse` prints each problem as `line:column: message`. Try its rows with `synapse vault-search --view <id> --source - < Draft.synapse`.
 
@@ -122,14 +126,14 @@ When the vault uses the git integration (`SYNAPSE_VAULT_INTEGRATIONS=git`), ever
 
 Search first. If a note already covers the topic, link to it or extend it instead of writing a duplicate.
 
-Create notes with the authoring commands:
+Create notes with the authoring skills:
 
-- `/synapse-note` creates a plain note in a category folder.
-- `/synapse-note --task` creates a tracked task note under `tasks/{project}/`.
-- `/synapse-design-note` creates a design note under `designs/{project}/`.
-- `/synapse-task-note` compiles a `Ready` design note into a task note.
+- `synapse-note` creates a plain note in a category folder.
+- `synapse-note`, asked to track something as a task, creates a tracked task note under `tasks/{project}/`.
+- `synapse-design-note` creates a design note under `designs/{project}/`.
+- `synapse-task-note` compiles a `Ready` design note into a task note.
 
-They pick the folder, the id, the tags and the time. If you must create a note with `vault-write` directly, follow the steps of the matching command exactly. After creating a note, report its id and its link as "Give the link with the name" says.
+They pick the folder, the id, the tags and the time. If you must create a note with `vault-write` directly, follow the steps of the matching skill exactly. After creating a note, report its id and its link as "Give the link with the name" says.
 
 The rules every note follows:
 
@@ -190,9 +194,9 @@ To tag many existing notes at once, decide from the title, the folder and the fr
 
 ## Folders
 
-`Index.md` is the authority on the vault's folders and what each is for. Read it before choosing a folder.
+`Index.md` is the authority on the vault's folders and what each is for. Read it before choosing a folder: with a brain the session start does not inject it, so run `synapse vault-read Index.md` first.
 
-- `designs/` and `tasks/` are fixed. Notes there go into a project subfolder: `designs/{project}/`, `tasks/{project}/`, with `{project}` the project's prefix, the note's `project` value. Only the authoring commands write there.
+- `designs/` and `tasks/` are fixed. Notes there go into a project subfolder: `designs/{project}/`, `tasks/{project}/`, with `{project}` the project's prefix, the note's `project` value. Only the authoring skills write there.
 - Every other top-level folder in `Index.md` is a category a plain note can go in. If nothing fits, use the catch-all folder `Index.md` names (`inbox/` by default).
 - Folders go at most two levels deep (`folder/subfolder`).
 - When you create a new top-level folder, add its section to `Index.md` in the same step.

@@ -15,6 +15,7 @@ with Synapse.Core.Note_Schema;
 
 package Synapse.Core.Note_Check is
 
+   --  The JSON values schemas are given as.
    package JSON renames Synapse.Core.JSON;
 
    --  The first problem a write would be refused for, or valid. Fields are
@@ -28,7 +29,16 @@ package Synapse.Core.Note_Check is
    --  members plus `note`, the note data. An item whose `where` is not
    --  truthy is skipped; the first item the rule fails gives
    --  `Path:line: message`, `line` from the item, or `Path: message` for an
-   --  item without one. The note's blocks and sections are built only when
+   --  item without one.
+   --
+   --  An entry with `fails_when` fails for every way its patterns fit the
+   --  note data, and with `on: create` it runs only when the data's
+   --  `is_create` is true. Each different message is one line of the
+   --  problem: `Path:line: message` with the line of the section or block
+   --  reached last, or the message alone without one. Without a `message:`
+   --  it is `rule failed: ` and the patterns as they are written, cut the
+   --  same way. Patterns that take too long give `the check 'X' takes too
+   --  long`. The note's blocks and sections are built only when
    --  Schema_Rules.Needs_Blocks says the schema reads them.
    function Validate_Note
      (Schema : JSON.Value;
@@ -36,21 +46,25 @@ package Synapse.Core.Note_Check is
       Path   : String;
       Ctx    : Note_Model.Context) return Note_Schema.Check_Result;
 
+   --  One lint that did not hold.
    type Finding is record
       Message : Ada.Strings.Unbounded.Unbounded_String;
       Level   : Note_Schema.Severity;
    end record;
 
+   --  The findings, in the schema's order.
    package Finding_Vectors is new Ada.Containers.Vectors (Positive, Finding);
 
    --  One finding for every `lints:` rule that does not hold, each with its
    --  own severity. A rule of severity `ignore` is not evaluated. A schema
    --  with no `lints:` gives none. The note is linted as an update. `when`,
    --  `for_each` and `where` work as for Validate_Note, except that a
-   --  per-item lint gives one finding for every failing item.
+   --  per-item lint gives one finding for every failing item. A lint with
+   --  `fails_when` gives one for each different message.
    function Lint_Note
      (Schema : JSON.Value; Note, Path : String) return Finding_Vectors.Vector;
 
+   --  A schema id, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The `schema:` field of a note's frontmatter, quoted or not. A list, a

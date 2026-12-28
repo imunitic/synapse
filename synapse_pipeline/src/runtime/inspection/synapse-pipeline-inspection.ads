@@ -66,6 +66,7 @@ with Synapse.Pipeline.States;
 
 package Synapse.Pipeline.Inspection is
 
+   --  The JSON values answers are made of.
    package JSON renames Synapse.Core.JSON;
 
    Max_Request_Bytes  : constant := 4096;
@@ -92,6 +93,7 @@ package Synapse.Pipeline.Inspection is
       Detail   : JSON.Value;
    end record;
 
+   --  Events in the order they happened.
    package Event_Vectors is new Ada.Containers.Vectors (Positive, Event);
 
    --  Whether the run is waiting for a person, held by one, or waiting for a
@@ -114,6 +116,7 @@ package Synapse.Pipeline.Inspection is
          when Command  => "command",
          when Steps    => "steps");
 
+   --  What the run waits for, or that it works.
    type Attention is record
       State  : Attention_State := Absent;
 
@@ -194,6 +197,7 @@ package Synapse.Pipeline.Inspection is
       Ended        : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  An event as `events` and `events.jsonl` give it.
    function Event_JSON (Item : Event) return JSON.Value;
 
    --  The run in brief.

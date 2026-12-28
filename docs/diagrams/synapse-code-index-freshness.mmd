@@ -1,0 +1,23 @@
+---
+title: Code index — when a refresh runs
+---
+sequenceDiagram
+    participant H as harness
+    participant K as synapse-hook
+    participant W as work directory
+    participant S as synapse index refresh
+
+    H->>K: session starts
+    alt there is an index
+        K->>S: run and wait
+        S->>W: write index and stamp
+        K-->>H: area map
+    else no index yet
+        K--)S: start detached
+        K-->>H: the index is being built
+    end
+    H->>K: prompt
+    K->>W: compare branch and commit with the stamp
+    opt they differ
+        K--)S: start detached
+    end

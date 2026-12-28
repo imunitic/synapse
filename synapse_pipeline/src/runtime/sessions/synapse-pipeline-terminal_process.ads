@@ -15,6 +15,7 @@ package Synapse.Pipeline.Terminal_Process is
    --  What the system calls a program that was started.
    type Handle is new Long_Integer;
 
+   --  The program started, or why it could not be.
    type Launch (Started : Boolean := False) is record
       case Started is
          when True  => Id      : Handle;
@@ -22,6 +23,7 @@ package Synapse.Pipeline.Terminal_Process is
       end case;
    end record;
 
+   --  Whether a program is still running, or how it ended.
    type Progress (Running : Boolean := True) is record
       case Running is
          when True  => null;
@@ -29,6 +31,7 @@ package Synapse.Pipeline.Terminal_Process is
       end case;
    end record;
 
+   --  The port to the terminal programs run on.
    type Terminal is limited interface;
 
    --  Starts the program of Request with its arguments, in its directory and

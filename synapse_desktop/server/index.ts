@@ -8,8 +8,10 @@ import { ports } from '../shared/ports.ts'
 import { runCli, runCliBytes } from './cli.ts'
 import { contentRootToSet } from './inject.ts'
 import { configFile } from './config-store.ts'
-import { attachBus, GATEWAY_MAX_MESSAGE_BYTES, nodeCapabilities } from './bus.ts'
+import { systemBrainFollower } from './brain.ts'
+import { attachBus, GATEWAY_MAX_MESSAGE_BYTES, LOCAL_USER, nodeCapabilities } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
+import { agentRunsEnvironment, handleAgentRuns, newAgentRunsToken } from './agent-runs.ts'
 import { runAgent } from './generate.ts'
 import { createLinkHub, handleLinks, linksEnvironment, newLinksToken } from './links.ts'
 import { createModelStore, modelCacheFile } from './model-store.ts'
@@ -18,7 +20,8 @@ import { createNoteRuns } from './note-runs.ts'
 import { systemOpener } from './open-file.ts'
 import { askLoginShell } from './doctor.ts'
 import { createRunStarter } from './runs.ts'
-import { defaultPlan, sessionsRoot, spawnPty } from './terminal.ts'
+import { planSession } from './inject.ts'
+import { defaultPlan, injectDeps, sessionsRoot, spawnPty } from './terminal.ts'
 import { createSessions } from './terminal-sessions.ts'
 import { requireSupportedHostMode } from './host-mode.ts'
 import { privateBackendOrigin } from './private-backend-origin.ts'
@@ -41,6 +44,8 @@ const token = suppliedToken ? suppliedToken : randomBytes(24).toString('hex')
 // The links of the host's terminals, for the page; their token only sends a link.
 const links = createLinkHub()
 const linksToken = newLinksToken()
+// What a tab hands an agent's interactive run over with; its token only starts such a run.
+const runsToken = newAgentRunsToken()
 
 const policy = {
   allowedHosts: new Set([
@@ -72,14 +77,16 @@ const context = {
     askLoginShell(process.env),
   ),
   noteRuns: createNoteRuns(),
-  noteSession: createNoteSession((harness) => defaultPlan(environment)(harness)),
+  noteSession: createNoteSession((harness) => planSession(harness, injectDeps(environment))),
   usage,
   links,
+  brain: systemBrainFollower(environment, configFile(environment)),
 }
 
-// Everything but the bus, the terminals and the links of the terminals is refused.
+// Everything but the bus, the terminals, and the links and runs of the terminals is refused.
 const server = createServer((req, res) => {
   if (handleLinks(req, res, links, linksToken)) return
+  if (handleAgentRuns(req, res, agentRuns)) return
   res.writeHead(404, { 'content-type': 'text/plain' })
   res.end('not found')
 })
@@ -92,9 +99,17 @@ const sessions = createSessions({
   maxTerminals: 8,
   sessionsRoot: sessionsRoot(environment),
   terminalEnvironment: linksEnvironment(SERVER_PORT, linksToken),
+  tabEnvironment: agentRunsEnvironment(SERVER_PORT, runsToken),
   // A harness that just ended has likely changed its usage.
   onExit: usage.nudge,
 })
+const agentRuns = {
+  sessions,
+  owner: LOCAL_USER,
+  token: runsToken,
+  environment,
+  configFile: context.configFile,
+}
 // A private user container also tells the page which release it runs.
 const release = hostRelease(process.env)
 attachBus(server, {
@@ -117,10 +132,12 @@ server.listen(SERVER_PORT, bindAddress, () => {
 const SESSION_GRACE_MS = 2000
 const SHUTDOWN_LIMIT_MS = 3000
 
-// Stopping the host ends everything it started: the runs it started and every terminal session.
+// Stopping the host ends everything it started: the runs it started, every terminal session and
+// the command that follows the brain.
 async function shutdown(): Promise<void> {
   setTimeout(() => process.exit(0), SHUTDOWN_LIMIT_MS).unref()
   context.runs.stopAll()
+  context.brain.stop()
   await sessions.shutdown(SESSION_GRACE_MS)
   server.close()
   process.exit(0)

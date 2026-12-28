@@ -15,6 +15,7 @@ import { codexHistory } from './codex.ts'
 import { opencodeHistory } from './opencode.ts'
 import { MAX_SESSIONS, MAX_WORKSPACES } from './order.ts'
 
+// What one harness remembers of the folders and sessions it was used in.
 export interface HarnessHistory {
   readonly harness: Harness
   // The folders the harness already works in, most recently used first. A folder it
@@ -26,6 +27,7 @@ export interface HarnessHistory {
   sessions(): Promise<PastSession[]>
 }
 
+// The history of every harness.
 export function histories(environment: Environment): HarnessHistory[] {
   return [claudeHistory(environment), codexHistory(environment), opencodeHistory(environment)]
 }
@@ -36,6 +38,7 @@ async function present(found: readonly Workspace[]): Promise<Workspace[]> {
   return found.filter((_, i) => checks[i] === true).slice(0, MAX_WORKSPACES)
 }
 
+// The folders of each harness that are there now; a harness that cannot be read gives none.
 export async function listWorkspaces(all: readonly HarnessHistory[]): Promise<Workspaces> {
   const result: Workspaces = { Claude: [], Codex: [], Opencode: [] }
   await Promise.all(
@@ -52,6 +55,7 @@ async function resumable(found: readonly PastSession[]): Promise<PastSession[]> 
   return found.filter((_, i) => checks[i] === true).slice(0, MAX_SESSIONS)
 }
 
+// The sessions of each harness that can be resumed; a harness that cannot be read gives none.
 export async function listSessions(all: readonly HarnessHistory[]): Promise<PastSessions> {
   const result: PastSessions = { Claude: [], Codex: [], Opencode: [] }
   await Promise.all(

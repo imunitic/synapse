@@ -13,6 +13,7 @@ with Synapse.Core.Regex_Lite;
 
 package Synapse.Core.Schema_Pattern with SPARK_Mode is
 
+   --  What is wrong with a pattern's syntax.
    type Fault is
      (None,
       Invalid_Escape,

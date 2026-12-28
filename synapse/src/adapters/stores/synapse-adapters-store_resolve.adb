@@ -2,6 +2,7 @@ with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 
 with Synapse.Adapters.Conf_Files;
+with Synapse.Adapters.Git_Sync;
 
 package body Synapse.Adapters.Store_Resolve is
 
@@ -106,9 +107,22 @@ package body Synapse.Adapters.Store_Resolve is
      (Git_Capabilities.Git_Renamer, Git_Renamer_Access);
    procedure Free is new Ada.Unchecked_Deallocation
      (Git_Capabilities.Git_Deleter, Git_Deleter_Access);
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Dir_Lock.Lock, Lock_Access);
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Only_Note.Only_Store, Only_Store_Access);
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Only_Note.Only_Renamer, Only_Renamer_Access);
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Only_Note.Only_Deleter, Only_Deleter_Access);
 
    overriding procedure Finalize (S : in out Stack) is
    begin
+      Free (S.Only_Store);
+      Free (S.Only_Mover);
+      Free (S.Only_Remover);
+      S.Only := Null_Unbounded_String;
       Free (S.Git_Mover);
       Free (S.Git_Remover);
       Free (S.Mover);
@@ -117,6 +131,8 @@ package body Synapse.Adapters.Store_Resolve is
       Free (S.Git);
       Free (S.Validation);
       Free (S.Disk);
+      --  This gives it back.
+      Free (S.Lock);
       Free (S.Runner);
       Free (S.Clock);
    end Finalize;
@@ -159,24 +175,69 @@ package body Synapse.Adapters.Store_Resolve is
 
       if Parse_Results.Value (Parsed).Contains (To_Unbounded_String ("git"))
       then
+         S.Lock        := new Dir_Lock.Lock;
          S.Git         :=
            new Git_Store.Git_Store'
              (Git_Store.Create
                 (Inner => S.Validation, Runner => S.Runner, Vault => Vault,
                  Push_Every => Conf_Files.Push_Every (Vars.all),
-                 Spawner    => Spawner));
+                 Spawner    => Spawner,
+                 Lock       => S.Lock));
          S.Git_Mover   :=
            new Git_Capabilities.Git_Renamer'
-             (Git_Capabilities.Create (S.Mover, S.Runner, Vault));
+             (Git_Capabilities.Create (S.Mover, S.Runner, Vault, S.Lock));
          S.Git_Remover :=
            new Git_Capabilities.Git_Deleter'
-             (Git_Capabilities.Create (S.Remover, S.Runner, Vault));
+             (Git_Capabilities.Create (S.Remover, S.Runner, Vault, S.Lock));
       end if;
+
+      --  The environment only, never the configuration files: the restriction
+      --  belongs to the process that was given it.
+      declare
+         Only : constant Ports.Variables.Maybe_Value :=
+           Vars.Get (Only_Note.Variable);
+      begin
+         if Only.Found and then Length (Only.Value) > 0 then
+            S.Only := Only.Value;
+            declare
+               Note : constant String := To_String (S.Only);
+               --  The layers under the restriction.
+               Under_Store   : constant access Port.Store'Class := Store (S);
+               Under_Renamer : constant access Ports.Renamer.Renamer'Class :=
+                 Renamer (S);
+               Under_Deleter : constant access Ports.Deleter.Deleter'Class :=
+                 Deleter (S);
+            begin
+               S.Only_Store   :=
+                 new Only_Note.Only_Store'
+                   (Only_Note.Create (Under_Store, Note));
+               S.Only_Mover   :=
+                 new Only_Note.Only_Renamer'
+                   (Only_Note.Create (Under_Renamer, Vault, Note));
+               S.Only_Remover :=
+                 new Only_Note.Only_Deleter'
+                   (Only_Note.Create (Under_Deleter, Note));
+            end;
+         end if;
+      end;
    end Resolve;
 
+   procedure Hold (S : in out Stack; Vault : String; Busy : out Boolean) is
+   begin
+      Busy := False;
+      if S.Lock /= null then
+         Git_Sync.Acquire_For_Change (S.Runner.all, Vault, S.Lock.all, Busy);
+      end if;
+   end Hold;
+
    function Store (S : in out Stack) return not null access Port.Store'Class is
-     (if S.Git /= null then Port.Store'Class (S.Git.all)'Access
+     (if S.Only_Store /= null then
+        Port.Store'Class (S.Only_Store.all)'Access
+      elsif S.Git /= null then Port.Store'Class (S.Git.all)'Access
       else Port.Store'Class (S.Validation.all)'Access);
+
+   function Refusal (S : Stack) return String is
+     (Only_Note.Refusal (To_String (S.Only)));
 
    function Link_Graph
      (S : in out Stack)
@@ -185,13 +246,17 @@ package body Synapse.Adapters.Store_Resolve is
 
    function Renamer
      (S : in out Stack) return not null access Ports.Renamer.Renamer'Class is
-     (if S.Git_Mover /= null then
+     (if S.Only_Mover /= null then
+        Ports.Renamer.Renamer'Class (S.Only_Mover.all)'Access
+      elsif S.Git_Mover /= null then
         Ports.Renamer.Renamer'Class (S.Git_Mover.all)'Access
       else Ports.Renamer.Renamer'Class (S.Mover.all)'Access);
 
    function Deleter
      (S : in out Stack) return not null access Ports.Deleter.Deleter'Class is
-     (if S.Git_Remover /= null then
+     (if S.Only_Remover /= null then
+        Ports.Deleter.Deleter'Class (S.Only_Remover.all)'Access
+      elsif S.Git_Remover /= null then
         Ports.Deleter.Deleter'Class (S.Git_Remover.all)'Access
       else Ports.Deleter.Deleter'Class (S.Remover.all)'Access);
 

@@ -9,6 +9,7 @@ with Synapse.Core.Options;
 
 package Synapse.Core.Language.Source_Errors is
 
+   --  One problem and its place.
    type Source_Error is record
       Message : Ada.Strings.Unbounded.Unbounded_String;
       Line    : Positive := 1;
@@ -21,6 +22,7 @@ package Synapse.Core.Language.Source_Errors is
    --  option from one package is the type another expects.
    package Error_Options is new Synapse.Core.Options (Source_Error);
 
+   --  A source error with no file.
    function Make
      (Message : String; Line, Column : Positive) return Source_Error;
 

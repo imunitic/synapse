@@ -7,10 +7,13 @@ with Synapse.Ports.Process_Runner;
 
 package Synapse.Adapters.System_Process is
 
+   --  The port this runner implements.
    package Port renames Synapse.Ports.Process_Runner;
 
+   --  A runner that starts real processes.
    type System_Runner is limited new Port.Runner with null record;
 
+   --  Runs Program with Args and waits for it, as the port describes.
    overriding
    function Run
      (R       : in out System_Runner;

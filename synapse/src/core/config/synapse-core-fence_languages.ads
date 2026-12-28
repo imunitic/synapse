@@ -11,11 +11,13 @@ package Synapse.Core.Fence_Languages is
 
    use Ada.Strings.Unbounded;
 
+   --  One extension, with its dot, and the fence language it gets.
    type Entry_Type is record
       Extension : Unbounded_String;
       Language  : Unbounded_String;
    end record;
 
+   --  The registry's entries.
    package Entry_Vectors is new Ada.Containers.Vectors (Positive, Entry_Type);
 
    --  In file order.

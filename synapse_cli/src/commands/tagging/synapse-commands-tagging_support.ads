@@ -10,6 +10,8 @@ with Synapse.Ports.Extractor_Factory;
 --  and where a person's own queries are.
 package Synapse.Commands.Tagging_Support is
 
+   --  How loading a configuration file went: No_Home when there is no home
+   --  directory to look in.
    type Load_Status is (Loaded, No_Home, Unreadable);
 
    --  `synapse-grammars.conf`, found through the configuration tiers and else

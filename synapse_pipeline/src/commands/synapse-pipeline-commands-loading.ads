@@ -19,6 +19,7 @@ package Synapse.Pipeline.Commands.Loading is
       Effort  : Synapse.Core.Optional_Text.Option;
    end record;
 
+   --  What Take_Flag made of an argument.
    type Flag_Status is (Not_A_Flag, Taken, Refused);
 
    --  When Args (I) is one of the three flags, its value is Args (I + 1),

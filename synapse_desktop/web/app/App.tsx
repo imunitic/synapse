@@ -8,6 +8,7 @@ import { Shell } from '../layout/Shell.tsx'
 import { ConnectionNotice, SessionExpiredDialog } from './SessionPrompt.tsx'
 import { GatewayLoginProvider, useGatewayLogin } from './SignOut.tsx'
 
+// The whole app: the shell inside the providers of the settings and of the setup's diagnosis.
 export function App() {
   const login = useGatewayLogin()
   const privateSession = login !== null

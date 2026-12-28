@@ -1,0 +1,83 @@
+---
+title: Synapse code index — refresh and use
+---
+%% Colour carries the kind of step: what a SCRIPT executes, what fires
+%% automatically as a HOOK, and what is DERIVED into the work dir. Subgraphs
+%% carry the phase. No model takes part: everything in the index is computed.
+%% --
+%% Boxes carry NAMES, not descriptions. What each one does lives in
+%% docs/developer/code-index.md. Keep labels to a name plus at most a
+%% three-word role.
+%% --
+%% Separator lines are `%% --`, never a bare `%%`: an empty comment swallows the
+%% following newline, so the next line is parsed glued onto it -- a bare `%%`
+%% directly above `flowchart TB` fails with "Parse error on line 1: %%flowchart".
+flowchart TB
+    classDef script fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef work fill:#e9ecef,stroke:#868e96,color:#1e1e1e
+    classDef hook fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
+
+    subgraph REFRESH["synapse index refresh"]
+        direction TB
+        ENUM["enumerate<br/>tracked and new files"]
+        TAGS["tags cache<br/>changed files only"]
+        REFS["build-refs<br/>reference edges"]
+        KEY["grouping key<br/>folder"]
+        CUT["size budget<br/>8 to 40 files, packed"]
+        SPLIT["flat folders<br/>split by stem"]
+        GATE["gate<br/>merge empty clusters"]
+        TESTS["attach tests"]
+        COVER["coverage check<br/>one cluster per file"]
+        FACTS["words · entry symbols<br/>related · reading set"]
+        ENUM --> TAGS --> REFS --> KEY --> CUT --> SPLIT --> GATE --> TESTS --> COVER --> FACTS
+    end
+
+    subgraph WORK["WORK DIR · ~/.cache/synapse/work/{repo}@{branch}/"]
+        direction LR
+        INDEX["_code_index.json"]
+        TAGSCACHE["_tags_cache.bin"]
+        REFSTSV["_refs.tsv"]
+    end
+
+    subgraph USE["USE"]
+        direction TB
+        START["SessionStart hook<br/>refresh, inject the map"]
+        PROMPT["prompt-context hook<br/>HEAD moved: refresh"]
+        LOOKUP["synapse index lookup"]
+        MAP["synapse index map"]
+        SHOW["synapse index show"]
+        CALLERS["synapse callers"]
+        CLEAN["synapse graph-clean<br/>branch gone upstream"]
+    end
+
+    TAGS -.-> TAGSCACHE
+    REFS -.-> REFSTSV
+    FACTS ==>|"writes"| INDEX
+
+    START -->|"runs and waits"| ENUM
+    PROMPT -.->|"starts, detached"| ENUM
+    INDEX -.->|"read"| START
+    INDEX -.->|"read"| LOOKUP
+    INDEX -.->|"read"| MAP
+    INDEX -.->|"read"| SHOW
+    REFSTSV -.->|"read"| CALLERS
+    CLEAN -.->|"deletes the folder"| INDEX
+
+    class ENUM,TAGS,REFS,KEY,CUT,SPLIT,GATE,TESTS,COVER,FACTS,LOOKUP,MAP,SHOW,CALLERS,CLEAN script
+    class INDEX,TAGSCACHE,REFSTSV work
+    class START,PROMPT hook
+
+    subgraph LEGEND["the colours"]
+        direction LR
+        K3["script"]
+        K4["derived · disposable"]
+        K5["fires automatically"]
+    end
+    class K3 script
+    class K4 work
+    class K5 hook
+
+    style REFRESH fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
+    style WORK fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
+    style USE fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
+    style LEGEND fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4

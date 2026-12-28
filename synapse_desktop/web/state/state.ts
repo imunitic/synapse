@@ -7,9 +7,27 @@ import type { RunPrefill } from '../domain/app-link.ts'
 import { titleOf } from '../domain/notes.ts'
 import { clampIndex } from '../domain/tabs.ts'
 
-export type RailSection = 'definitions' | 'executions' | 'vault' | 'settings'
+// The sections of the rail.
+export type RailSection = 'definitions' | 'executions' | 'vault' | 'brain' | 'docs' | 'settings'
 
+// The kinds of definition that have pages.
 export type DefinitionKind = 'pipeline' | 'system' | 'agent' | 'prompt'
+
+// The terminals, without the ended ones of a run that has a live one: its page shows that one.
+function withoutReplaced(terminals: TerminalSession[]): TerminalSession[] {
+  const live = new Set(
+    terminals.filter((t) => t.kind === 'Pipeline' && t.ended !== true).map((t) => t.executionId),
+  )
+  return terminals.filter(
+    (t) =>
+      !(
+        t.kind === 'Pipeline' &&
+        t.ended === true &&
+        t.executionId !== undefined &&
+        live.has(t.executionId)
+      ),
+  )
+}
 
 // The record without the entry of `key`.
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -36,6 +54,7 @@ export type SettingsSection =
   | 'vault'
   | 'conventions'
   | 'graph'
+  | 'brain'
   | 'environment'
   | 'integrations'
   | 'terminals'
@@ -58,6 +77,11 @@ export const SETTINGS_SECTIONS: readonly {
     about: 'Projects, tags, stopwords and the code graph\u2019s rules',
   },
   { section: 'graph', label: 'Code graph', about: 'Grammars, authoring and staleness checks' },
+  {
+    section: 'brain',
+    label: 'Brain',
+    about: 'What Synapse remembers by itself, and which parts of it run.',
+  },
   { section: 'environment', label: 'Environment', about: 'Variables for what the app runs' },
   {
     section: 'integrations',
@@ -122,6 +146,7 @@ export function isLiveRun(session: TerminalSession): boolean {
   return session.kind === 'Pipeline' && session.ended !== true
 }
 
+// What a tab shows.
 export type Page =
   // The page the app opens on: what needs attention, and where things stand.
   | { kind: 'home' }
@@ -148,11 +173,19 @@ export type Page =
   | { kind: 'schema'; id: string }
   // Writing a new note schema into the vault.
   | { kind: 'new-schema' }
+  // An entry of the brain, by its id; the title is its line in the list when it was opened.
+  | { kind: 'brain-entry'; id: string; title: string }
+  // The map of the brain.
+  | { kind: 'brain-map' }
+  // The documentation, at the page with this repository path; none for its first page. A heading
+  // is the id of the one the page is shown from.
+  | { kind: 'docs'; path?: string; heading?: string }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
   | { kind: 'launch' }
 
+// An open tab.
 export interface Tab {
   id: string
   page: Page
@@ -165,6 +198,7 @@ export interface ChosenFile {
   path: string
 }
 
+// The state of the app's frame: tabs, panels and what each shows.
 export interface ShellState {
   section: RailSection
   panelOpen: boolean
@@ -205,6 +239,8 @@ export interface ShellState {
   // The restarts asked for, by the id of the run. They are kept here, so that a start under way and
   // why one failed outlive the page and the panel that asked.
   restarts: Record<string, Restart>
+  // The entry of the brain that is marked on the map and in the panel, by its address.
+  brainMarked: string | null
 }
 
 // The run dialog of a pipeline, by the pipeline's name. `opening` tells one opening from the next,
@@ -244,6 +280,7 @@ export const initialState: ShellState = {
   runDialog: null,
   runDialogsOpened: 0,
   restarts: {},
+  brainMarked: null,
 }
 
 // The state the app starts in: the home page open.
@@ -253,6 +290,7 @@ export const startState: ShellState = {
   activeId: 'home',
 }
 
+// The changes that can be made to the frame's state.
 export type Action =
   | { type: 'selectSection'; section: RailSection }
   | { type: 'togglePanel' }
@@ -272,6 +310,9 @@ export type Action =
   | { type: 'showChanges'; path?: string }
   | { type: 'selectDefinitionKind'; kind: DefinitionKind }
   | { type: 'openPage'; page: Page }
+  // The rail's button of the documentation: its tab comes to show, with the panel on its table of
+  // contents. Choosing it while both show hides the panel.
+  | { type: 'openDocs' }
   | { type: 'activateTab'; id: string }
   | { type: 'closeTab'; id: string }
   // The records of these runs were deleted: the tabs of their execution pages close.
@@ -295,6 +336,8 @@ export type Action =
     }
   // Sessions the host held when the page began, which are attached to.
   | { type: 'adoptTerminals'; sessions: TerminalInfo[] }
+  // A session the host started by itself, such as an agent's interactive run.
+  | { type: 'announcedTerminal'; session: TerminalInfo }
   | { type: 'selectTerminal'; id: string }
   // The run a pipeline terminal started has this id.
   | { type: 'terminalRun'; id: string; executionId: string }
@@ -327,6 +370,8 @@ export type Action =
   | { type: 'closeRunDialog' }
   // How far the restart of a run has got; with none, there is no restart of it.
   | { type: 'setRestart'; id: string; restart: Restart | null }
+  // An entry of the brain is marked, by its address; with none, the mark is taken away.
+  | { type: 'markBrainEntry'; address: string | null }
 
 // Opens the terminal of an interactive run of a pipeline, in `folder`.
 export function openRunTerminal(
@@ -350,6 +395,7 @@ export function openRunTerminal(
   }
 }
 
+// The id of a page's tab: the same page has the same id, so it opens once.
 export function pageId(page: Page): string {
   switch (page.kind) {
     case 'home':
@@ -378,6 +424,12 @@ export function pageId(page: Page): string {
       return `schema:${page.id}`
     case 'new-schema':
       return 'new-schema'
+    case 'brain-entry':
+      return `brain-entry:${page.id}`
+    case 'brain-map':
+      return 'brain-map'
+    case 'docs':
+      return 'docs'
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -385,6 +437,7 @@ export function pageId(page: Page): string {
   }
 }
 
+// The title on a page's tab.
 export function pageTitle(page: Page): string {
   switch (page.kind) {
     case 'home':
@@ -413,6 +466,12 @@ export function pageTitle(page: Page): string {
       return page.id
     case 'new-schema':
       return 'New schema'
+    case 'brain-entry':
+      return page.title
+    case 'brain-map':
+      return 'Brain'
+    case 'docs':
+      return 'Documentation'
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -434,8 +493,9 @@ export function tabTitle(
 }
 
 // The section of the rail a page belongs to, when it belongs to one: the notes are in the vault,
-// the runs are executions, a definition is a definition of its kind. The pages of the rail's own
-// buttons, above its divider, belong to no section.
+// the map of the brain and an entry of it are in the brain, the runs are executions, a definition is
+// a definition of its kind. The pages of the rail's own buttons, above its divider, belong to no
+// section.
 export function sectionOf(page: Page): { section: RailSection; kind?: DefinitionKind } | null {
   switch (page.kind) {
     case 'note':
@@ -446,6 +506,11 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
     case 'schema':
     case 'new-schema':
       return { section: 'vault' }
+    case 'brain-entry':
+    case 'brain-map':
+      return { section: 'brain' }
+    case 'docs':
+      return { section: 'docs' }
     case 'execution':
       return { section: 'executions' }
     case 'definition':
@@ -566,10 +631,22 @@ function step(state: ShellState, action: Action): ShellState {
 
     case 'openPage': {
       const id = pageId(action.page)
-      const tabs = state.tabs.some((t) => t.id === id)
-        ? state.tabs
-        : [...state.tabs, { id, page: action.page }]
+      // The documentation has one tab, which goes to the page asked for.
+      const moves = action.page.kind === 'docs' && action.page.path !== undefined
+      const tabs = !state.tabs.some((t) => t.id === id)
+        ? [...state.tabs, { id, page: action.page }]
+        : moves
+          ? state.tabs.map((t) => (t.id === id ? { id, page: action.page } : t))
+          : state.tabs
       return { ...state, tabs, activeId: id }
+    }
+
+    case 'openDocs': {
+      if (state.activeId === 'docs' && state.section === 'docs' && state.panelOpen) {
+        return { ...state, panelOpen: false }
+      }
+      const opened = step(state, { type: 'openPage', page: { kind: 'docs' } })
+      return { ...opened, section: 'docs', panelOpen: true }
     }
 
     case 'activateTab':
@@ -650,10 +727,31 @@ function step(state: ShellState, action: Action): ShellState {
           shells.length === 0 || state.tabs.some((t) => t.id === id)
             ? state.tabs
             : [...state.tabs, { id, page: { kind: 'terminals' } }],
-        terminals: [...state.terminals, ...adopted],
+        terminals: withoutReplaced([...state.terminals, ...adopted]),
         activeTerminal: state.activeTerminal ?? shells[0]?.id ?? null,
         terminalsOpened: state.terminalsOpened + adopted.length,
       }
+    }
+
+    case 'announcedTerminal': {
+      const { session } = action
+      if (state.terminals.some((t) => t.id === session.session)) return state
+      const run = session.executionId
+      // A run that goes on again may still have the terminal it ended in, which this one replaces.
+      const terminals = state.terminals.filter(
+        (t) => !(run !== undefined && t.executionId === run && t.ended === true),
+      )
+      const adopted = reduce(
+        { ...state, terminals },
+        { type: 'adoptTerminals', sessions: [session] },
+      )
+      if (run === undefined) return adopted
+      // The run gets a tab, and the page that shows stays what it is.
+      const page: Page = { kind: 'execution', id: run }
+      const id = pageId(page)
+      return adopted.tabs.some((t) => t.id === id)
+        ? adopted
+        : { ...adopted, tabs: [...adopted.tabs, { id, page }] }
     }
 
     case 'terminalRun': {
@@ -853,6 +951,9 @@ function step(state: ShellState, action: Action): ShellState {
             : { ...state.restarts, [action.id]: action.restart },
       }
 
+    case 'markBrainEntry':
+      return { ...state, brainMarked: action.address }
+
     case 'definitionCreated': {
       const opened = reduce(reduce(state, { type: 'closeTab', id: action.closeId }), {
         type: 'openPage',
@@ -903,6 +1004,10 @@ function step(state: ShellState, action: Action): ShellState {
           changesShut: without(state.changesShut, closing.id),
           changesChosen: without(state.changesChosen, closing.id),
         }
+      // The mark is the map's, and goes with it.
+      if (action.id === 'brain-map') {
+        return { ...state, tabs, activeId, sidebarsOpen, brainMarked: null }
+      }
       // Closing the terminals page ends the sessions in it, except an interactive run that is going
       // on: closing the tab is not stopping the run, which stays where it can be shown again.
       if (action.id !== 'terminals') return { ...state, tabs, activeId, sidebarsOpen }

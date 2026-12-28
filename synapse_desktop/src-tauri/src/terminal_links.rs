@@ -146,8 +146,17 @@ fn handle(request: &Request, hub: &LinkHub, token: &str) -> (u16, String) {
     }
 }
 
-/// The request, or the status that refuses it.
-async fn read_request(stream: &mut TcpStream) -> std::io::Result<Result<Request, u16>> {
+/// The line and the headers of a request, and what was read of its body with them.
+pub(crate) struct Head {
+    pub method: String,
+    pub path: String,
+    pub authorization: Option<String>,
+    pub length: usize,
+    pub rest: Vec<u8>,
+}
+
+/// The head of the request on the stream, or the status that refuses it.
+pub(crate) async fn read_head(stream: &mut TcpStream) -> std::io::Result<Result<Head, u16>> {
     let mut data = Vec::new();
     let mut buffer = [0u8; 4096];
     let head_end = loop {
@@ -186,10 +195,27 @@ async fn read_request(stream: &mut TcpStream) -> std::io::Result<Result<Request,
             authorization = Some(value.to_string());
         }
     }
+    Ok(Ok(Head {
+        method,
+        path,
+        authorization,
+        length,
+        rest: data[head_end + 4..].to_vec(),
+    }))
+}
+
+/// The request, or the status that refuses it.
+async fn read_request(stream: &mut TcpStream) -> std::io::Result<Result<Request, u16>> {
+    let head = match read_head(stream).await? {
+        Err(status) => return Ok(Err(status)),
+        Ok(head) => head,
+    };
+    let length = head.length;
     if length > MAX_LINK_LENGTH * 4 {
         return Ok(Err(400));
     }
-    let mut body = data[head_end + 4..].to_vec();
+    let mut body = head.rest;
+    let mut buffer = [0u8; 4096];
     while body.len() < length {
         let read = stream.read(&mut buffer).await?;
         if read == 0 {
@@ -202,9 +228,9 @@ async fn read_request(stream: &mut TcpStream) -> std::io::Result<Result<Request,
         return Ok(Err(400));
     };
     Ok(Ok(Request {
-        method,
-        path,
-        authorization,
+        method: head.method,
+        path: head.path,
+        authorization: head.authorization,
         body,
     }))
 }

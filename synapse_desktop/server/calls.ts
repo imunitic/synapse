@@ -43,6 +43,7 @@ import {
 import {
   changedFile,
   changesSince,
+  branchList,
   commitChanges,
   commitLog,
   folderPosition,
@@ -84,11 +85,14 @@ import {
   stopChildRun,
   type RunStarter,
 } from './runs.ts'
+import type { BrainFollower } from './brain.ts'
 import type { LinkHub } from './links.ts'
 import type { Usage } from './usage.ts'
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024
 
+// What the handlers of the messages work with: the environment and the programs they run, which a
+// test replaces.
 export interface Context {
   environment: Environment
   configFile: string
@@ -109,6 +113,8 @@ export interface Context {
   usage?: Usage
   // The app links from the host's terminals, for the page that subscribed to them last.
   links?: LinkHub
+  // What happens in the brain, published on the `brain` topic. Without it the topic says nothing.
+  brain?: BrainFollower
 }
 
 // The store of a context that was not given one, made once for it.
@@ -141,11 +147,13 @@ function codeIndexesOf(context: Context): CodeIndexes {
 
 // A headless session of a harness for a note of the vault: it runs in the environment
 // the app runs programs in and may write in the vault and where the skills keep their
-// files. The prompt is given when it is run.
+// files. The prompt is given when it is run. With `onlyNote`, `synapse` lets the
+// session write, rename or delete that note of the vault and no other.
 async function noteSessionOf(
   context: Context,
   config: AppConfig,
   { harness, model, effort }: AgentChoice,
+  onlyNote?: string,
 ): Promise<(prompt: string, extra?: NoteSessionExtra) => Promise<CliResult>> {
   const settings = await context.runCli({
     binary: 'synapse',
@@ -159,6 +167,7 @@ async function noteSessionOf(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   )
+  if (onlyNote !== undefined) env.SYNAPSE_VAULT_ONLY_NOTE = onlyNote
   const writable = await existingDirs([
     vault,
     join(context.environment.home, '.config', 'synapse'),
@@ -462,7 +471,7 @@ const handlers: Handlers = {
         const config = await loadConfig(context.configFile, context.environment)
         const choice = choiceOf(request, config)
         const { harness } = choice
-        const session = await noteSessionOf(context, config, choice)
+        const session = await noteSessionOf(context, config, choice, request.path)
         const handle = startRun(request, context)
         try {
           const edit = await editNote(
@@ -621,6 +630,11 @@ const handlers: Handlers = {
   async 'changes.log'({ folder, limit, before, query }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     return commitLog(folder, limit, before, query)
+  },
+
+  async 'changes.branches'({ folder }) {
+    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
+    return branchList(folder)
   },
 
   async 'changes.commit'({ folder, commit, path }) {

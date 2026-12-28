@@ -24,7 +24,7 @@ package body Acceptance.Diagrams_Reference_Tests is
    begin
       Make_Dir (Root (F) & "/docs/diagrams");
       Write_File
-        (Path, Read_File (Checkout & "/docs/synapse/generate-diagrams.sh"));
+        (Path, Read_File (Checkout & "/docs/generate-diagrams.sh"));
       Make_Executable (Path);
       return Path;
    end Generator_Copy;
@@ -241,7 +241,7 @@ package body Acceptance.Diagrams_Reference_Tests is
       R : constant Result :=
         Run
           (F, "bash",
-           Args (Checkout & "/docs/synapse/generate-diagrams.sh", "--check"),
+           Args (Checkout & "/docs/generate-diagrams.sh", "--check"),
            Checkout);
    begin
       Assert_Exit (R, 0, "generate-diagrams --check");

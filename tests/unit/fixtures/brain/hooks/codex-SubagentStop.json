@@ -1,0 +1,14 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "turn_id": "00000000-0000-4000-8000-000000000003",
+  "transcript_path": "/home/user/.codex/sessions/2026/01/01/session.jsonl",
+  "agent_transcript_path": "/home/user/.codex/sessions/2026/01/01/agent.jsonl",
+  "cwd": "/home/user/project",
+  "hook_event_name": "SubagentStop",
+  "model": "gpt-6-luna",
+  "permission_mode": "default",
+  "stop_hook_active": false,
+  "agent_id": "agent-1",
+  "agent_type": "default",
+  "last_assistant_message": "ok"
+}

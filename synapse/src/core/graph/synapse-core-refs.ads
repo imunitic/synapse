@@ -23,6 +23,7 @@ package Synapse.Core.Refs is
 
    use Ada.Strings.Unbounded;
 
+   --  One line of the index, split into its fields.
    type Row is record
       Name : Unbounded_String;
       --  `def` or `ref`.
@@ -41,8 +42,10 @@ package Synapse.Core.Refs is
    function Is_Call (R : Row) return Boolean is
      (To_String (R.Dir) = "ref" and then To_String (R.Kind) = "call");
 
+   --  A row, or none.
    package Maybe_Row_Options is new Synapse.Core.Options (Row);
 
+   --  What Parse_Row returns.
    subtype Maybe_Row is Maybe_Row_Options.Option;
 
    --  A line as a row; none when it has too few fields. A truncated line, from
@@ -51,6 +54,7 @@ package Synapse.Core.Refs is
    --  upstream does not lose text.
    function Parse_Row (Line : String) return Maybe_Row;
 
+   --  Rows in index order.
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
 
    --  A bisection touches a block for each step, so a small one is much
@@ -73,6 +77,7 @@ package Synapse.Core.Refs is
      (Index : in out Ports.Byte_Source.Source'Class;
       Block :        Positive := Default_Block);
 
+   --  How much a sorted index holds.
    type Counts is record
       Tags  : Natural := 0;
       Defs  : Natural := 0;
@@ -82,6 +87,7 @@ package Synapse.Core.Refs is
       Files : Natural := 0;
    end record;
 
+   --  The sorted text of an index with its counts.
    type Sorted_Index is record
       Text  : Unbounded_String;
       Tally : Counts;

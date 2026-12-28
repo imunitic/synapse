@@ -16,10 +16,12 @@ package Synapse.Pipeline.Inspector_Transport is
    --  request at a time.
    type Request_Handler is limited interface;
 
+   --  The answer to one request.
    function Respond
      (H : in out Request_Handler; Request : String) return String
    is abstract;
 
+   --  A place to listen and to ask.
    type Transport is limited interface;
 
    --  Where the run called Id listens, given the directory the program keeps

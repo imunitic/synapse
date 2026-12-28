@@ -5,8 +5,10 @@ import { z } from 'zod'
 import type { ExecutionSummary, RunEvent } from './executions.ts'
 import type { PipelineDescription } from './pipelines.ts'
 
+// How a step stands in a run.
 export type StepState = 'idle' | 'current' | 'interrupted' | 'done' | 'failed'
 
+// The progress of one step.
 export interface StepProgress {
   state: StepState
   // How many times the run has been in the step.
@@ -15,6 +17,7 @@ export interface StepProgress {
   outcome: string | null
 }
 
+// How far a run has come through its pipeline.
 export interface Progress {
   steps: Record<string, StepProgress>
   // How many times each edge was taken, by the edge's index.
@@ -58,6 +61,7 @@ export function withoutContinuedStarts(events: readonly RunEvent[]): RunEvent[] 
 
 type Summary = Pick<ExecutionSummary, 'status' | 'currentStep' | 'failureStep' | 'fired'>
 
+// Works out the progress from the run's events.
 export function progressOf(
   description: PipelineDescription,
   events: readonly RunEvent[],
@@ -140,6 +144,7 @@ export function progressOf(
   }
 }
 
+// One visit of a run to a step.
 export interface Visit {
   n: number
   step: string
@@ -219,6 +224,7 @@ export interface ChildEnding {
   message?: string
 }
 
+// A child run that a pipeline step started.
 export interface ChildRun {
   visit: number
   attempt: number

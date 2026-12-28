@@ -7,6 +7,7 @@ import type { CliResult, Transport } from '../../shared/transport.ts'
 // `role` and `assignment`: the text, whether written inline or taken from a Prompt definition.
 const instructionSchema = z.object({ kind: z.literal('prompt'), text: z.string() }).nullable()
 
+// The text of a step's role or assignment, or where it comes from.
 export type Instruction = z.infer<typeof instructionSchema>
 
 // A definition a step is built from: its system, its agent and the prompts it names.
@@ -52,6 +53,7 @@ const outcomeSchema = z.object({
   data: z.array(inputFieldSchema).nullable().default(null),
 })
 
+// An outcome a step declares.
 export type StepOutcome = z.infer<typeof outcomeSchema>
 
 // The fields a step's result holds in `data`, whatever its outcome.
@@ -60,6 +62,7 @@ const dataDeclarationSchema = z.object({
   checks: z.array(z.unknown()),
 })
 
+// A data field a step declares.
 export type DataDeclaration = z.infer<typeof dataDeclarationSchema>
 
 // The pipelines a step chooses from: the first case whose condition, a JsonLogic rule over the
@@ -111,7 +114,8 @@ const edgeSchema = z.object({
   from: z.string(),
   // A step's name, or End.
   to: z.string(),
-  // A JsonLogic rule over the step's result; null when the edge is unconditional.
+  // A rule over the step's result: patterns as an array, or JsonLogic as an object; null
+  // when the edge is unconditional.
   guard: z.unknown(),
   max_iterations: z.number().nullable(),
   // The data field that has to be lower each time the edge is taken.
@@ -130,6 +134,7 @@ const inputDeclarationSchema = z.object({
   single_text_field: z.string().nullable(),
 })
 
+// An input the pipeline declares.
 export type InputDeclaration = z.infer<typeof inputDeclarationSchema>
 
 const descriptionSchema = z.object({
@@ -153,8 +158,11 @@ const descriptionSchema = z.object({
   }),
 })
 
+// A pipeline as `synapse-pipeline show` describes it.
 export type PipelineDescription = z.infer<typeof descriptionSchema>
+// A step of the pipeline.
 export type PipelineStep = PipelineDescription['steps'][number]
+// An edge between steps.
 export type PipelineEdge = PipelineDescription['edges'][number]
 
 // The description a document holds, or null when it is not one this app knows.
@@ -163,6 +171,7 @@ export function parseDescription(json: unknown): PipelineDescription | null {
   return parsed.success ? parsed.data : null
 }
 
+// Something wrong with a definition, and where.
 export interface Problem {
   severity: 'error' | 'warning'
   file: string | null
@@ -196,20 +205,51 @@ export function parseProblems(text: string): Problem[] {
   return problems
 }
 
-// The outcome a guard tests, for the usual `outcome == Done`; null for any
+const outcomeRuleSchema = z.object({
+  '==': z.tuple([z.object({ var: z.literal('outcome') }), z.string()]),
+})
+
+// The one pattern `[:result, outcome, "Done"]`.
+const outcomePatternSchema = z.tuple([
+  z.tuple([
+    z.object({ variable: z.literal('result') }),
+    z.object({ name: z.literal('outcome') }),
+    z.string(),
+  ]),
+])
+
+// The outcome a guard tests, for the usual `outcome == Done` in either form; null for any
 // other rule and for no guard.
 export function outcomeOf(guard: unknown): string | null {
-  const parsed = z
-    .object({ '==': z.tuple([z.object({ var: z.literal('outcome') }), z.string()]) })
-    .safeParse(guard)
-  return parsed.success ? parsed.data['=='][1] : null
+  const rule = outcomeRuleSchema.safeParse(guard)
+  if (rule.success) return rule.data['=='][1]
+  const patterns = outcomePatternSchema.safeParse(guard)
+  return patterns.success ? patterns.data[0][2] : null
+}
+
+const variableSchema = z.object({ variable: z.string() })
+const nameSchema = z.object({ name: z.string() })
+
+// Patterns as they are written in a file, on one line, from the JSON that `show` gives for them.
+function patternsText(term: unknown): string {
+  if (Array.isArray(term)) return `[${term.map(patternsText).join(', ')}]`
+  if (typeof term === 'boolean') return term ? 'True' : 'False'
+  const variable = variableSchema.safeParse(term)
+  if (variable.success) return `:${variable.data.variable}`
+  const name = nameSchema.safeParse(term)
+  return name.success ? name.data.name : JSON.stringify(term)
+}
+
+// A rule as text: patterns as they are written, JsonLogic as compact JSON.
+export function ruleText(rule: unknown): string {
+  return Array.isArray(rule) ? patternsText(rule) : JSON.stringify(rule)
 }
 
 // A guard as a short label: `Done` for the usual `outcome == Done`, else the
-// rule as compact JSON; null for no guard.
+// rule as text; null for no guard.
 export function guardLabel(guard: unknown): string | null {
   if (guard === null || guard === undefined) return null
-  return outcomeOf(guard) ?? JSON.stringify(guard)
+  return outcomeOf(guard) ?? ruleText(guard)
 }
 
 // One row per case in order, then the else, whose condition is null.
@@ -228,6 +268,7 @@ export function choiceText(choice: PipelineChoice): string {
   ].join(', ')
 }
 
+// A description, or why there is none.
 export type Described =
   { ok: true; description: PipelineDescription } | { ok: false; problems: Problem[] }
 
@@ -269,6 +310,7 @@ const partSchema = z.object({
   text: z.string(),
 })
 
+// One part of a step's prompt.
 export type PromptPart = z.infer<typeof partSchema>
 
 const promptSchema = z.object({
@@ -279,6 +321,7 @@ const promptSchema = z.object({
   parts: z.array(partSchema),
 })
 
+// The prompt of a step, or why there is none.
 export type StepPrompt =
   { ok: true; prompt: string; parts: PromptPart[] } | { ok: false; message: string }
 

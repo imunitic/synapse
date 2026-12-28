@@ -5,13 +5,14 @@
 // and a branch switch in the session's folder do; not polled. Read-only.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Commit } from '../../shared/changes.ts'
+import type { Branch, Commit } from '../../shared/changes.ts'
 import { imageFiles as filesOfImages, type ImageFiles } from '../domain/change-image.ts'
 import { changeSet, type ChangeSet } from '../domain/changes.ts'
 import { parseUnifiedDiff, type FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
 import { chosenRepository, onSessionFoldersChange, sessionFoldersOf } from './session-folders.ts'
 
+// The list of commits of the Git tab.
 export type CommitListState =
   // Nothing with a folder, or the sidebar or the tab is not shown.
   | { status: 'none' }
@@ -31,6 +32,7 @@ export type CommitListState =
       loadingMore: boolean
     }
 
+// The commit that is shown.
 export type CommitViewState =
   | { status: 'none' }
   | { status: 'loading' }
@@ -41,6 +43,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+// Reads the commits of a session's folder and the one that is shown.
 export function useCommits(
   session: string | null,
   shown: boolean,
@@ -53,8 +56,10 @@ export function useCommits(
   readFile: ((path: string) => Promise<FileDiff | null>) | null
   // The versions of a changed image of the commit shown; none while no commit is.
   imageFiles: ImageFiles | null
-  refresh: () => void
+  refresh: () => Promise<void>
   loadMore: () => void
+  // The local branches of the repository the commits are of.
+  loadBranches: () => Promise<Branch[]>
 } {
   const [list, setList] = useState<CommitListState>({ status: 'none' })
   const [view, setView] = useState<CommitViewState>({ status: 'none' })
@@ -194,10 +199,18 @@ export function useCommits(
   )
 
   const refresh = useCallback(() => {
-    void readList(false)
     // A commit does not change, but a page that could not read it tries again.
     if (commit !== null && folder !== null) setTick((n) => n + 1)
+    return readList(false)
   }, [readList, commit, folder])
 
-  return { list, view, readFile, imageFiles, refresh, loadMore }
+  const loadBranches = useCallback(
+    () =>
+      folder === null
+        ? Promise.resolve([])
+        : transport.listBranches(folder).then((answer) => answer.branches),
+    [folder],
+  )
+
+  return { list, view, readFile, imageFiles, refresh, loadMore, loadBranches }
 }

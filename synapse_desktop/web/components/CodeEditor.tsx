@@ -1,3 +1,5 @@
+// The CodeMirror editor that definitions and other texts are written in.
+
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching } from '@codemirror/language'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'

@@ -11,7 +11,7 @@ import unicodePackage from '@xterm/addon-unicode11'
 import headlessPackage from '@xterm/headless'
 import type { TerminalHostStream, TerminalInfo, TerminalStartParams } from '../shared/terminal.ts'
 import { HostError } from '../shared/dispatch.ts'
-import { prepare, type Pty, type TerminalDeps } from './terminal.ts'
+import { prepare, type GivenRun, type Pty, type TerminalDeps } from './terminal.ts'
 import { batchLines, TranscriptTail, type PageQuery } from './transcript-batches.ts'
 import { watchTranscripts, type Watcher } from './transcripts.ts'
 
@@ -29,11 +29,22 @@ const SCROLLBACK_LINES = 100
 // What the screen sent on attach may be, as JSON: well under the gateway's 1 MiB message.
 const MAX_SCREEN_BYTES = 512 * 1024
 
+// The size of a terminal no page has shown yet.
+const UNSHOWN_SIZE = { cols: 120, rows: 32 }
+
 interface Headless {
   write(data: string, done?: () => void): void
   resize(cols: number, rows: number): void
   loadAddon(addon: unknown): void
   unicode: { activeVersion: string }
+  buffer: {
+    active: {
+      length: number
+      getLine(
+        at: number,
+      ): { isWrapped: boolean; translateToString(trimRight: boolean): string } | undefined
+    }
+  }
   dispose(): void
 }
 
@@ -57,6 +68,7 @@ export interface Sink {
   send(session: string, message: TerminalHostStream): void
 }
 
+// What the terminal sessions of a host need.
 export interface SessionsDeps extends TerminalDeps {
   // Runs `action` after `ms` and returns what cancels it. The clock of the 12 hours, injected so
   // that the tests do not wait for it.
@@ -94,8 +106,43 @@ const defaultSchedule = (action: () => void, ms: number): (() => void) => {
   return () => clearTimeout(timer)
 }
 
+// The text of a screen and its scrollback, a wrapped line as one, without the empty lines at its end.
+function textOf(screen: Headless): string {
+  const { active } = screen.buffer
+  let text = ''
+  for (let at = 0; at < active.length; at++) {
+    const line = active.getLine(at)
+    if (line === undefined) continue
+    if (at > 0 && !line.isWrapped) text += '\n'
+    // A line that goes on keeps the spaces at its end.
+    text += line.translateToString(active.getLine(at + 1)?.isWrapped !== true)
+  }
+  const shown = text.trimEnd()
+  return shown === '' ? '' : `${shown}\n`
+}
+
+// How the program of a run ended, and what its terminal showed then; empty when the session was
+// closed before.
+export interface Ending {
+  code: number
+  screen: string
+}
+
+// A pipeline run that the host starts in a terminal without a page asking.
+export interface StartedRun extends GivenRun {
+  session: string
+  title: string
+  cwd: string
+  pipeline?: string | undefined
+}
+
+// The terminal sessions of a host, which outlive the pages that show them.
 export interface Sessions {
   start(params: TerminalStartParams, owner: string, sink: Sink): Promise<TerminalInfo>
+  // Starts a run no page asked for, in a session no page is attached to, and announces it.
+  startRun(run: StartedRun, owner: string): Promise<{ ended: Promise<Ending> }>
+  // Calls `show` with each session the host starts by itself. Returns what ends the subscription.
+  subscribeStarted(show: (info: TerminalInfo) => void): () => void
   // `pages`: the client asks for conversation lines itself; otherwise the kept lines are sent.
   attach(
     id: string,
@@ -118,11 +165,13 @@ export interface Sessions {
   shutdown(graceMs: number): Promise<void>
 }
 
+// An empty set of sessions.
 export function createSessions(deps: SessionsDeps): Sessions {
   const schedule = deps.schedule ?? defaultSchedule
   const sessions = new Map<string, Session>()
   // The sessions being started, so that two starts of one id do not both go on.
   const starting = new Set<string>()
+  const started = new Set<(info: TerminalInfo) => void>()
 
   const infoOf = (session: Session): TerminalInfo => ({ ...session.info, exited: session.exited })
 
@@ -179,98 +228,138 @@ export function createSessions(deps: SessionsDeps): Sessions {
 
   const live = () => [...sessions.values()].filter((s) => s.exited === null).length
 
+  // Starts a session, attached to `sink` when there is one.
+  async function open(
+    params: TerminalStartParams,
+    owner: string,
+    sink: Sink | null,
+    given?: GivenRun & { pipeline?: string | undefined },
+    onEnd?: (ending: Ending) => void,
+  ): Promise<Session> {
+    if (sessions.has(params.session) || starting.has(params.session)) {
+      throw new HostError('conflict', 'the session has started already')
+    }
+    if (live() + starting.size >= deps.maxTerminals) {
+      throw new HostError('conflict', 'too many terminals are open')
+    }
+    starting.add(params.session)
+    // The registrations of the runs in this terminal.
+    const sessionsDir = join(deps.sessionsRoot, randomBytes(6).toString('hex'))
+    let prepared
+    try {
+      prepared = await prepare(params, deps, sessionsDir, given)
+    } finally {
+      starting.delete(params.session)
+    }
+    const screen = new HeadlessTerminal({
+      cols: params.cols,
+      rows: params.rows,
+      scrollback: SCROLLBACK_LINES,
+      allowProposedApi: true,
+    })
+    const serializer = new SerializeAddon()
+    screen.loadAddon(serializer)
+    // The widths of characters are those of the terminal that shows the screen.
+    screen.loadAddon(new Unicode11Addon())
+    screen.unicode.activeVersion = '11'
+    const session: Session = {
+      info: {
+        session: params.session,
+        title: params.title,
+        // An attach terminal shows the run it opens, as an interactive run's terminal does.
+        kind: params.kind === 'Attach' ? 'Pipeline' : params.kind,
+        cwd: prepared.cwd,
+        ...((params.pipeline ?? given?.pipeline) === undefined
+          ? {}
+          : { pipeline: params.pipeline ?? given?.pipeline }),
+        ...(prepared.executionId === undefined ? {} : { executionId: prepared.executionId }),
+        loaded: prepared.loaded,
+        note: prepared.note,
+      },
+      owner,
+      pty: prepared.pty,
+      screen,
+      serializer,
+      sinks: new Map(sink === null ? [] : [[sink, { waiting: false, buffer: [] }]]),
+      exited: null,
+      watcher: undefined as unknown as Watcher,
+      sessionsDir,
+      sources: new Map(),
+      lines: new Map(),
+      cancelExpiry: null,
+    }
+    sessions.set(params.session, session)
+    prepared.pty.onData((data) => {
+      screen.write(data)
+      deliver(session, { type: 'output', data })
+    })
+    prepared.pty.onExit(({ exitCode }) => {
+      session.exited = exitCode
+      session.watcher.stop()
+      const held = sessions.get(params.session) === session
+      // Asked for before a page hears of the end, and can close the session.
+      if (onEnd !== undefined) {
+        if (held) screen.write('', () => onEnd({ code: exitCode, screen: textOf(screen) }))
+        else onEnd({ code: exitCode, screen: '' })
+      }
+      deliver(session, { type: 'exit', code: exitCode })
+      if (held && session.sinks.size === 0) expireWhenUnattended(session)
+      deps.onExit?.()
+    })
+    session.watcher = (deps.watch ?? watchTranscripts)({
+      dir: sessionsDir,
+      home: deps.environment.home,
+      events: {
+        onSource: (source) => {
+          const message = { type: 'transcript-source', ...source } as const
+          session.sources.set(source.id, message)
+          deliver(session, sourceOf(session, message))
+        },
+        onLines: (id, lines) => {
+          let tail = session.lines.get(id)
+          if (tail === undefined) {
+            tail = new TranscriptTail()
+            session.lines.set(id, tail)
+          }
+          // A resumed conversation is read from its start, which can be megabytes at once: only
+          // what the tail keeps of it is sent.
+          const added = tail.add(lines)
+          let from = added.from
+          for (const batch of batchLines(added.lines, undefined, added.sizes)) {
+            deliver(session, { type: 'transcript', id, lines: batch, from })
+            from += batch.length
+          }
+        },
+      },
+    })
+    prepared.follow?.(session.watcher)
+    return session
+  }
+
   return {
     async start(params, owner, sink) {
-      if (sessions.has(params.session) || starting.has(params.session)) {
-        throw new HostError('conflict', 'the session has started already')
-      }
-      if (live() + starting.size >= deps.maxTerminals) {
-        throw new HostError('conflict', 'too many terminals are open')
-      }
-      starting.add(params.session)
-      // The registrations of the runs in this terminal.
-      const sessionsDir = join(deps.sessionsRoot, randomBytes(6).toString('hex'))
-      let prepared
-      try {
-        prepared = await prepare(params, deps, sessionsDir)
-      } finally {
-        starting.delete(params.session)
-      }
-      const screen = new HeadlessTerminal({
-        cols: params.cols,
-        rows: params.rows,
-        scrollback: SCROLLBACK_LINES,
-        allowProposedApi: true,
-      })
-      const serializer = new SerializeAddon()
-      screen.loadAddon(serializer)
-      // The widths of characters are those of the terminal that shows the screen.
-      screen.loadAddon(new Unicode11Addon())
-      screen.unicode.activeVersion = '11'
-      const session: Session = {
-        info: {
-          session: params.session,
-          title: params.title,
-          // An attach terminal shows the run it opens, as an interactive run's terminal does.
-          kind: params.kind === 'Attach' ? 'Pipeline' : params.kind,
-          cwd: prepared.cwd,
-          ...(params.pipeline === undefined ? {} : { pipeline: params.pipeline }),
-          ...(prepared.executionId === undefined ? {} : { executionId: prepared.executionId }),
-          loaded: prepared.loaded,
-          note: prepared.note,
-        },
+      return infoOf(await open(params, owner, sink))
+    },
+
+    async startRun(run, owner) {
+      let end: (ending: Ending) => void = () => undefined
+      const ended = new Promise<Ending>((resolve) => (end = resolve))
+      const { session: id, title, cwd, ...given } = run
+      const session = await open(
+        { session: id, title, kind: 'Pipeline', cwd, ...UNSHOWN_SIZE },
         owner,
-        pty: prepared.pty,
-        screen,
-        serializer,
-        sinks: new Map([[sink, { waiting: false, buffer: [] }]]),
-        exited: null,
-        watcher: undefined as unknown as Watcher,
-        sessionsDir,
-        sources: new Map(),
-        lines: new Map(),
-        cancelExpiry: null,
-      }
-      sessions.set(params.session, session)
-      prepared.pty.onData((data) => {
-        screen.write(data)
-        deliver(session, { type: 'output', data })
-      })
-      prepared.pty.onExit(({ exitCode }) => {
-        session.exited = exitCode
-        session.watcher.stop()
-        deliver(session, { type: 'exit', code: exitCode })
-        if (session.sinks.size === 0) expireWhenUnattended(session)
-        deps.onExit?.()
-      })
-      session.watcher = (deps.watch ?? watchTranscripts)({
-        dir: sessionsDir,
-        home: deps.environment.home,
-        events: {
-          onSource: (source) => {
-            const message = { type: 'transcript-source', ...source } as const
-            session.sources.set(source.id, message)
-            deliver(session, sourceOf(session, message))
-          },
-          onLines: (id, lines) => {
-            let tail = session.lines.get(id)
-            if (tail === undefined) {
-              tail = new TranscriptTail()
-              session.lines.set(id, tail)
-            }
-            // A resumed conversation is read from its start, which can be megabytes at once: only
-            // what the tail keeps of it is sent.
-            const added = tail.add(lines)
-            let from = added.from
-            for (const batch of batchLines(added.lines, undefined, added.sizes)) {
-              deliver(session, { type: 'transcript', id, lines: batch, from })
-              from += batch.length
-            }
-          },
-        },
-      })
-      prepared.follow?.(session.watcher)
-      return infoOf(session)
+        null,
+        given,
+        end,
+      )
+      expireWhenUnattended(session)
+      for (const show of [...started]) show(infoOf(session))
+      return { ended }
+    },
+
+    subscribeStarted(show) {
+      started.add(show)
+      return () => started.delete(show)
     },
 
     attach(id, owner, sink, size, pages = false) {

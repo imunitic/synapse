@@ -49,7 +49,7 @@ describe('the messages', () => {
   })
 
   it('have a place for every method of the interface the pages used', () => {
-    expect(Object.keys(methodHomes)).toHaveLength(49)
+    expect(Object.keys(methodHomes)).toHaveLength(50)
     for (const [method, home] of Object.entries(methodHomes)) {
       expect(home === 'subscribe' || isMessageName(home), method).toBe(true)
     }
@@ -106,9 +106,11 @@ describe('the envelope', () => {
 
   it('names the topics there are, files of a place and the events of a run', () => {
     for (const topic of [
+      'terminals',
       'files.work',
       'files.definitions',
       'files.vault',
+      'files.config',
       'run.exec-1a2b',
       'note-run.abc_1',
     ]) {

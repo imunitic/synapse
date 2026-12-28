@@ -15,10 +15,6 @@ package body Synapse.Adapters.Disk_Renamer is
    function Create (Vault : String) return Disk_Renamer
    is (Ports.Renamer.Renamer with Vault => To_Unbounded_String (Vault));
 
-   --  Whether writing New_Path writes the file at Old_Path: they differ only
-   --  by case, New_Path already exists, and yet the directory lists only the
-   --  spelling of Old_Path, which a file system that does not tell cases
-   --  apart does. Asked before anything is written.
    function Same_File
      (Vault, Old_Path, New_Path : String) return Boolean
    is

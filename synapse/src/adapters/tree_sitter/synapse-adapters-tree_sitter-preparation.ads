@@ -21,6 +21,7 @@ package Synapse.Adapters.Tree_Sitter.Preparation with
   SPARK_Mode => Off
 is
 
+   --  The port git and the compiler are run through.
    package Runner renames Synapse.Ports.Process_Runner;
 
    --  How many times a lock is tried, 0.2 seconds apart: it bounds waiting
@@ -32,6 +33,7 @@ is
    --  long; it is well past the minute a waiter gives up after.
    Lock_Stale_After : constant Duration := 15.0 * 60.0;
 
+   --  The step of a preparation that failed.
    type Failure_Kind is
      (No_Compiler,
       --  No C compiler on the path could be started.
@@ -55,14 +57,18 @@ is
    --  `<kind>: <detail>`.
    function Describe (F : Failure) return String;
 
+   --  Success, or why the build failed.
    package Build_Results is new Synapse.Core.Results
      (Synapse.Core.Unit.Unit, Failure);
 
+   --  What Build answers.
    subtype Build_Result is Build_Results.Result;
 
+   --  The directory of a clone, or why there is none.
    package Clone_Results is new Synapse.Core.Results
      (Ada.Strings.Unbounded.Unbounded_String, Failure);
 
+   --  What Ensure_Cloned answers.
    subtype Clone_Result is Clone_Results.Result;
 
    --  The directory of Repo_Url's clone under Repos_Parent, cloned there first
@@ -97,8 +103,10 @@ is
       Grammars_Dir : String;
       Symbol       : String) return String;
 
+   --  How far Resolve_And_Load got.
    type Resolved_Kind is (Loaded, Not_Prepared, Not_Loadable);
 
+   --  The loaded language, or what stopped it.
    type Resolved (Kind : Resolved_Kind := Not_Prepared) is record
       case Kind is
          when Loaded =>

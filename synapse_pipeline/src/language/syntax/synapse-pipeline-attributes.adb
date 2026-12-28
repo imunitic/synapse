@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.Object_Schema;
 with Synapse.Core.JSON;
+with Synapse.Core.Patterns;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Data_Shapes;
@@ -90,7 +91,8 @@ package body Synapse.Pipeline.Attributes is
       elsif Name = "When" then
          return
            (True, [Edge_Context => True, others => False],
-            [Syntax.Name_Value | Syntax.JSON_Value => True,
+            [Syntax.Name_Value | Syntax.JSON_Value
+             | Syntax.Pattern_Value => True,
              others => False]);
       elsif Name = "Outcomes" then
          return
@@ -138,7 +140,8 @@ package body Synapse.Pipeline.Attributes is
         when Syntax.Name_Value    => "a name",
         when Syntax.String_Value  => "a string",
         when Syntax.Integer_Value => "an integer",
-        when Syntax.JSON_Value    => "a JSON value");
+        when Syntax.JSON_Value    => "a JSON value",
+        when Syntax.Pattern_Value => "a list of patterns");
 
    function Accepts (Values : Value_Set) return String is
       Result : Unbounded_String;
@@ -315,6 +318,17 @@ package body Synapse.Pipeline.Attributes is
            (Item,
             "'When': "
             & To_String (Guards.Problem (Item.Item.Json).Value));
+      elsif Name = "When" and then Item.Item.Kind = Syntax.Pattern_Value then
+         declare
+            package Patterns renames Synapse.Core.Patterns;
+            Read : constant Patterns.Rule_Results.Result :=
+              Patterns.Read (Item.Item.Terms, Patterns.Result_Rule);
+         begin
+            if not Patterns.Rule_Results.Is_Success (Read) then
+               return Error_Options.Of_Value
+                 (Patterns.Rule_Results.Error (Read));
+            end if;
+         end;
       elsif Name = "Pipeline" and then Item.Item.Kind = Syntax.JSON_Value
         and then Choices.Problem (Item.Item.Json).Found
       then

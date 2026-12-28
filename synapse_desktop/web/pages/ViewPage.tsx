@@ -1,3 +1,5 @@
+// The pages of views and reports: showing one and writing a new one.
+
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { marksFor } from '../domain/drafts.ts'
 import type { Problem } from '../domain/pipelines.ts'
@@ -209,6 +211,7 @@ function useDraftCheck(kind: ViewKind, id: string, text: string) {
   return { answer, failure }
 }
 
+// What is wrong with a text, each with its line and column when it has one.
 export function ProblemList({ problems }: { problems: Problem[] }) {
   return (
     <ul className="problems mono">

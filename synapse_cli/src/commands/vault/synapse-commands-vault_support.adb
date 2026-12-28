@@ -24,12 +24,24 @@ package body Synapse.Commands.Vault_Support is
    procedure Open
      (Env     :        Environment; Prog : String; Vault : String;
       Stack   : in out Store_Resolve.Stack; Ok : out Boolean;
-      Spawner : access Synapse.Adapters.Git_Store.Pusher_Spawner'Class := null)
+      Spawner : access Synapse.Adapters.Git_Store.Pusher_Spawner'Class := null;
+      For_Change : Boolean := False)
    is
+      Busy : Boolean;
    begin
       Store_Resolve.Resolve
         (S    => Stack, Vars => Env.Vars, Vault => Vault, Namespace => "",
          Prog => Prog, Spawner => Spawner, Valid => Ok);
+      if Ok and then For_Change then
+         Store_Resolve.Hold (Stack, Vault, Busy);
+         if Busy then
+            Complain
+              (Env,
+               Prog & ": the vault is busy, nothing was changed; try again" &
+               ASCII.LF);
+            Ok := False;
+         end if;
+      end if;
    end Open;
 
    function Help_Or_Usage

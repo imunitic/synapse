@@ -1,3 +1,5 @@
+// A terminal session on the page.
+
 import { registerTerminal, setHarness } from '../state/terminal-input.ts'
 import {
   registerEarlier,
@@ -71,6 +73,7 @@ export type TerminalViewProps = {
   bar?: boolean
 }
 
+// The terminal of one session, with its search and, when `bar` is set, the bar under it.
 export function TerminalView({
   session,
   visible,

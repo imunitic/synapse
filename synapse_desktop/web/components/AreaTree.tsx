@@ -216,6 +216,7 @@ function LevelNote({ error, onRetry }: { error: string | null; onRetry: () => vo
   )
 }
 
+// The areas and clusters of a code index as a tree, worked with the mouse or the keyboard.
 export function AreaTree({
   label,
   view,

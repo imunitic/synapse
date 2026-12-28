@@ -28,9 +28,11 @@ package Synapse.Adapters.Code_Index_Store is
    --  holds.
    function Describe_Lock (Work_Dir : String) return String;
 
+   --  An index, or none.
    package Maybe_Indexes is new Synapse.Core.Options
      (Core.Code_Index.Index);
 
+   --  What reading a work directory's index gave.
    type Read_Outcome is record
       Index : Maybe_Indexes.Option;
       --  Why a file that is there gave no index; "" when it was read or
@@ -59,6 +61,7 @@ package Synapse.Adapters.Code_Index_Store is
    --  that is not there yet.
    function Stamp_Path (Work_Dir : String) return String;
 
+   --  What the stamp beside an index says about it.
    type Stamp is record
       Found                     : Boolean := False;
       Branch, Head, Root, Built : Unbounded_String;

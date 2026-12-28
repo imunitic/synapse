@@ -270,11 +270,13 @@ package body Synapse.Adapters.Git_Sync.Tests is
    --  A bare remote and a clone of it with one commit pushed.
    procedure Clone_With_Remote (Dir : Scratch; Name : String) is
    begin
-      Git (Path (Dir), "clone", "-q", Path (Dir, "remote.git"), Name);
+      --  Files keep the line endings the tests write, also those the clone
+      --  itself writes: a note with others would count as changed.
+      Git
+        (Path (Dir), "clone", "-q", "-c", "core.autocrlf=false",
+         Path (Dir, "remote.git"), Name);
       Git (Path (Dir, Name), "config", "user.email", "test@example.com");
       Git (Path (Dir, Name), "config", "user.name", "Test");
-      --  Files keep the line endings the tests write.
-      Git (Path (Dir, Name), "config", "core.autocrlf", "false");
    end Clone_With_Remote;
 
    procedure Pushing_Needs_Commits_Ahead (T : in out Test_Cases_Class) is
@@ -376,6 +378,120 @@ package body Synapse.Adapters.Git_Sync.Tests is
          raise;
    end The_Pusher_Pulls_Commits_And_Pushes;
 
+   --  "a" and "b", two clones of one remote with the note n.md, and a note of
+   --  b that a does not have yet.
+   procedure Two_With_News (Dir : Scratch) is
+   begin
+      Git (Path (Dir), "init", "-q", "--bare", "-b", "main", "remote.git");
+      Clone_With_Remote (Dir, "a");
+      Git (Path (Dir, "a"), "checkout", "-q", "-b", "main");
+      File_Bytes.Write (Path (Dir, "a/n.md"), "base" & LF);
+      Commit_If_Dirty (Real, Path (Dir, "a"));
+      Git (Path (Dir, "a"), "push", "-q", "-u", "origin", "main");
+      Clone_With_Remote (Dir, "b");
+      Git (Path (Dir, "b"), "checkout", "-q", "main");
+      File_Bytes.Write (Path (Dir, "b/news.md"), "from b" & LF);
+      Commit_If_Dirty (Real, Path (Dir, "b"));
+      Push_If_Ahead (Real, Path (Dir, "b"));
+   end Two_With_News;
+
+   procedure A_Pull_Commits_What_Is_There_And_Stashes_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      A   : constant String := Path (Dir, "a");
+   begin
+      Two_With_News (Dir);
+      --  A configuration that asks for an autostash changes nothing.
+      Git (A, "config", "rebase.autoStash", "true");
+      File_Bytes.Write (Path (Dir, "a/n.md"), "changed" & LF);
+      Assert (Pull (Real, A), "pulled");
+      Assert
+        (Ada.Directories.Exists (Path (Dir, "a/news.md")),
+         "the news are here");
+      Assert
+        (File_Bytes.Read (Path (Dir, "a/n.md"), 1_000) = "changed" & LF,
+         "the change is there");
+      Assert (Head_Subject (A) = "vault: n.md", "and is a commit");
+      Assert
+        (not Ada.Directories.Exists (Path (Dir, "a/.git/synapse-sync.lock")),
+         "the lock was released");
+
+      --  Without news nothing is touched, not even to commit.
+      File_Bytes.Write (Path (Dir, "a/n.md"), "again" & LF);
+      Assert (Pull (Real, A), "nothing to pull");
+      Assert (Git (A, "diff", "--name-only") = "n.md", "left as it was");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Pull_Commits_What_Is_There_And_Stashes_Nothing;
+
+   procedure A_Pusher_Does_Not_Wait_For_A_Writer
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir     : constant Scratch := Make;
+      A       : constant String := Path (Dir, "a");
+      Writing : Dir_Lock.Lock;
+      Another : Dir_Lock.Lock;
+   begin
+      Two_With_News (Dir);
+      Assert (Pull (Real, A), "in step");
+      File_Bytes.Write (Path (Dir, "a/n.md"), "changed" & LF);
+      Commit_If_Dirty (Real, A);
+      Try_Acquire (A, Writing);
+      Run_Pusher (Real, A);
+      Assert (Commits_Ahead (Real, A) = 0, "without news it pushes at once");
+      Dir_Lock.Release (Writing);
+
+      Acquire_For_Network (A, 1, Another);
+      Try_Acquire (A, Writing);
+      Assert
+        (Dir_Lock.Held (Another) and then Dir_Lock.Held (Writing),
+         "and a writer does not wait for a pusher");
+      Dir_Lock.Release (Writing);
+      Dir_Lock.Release (Another);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Pusher_Does_Not_Wait_For_A_Writer;
+
+   procedure A_Change_Holds_The_Lock (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir       : constant Scratch := Make;
+      Mine      : aliased Dir_Lock.Lock;
+      Other     : Dir_Lock.Lock;
+      Busy      : Boolean;
+      Committed : Boolean;
+   begin
+      Acquire_For_Change (Real, Path (Dir), Mine, Busy);
+      Assert (not Busy and then Dir_Lock.Held (Mine), "taken");
+      Assert
+        (Ada.Directories.Exists (Path (Dir, ".git")), "in a new repository");
+      Acquire_For_Change (Real, Path (Dir), Other, Busy, Max_Tries => 2);
+      Assert (Busy and then not Dir_Lock.Held (Other), "somebody has it");
+
+      File_Bytes.Write (Path (Dir, "a.md"), "x");
+      Commit_Under_Lock (Real, Path (Dir), Committed);
+      Assert (not Committed, "without the lock nothing is committed");
+      Commit_Under_Lock (Real, Path (Dir), Committed, Mine'Access);
+      Assert
+        (Committed and then Commit_Count (Path (Dir)) = 1,
+         "the holder commits");
+      Assert (Dir_Lock.Held (Mine), "and still holds it");
+      Dir_Lock.Release (Mine);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Change_Holds_The_Lock;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -417,6 +533,15 @@ package body Synapse.Adapters.Git_Sync.Tests is
       Register_Routine
         (T, The_Pusher_Pulls_Commits_And_Pushes'Access,
          "The pusher pulls, commits and pushes");
+      Register_Routine
+        (T, A_Pull_Commits_What_Is_There_And_Stashes_Nothing'Access,
+         "A pull commits what is there and stashes nothing");
+      Register_Routine
+        (T, A_Pusher_Does_Not_Wait_For_A_Writer'Access,
+         "A pusher and a writer do not wait for each other");
+      Register_Routine
+        (T, A_Change_Holds_The_Lock'Access,
+         "A change holds the lock until its commit");
    end Register_Tests;
 
 end Synapse.Adapters.Git_Sync.Tests;

@@ -1,3 +1,5 @@
+// The page a new note is described on.
+
 import { useCallback, useState } from 'react'
 import type { NoteKind } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'

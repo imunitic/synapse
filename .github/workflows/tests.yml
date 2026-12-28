@@ -123,17 +123,21 @@ jobs:
       # own --check mode; repeated so a failure names itself in the log.
       - name: Generated docs are in sync
         if: always()
-        run: ./docs/synapse/generate-cli-reference.sh --check
+        run: ./docs/generate-cli-reference.sh --check
 
       - name: Rendered diagrams are in sync
         if: always()
-        run: ./docs/synapse/generate-diagrams.sh --check
+        run: ./docs/generate-diagrams.sh --check
 
       - name: Desktop docs screenshots are in step
         if: always()
-        run: ./docs/desktop/check-screenshots.sh
+        run: ./docs/user/check-screenshots.sh
 
-      - name: npm package includes every shipped schema document
+      - name: Documentation links resolve
+        if: always()
+        run: node ci/check-doc-links.cjs
+
+      - name: npm package and shipped skills are valid
         if: always()
         run: just npm-check
 
@@ -331,13 +335,11 @@ jobs:
         run: chmod +x synapse_cli/bin/synapse synapse_cli/bin/synapse-hook synapse_pipeline/bin/synapse-pipeline
 
       - name: Toolchain
-        if: matrix.host == 'rust'
         # The version is in synapse_desktop/rust-toolchain.toml.
         working-directory: synapse_desktop
         run: rustup toolchain install --no-self-update
 
       - uses: actions/cache@v4
-        if: matrix.host == 'rust'
         with:
           path: |
             ~/.cargo/registry

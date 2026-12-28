@@ -3,6 +3,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 
 with Synapse.Core.Language;
+with Synapse.Core.Patterns;
 with Synapse.Core.Text_Lists;
 
 package body Synapse.Core.Vault_Views is
@@ -40,7 +41,8 @@ package body Synapse.Core.Vault_Views is
         when Language.Name_Value    => "a name",
         when Language.String_Value  => "a string",
         when Language.Integer_Value => "an integer",
-        when Language.JSON_Value    => "a JSON value");
+        when Language.JSON_Value    => "a JSON value",
+        when Language.Pattern_Value => "a list of patterns");
 
    function At_Name
      (Item : Language.Attribute; Message : String)
@@ -84,7 +86,8 @@ package body Synapse.Core.Vault_Views is
         when Section_Context =>
           Name in "View" | "Title" or else Is_View_Attribute (Name));
 
-   --  The kind of value Name takes.
+   --  The kind of value Name takes. Where also takes patterns; see
+   --  Check_Names.
    function Wanted (Name : String) return Language.Value_Kind is
      (if Name in "Where" | "Fields" then Language.JSON_Value
       elsif Name in "Order" | "View" then Language.Name_Value
@@ -117,7 +120,20 @@ package body Synapse.Core.Vault_Views is
                     (At_Name (Item, "'" & Name & "' is given twice"));
                end if;
             end loop;
-            if Item.Item.Kind /= Wanted (Name) then
+            if Name = "Where" then
+               if Item.Item.Kind /= Language.Pattern_Value
+                 and then
+                   (Item.Item.Kind /= Language.JSON_Value
+                    or else Synapse.Core.JSON.Kind_Of (Item.Item.Json)
+                            /= Synapse.Core.JSON.JSON_Object)
+               then
+                  return Error_Options.Of_Value
+                    (At_Value
+                       (Item,
+                        "'Where' takes a list of patterns or a JSON object, "
+                        & "a JsonLogic rule"));
+               end if;
+            elsif Item.Item.Kind /= Wanted (Name) then
                return Error_Options.Of_Value
                  (At_Value
                     (Item,
@@ -160,15 +176,21 @@ package body Synapse.Core.Vault_Views is
                Into.Description := Item.Item.Text;
 
             elsif Name = "Where" then
-               if Synapse.Core.JSON.Kind_Of (Item.Item.Json)
-                  /= Synapse.Core.JSON.JSON_Object
-               then
-                  return Error_Options.Of_Value
-                    (At_Value
-                       (Item,
-                        "'Where' takes a JSON object, a JsonLogic rule"));
+               if Item.Item.Kind = Language.Pattern_Value then
+                  declare
+                     Rule : constant Patterns.Rule_Results.Result :=
+                       Patterns.Read (Item.Item.Terms, Patterns.Note_Rule);
+                  begin
+                     if not Patterns.Rule_Results.Is_Success (Rule) then
+                        return Error_Options.Of_Value
+                          (Patterns.Rule_Results.Error (Rule));
+                     end if;
+                     Into.Where :=
+                       Patterns.To_JSON (Patterns.Rule_Results.Value (Rule));
+                  end;
+               else
+                  Into.Where := Item.Item.Json;
                end if;
-               Into.Where := Item.Item.Json;
 
             elsif Name = "Fields" then
                declare
@@ -524,9 +546,10 @@ package body Synapse.Core.Vault_Views is
       return Result;
    end Sorted;
 
-   function Run
-     (Source : in out Synapse.Ports.Store.Store'Class; Item : View)
-      return Section_Result
+   --  Run of a view, which Called names in the message of Too_Long.
+   function Run_Called
+     (Source : in out Synapse.Ports.Store.Store'Class; Item : View;
+      Called : String) return Section_Result
    is
       use type Ada.Containers.Count_Type;
 
@@ -567,7 +590,15 @@ package body Synapse.Core.Vault_Views is
                 (Default_Title (To_String (Item.Id))),
               Fields => Item.Fields,
               Rows   => Rows);
-   end Run;
+   exception
+      when Patterns.Too_Long =>
+         raise Patterns.Too_Long with Called & " takes too long";
+   end Run_Called;
+
+   function Run
+     (Source : in out Synapse.Ports.Store.Store'Class; Item : View)
+      return Section_Result
+   is (Run_Called (Source, Item, "the view '" & To_String (Item.Id) & "'"));
 
    function Run
      (Source : in out Synapse.Ports.Store.Store'Class; Item : Report)
@@ -577,7 +608,11 @@ package body Synapse.Core.Vault_Views is
    begin
       for One of Item.Sections loop
          declare
-            Made : Section_Result := Run (Source, One.Inline);
+            Made : Section_Result :=
+              (if One.Uses_View then Run (Source, One.Inline)
+               else Run_Called
+                 (Source, One.Inline,
+                  "the section '" & To_String (One.Id) & "'"));
          begin
             Made.Id := One.Id;
             Made.Title := One.Title;

@@ -5,6 +5,7 @@ const daysKey = 'synapse.cleanupDays'
 
 export const defaultCleanupDays = 30
 
+// The number of days last chosen for cleaning up runs, else the default.
 export function readCleanupDays(storage: Pick<Storage, 'getItem'>): number {
   try {
     const kept = storage.getItem(daysKey)
@@ -16,6 +17,7 @@ export function readCleanupDays(storage: Pick<Storage, 'getItem'>): number {
   }
 }
 
+// Keeps the number of days.
 export function writeCleanupDays(storage: Pick<Storage, 'setItem'>, days: number): void {
   try {
     storage.setItem(daysKey, String(days))

@@ -114,6 +114,71 @@ test('the Changes sidebar is shut until it is opened, and shows what changed in 
   }
 })
 
+test('a new file that cannot be read says why, and Try again reads it once more', async ({
+  page,
+}) => {
+  const dir = repository()
+  let answer: 'fails' | 'gone' | 'real' = 'fails'
+  let lastRead = 0
+  await overrideBus(page, {
+    'changes.diff': (real, params) => {
+      const one = (params as { path?: string }).path !== undefined
+      lastRead = Date.now()
+      if (one && answer === 'fails') {
+        return { error: { code: 'unavailable', message: 'git took too long' } }
+      }
+      return { result: one && answer === 'gone' ? { ...(real as object), patch: '' } : real }
+    },
+  })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'new.txt'), 'hello\n')
+    await toggle(page).click()
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    await files.getByRole('button', { name: /new\.txt/ }).click()
+    const file = sidebar(page).getByRole('region', { name: 'Changes in new.txt' })
+    await expect(file.getByRole('alert')).toContainText(
+      'The file could not be read: git took too long',
+    )
+    await expect(file).not.toContainText('Reading the file…')
+
+    // The changes are read again by themselves only while the window is seen. Without this, such a
+    // read can take the new answer, and the button with it, before the click. One that is under way
+    // ends first.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    })
+    await expect.poll(() => Date.now() - lastRead).toBeGreaterThan(1500)
+    answer = 'gone'
+    await file.getByRole('button', { name: 'Try again' }).click()
+    await expect(file).toContainText('This file has no changes any more.')
+    await expect(file.getByRole('alert')).toHaveCount(0)
+
+    answer = 'real'
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    await expect(file.locator('.diff-row[data-kind="add"]')).toContainText('hello')
+    await expect(file).not.toContainText('This file has no changes any more.')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a new file is read in a session that works in a folder below the root', async ({ page }) => {
+  const dir = repository()
+  mkdirSync(join(dir, 'src'))
+  try {
+    await startShellIn(page, join(dir, 'src'))
+    writeFileSync(join(dir, 'src', 'new.txt'), 'hello\n')
+    await toggle(page).click()
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    await files.getByRole('button', { name: /new\.txt/ }).click()
+    const file = sidebar(page).getByRole('region', { name: 'Changes in src/new.txt' })
+    await expect(file.locator('.diff-row[data-kind="add"]')).toContainText('hello')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the file chosen in the Changes tab stays chosen after another tab or page', async ({
   page,
 }) => {
@@ -210,6 +275,33 @@ test("a long line's colour reaches its end, and every row is as wide as the long
     // The long line fits inside its own coloured row, and the short row is as wide as the long one.
     expect(long!.row).toBeGreaterThanOrEqual(long!.text)
     expect(short!.row).toBe(long!.row)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the name of the file and its button stay in view while its diff is scrolled', async ({
+  page,
+}) => {
+  const dir = repository()
+  try {
+    const lines = Array.from({ length: 200 }, (_, n) => `line ${n} ${'wide '.repeat(60)}`)
+    writeFileSync(join(dir, 'a.txt'), `${lines.join('\n')}\n`)
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    const diff = sidebar(page).getByRole('region', { name: 'Changes in a.txt' })
+    await expect(diff).toContainText('line 199')
+    const title = diff.getByRole('heading', { name: 'a.txt' })
+    const button = diff.getByRole('button', { name: 'Open side by side' })
+    const before = (await title.boundingBox())!
+
+    await diff.evaluate((box) => box.scrollTo(600, 1500))
+    await expect.poll(() => diff.evaluate((box) => box.scrollLeft)).toBe(600)
+    expect(await diff.evaluate((box) => box.scrollTop)).toBeGreaterThan(1000)
+    await expect(title).toBeInViewport({ ratio: 1 })
+    expect((await title.boundingBox())!.x).toBeCloseTo(before.x, 0)
+    // The button takes the click, so no line lies over it.
+    await button.click({ trial: true })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -356,6 +448,24 @@ test('a folder that is not in a repository has no diff to show, and the sidebar 
     await expect(sidebar(page)).toContainText('not in a git repository')
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a session in a folder that is not in a repository shows the changes of an added one', async ({
+  page,
+}) => {
+  const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
+  const added = repository()
+  try {
+    writeFileSync(join(added, 'b.txt'), 'new\n')
+    await startShellIn(page, plain)
+    await toggle(page).click()
+    await addRepository(page, added)
+    await expect(sidebar(page)).toContainText('b.txt')
+    await expect(sidebar(page)).toContainText(`${basename(plain)} is not in a git repository.`)
+  } finally {
+    rmSync(plain, { recursive: true, force: true })
+    rmSync(added, { recursive: true, force: true })
   }
 })
 
@@ -976,6 +1086,38 @@ test('the folder of the Changes sidebar is moved by typing the path of another o
   }
 })
 
+test('the folder of the Changes sidebar goes back to the one the session works in with a button', async ({
+  page,
+}) => {
+  const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
+  const other = repository()
+  try {
+    writeFileSync(join(other, 'other.txt'), 'here\n')
+    await startShellIn(page, plain)
+    await toggle(page).click()
+    const folder = sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ })
+    const back = sidebar(page).getByRole('button', { name: 'Back to the folder of the session' })
+    await expect(folder).toContainText(plain)
+    await expect(back).toHaveCount(0)
+
+    await folder.click()
+    const input = sidebar(page).getByLabel('Folder to look at')
+    await input.fill(other)
+    await input.press('Enter')
+    await expect(folder).toContainText(other)
+    await expect(sidebar(page)).toContainText('other.txt')
+
+    await back.click()
+    await expect(folder).toContainText(plain)
+    await expect(back).toHaveCount(0)
+    await expect(sidebar(page)).toContainText('not in a git repository')
+    await expect(sidebar(page)).not.toContainText('other.txt')
+  } finally {
+    rmSync(plain, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
+  }
+})
+
 // Adds a repository to the folder bar with the +.
 async function addRepository(page: Page, folder: string) {
   await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
@@ -1146,6 +1288,34 @@ test('a repository and a folder that are shut stay shut after another page was s
   } finally {
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
+  }
+})
+
+test('with two repositories the diff of a file stays in sight below a long list of files', async ({
+  page,
+}) => {
+  const dir = repository()
+  const other = repository()
+  try {
+    for (let n = 10; n < 70; n += 1) writeFileSync(join(other, `new-${n}.txt`), `text ${n}\n`)
+    writeFileSync(join(other, 'a.txt'), 'one\nTWO\nthree\n')
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await addRepository(page, other)
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    await files.getByRole('button', { name: /a\.txt/ }).click()
+    const diff = sidebar(page).getByRole('region', { name: 'Changes in a.txt' })
+    await expect(diff.locator('.diff-row[data-kind="add"]')).toBeInViewport()
+
+    // The list scrolls by itself: its last file is reached with the diff still in sight.
+    await files.evaluate((list) => list.scrollTo(0, list.scrollHeight))
+    await files.getByRole('button', { name: /new-69\.txt/ }).click()
+    const last = sidebar(page).getByRole('region', { name: 'Changes in new-69.txt' })
+    await expect(last.locator('.diff-row[data-kind="add"]')).toBeInViewport()
+    await expect(files.getByRole('button', { name: /new-69\.txt/ })).toBeInViewport()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
   }
 })
 
@@ -1475,8 +1645,48 @@ function repositoryWithSide(): string {
   git('add', '-A')
   git('commit', '-q', '-m', 'off the branch')
   git('checkout', '-q', 'main')
+  // A name of that commit which is not a branch's, and which a message of the current one says too.
+  git('tag', 'beside', 'side')
   return dir
 }
+
+test('the Git tab offers the local branches and lists the commits of the one chosen', async ({
+  page,
+}) => {
+  const dir = repositoryWithSide()
+  try {
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await expect(rows).toHaveCount(3)
+    const branches = sidebar(page).getByRole('list', { name: 'Branches' })
+
+    await searchBox(page).click()
+    await expect(branches.getByRole('button')).toHaveCount(2)
+    await expect(branches.getByRole('button', { name: /^main/ })).toContainText('checked out')
+    await searchBox(page).fill('si')
+    await expect(branches.getByRole('button')).toHaveCount(1)
+
+    await branches.getByRole('button', { name: /^side/ }).click()
+    await expect(branches).toHaveCount(0)
+    await expect(searchBox(page)).toHaveValue('side')
+    await expect(rows).toHaveCount(4)
+    await expect(rows.first()).toContainText('off the branch')
+    await expect(commitList(page)).not.toContainText('Named commit')
+    await rows.first().click()
+    await expect(sidebar(page).getByRole('group', { name: 'Changed files' })).toBeVisible()
+    await sidebar(page).getByRole('button', { name: '← Commits' }).click()
+
+    // Nothing was checked out, and emptying the box brings the current branch back.
+    const head = execFileSync('git', ['branch', '--show-current'], { cwd: dir }).toString()
+    expect(head.trim()).toBe('main')
+    await searchBox(page).fill('')
+    await expect(rows).toHaveCount(3)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('a search of the Git tab shows the commit it names before the matches, and each opens with its heading', async ({
   page,
@@ -1489,7 +1699,7 @@ test('a search of the Git tab shows the commit it names before the matches, and 
     const rows = commitList(page).locator('.git-commit')
     await expect(rows).toHaveCount(3)
 
-    await searchCommits(page, 'side')
+    await searchCommits(page, 'beside')
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(0)).toContainText('off the branch')
     await expect(rows.nth(0)).toContainText('Named commit')
@@ -1508,7 +1718,7 @@ test('a search of the Git tab shows the commit it names before the matches, and 
       await expect(heading.locator('.muted')).toHaveText(/ago|now/)
       await expect(sidebar(page).getByRole('group', { name: 'Changed files' })).toBeVisible()
       await sidebar(page).getByRole('button', { name: '← Commits' }).click()
-      await expect(searchBox(page)).toHaveValue('side')
+      await expect(searchBox(page)).toHaveValue('beside')
       await expect(rows).toHaveCount(2)
     }
 
@@ -1541,15 +1751,17 @@ test('the matches of a search come fifty at a time, after the commit it names', 
       cwd: dir,
     })
   try {
-    git('checkout', '-q', '-b', 'change')
+    git('checkout', '-q', '--detach')
     git('commit', '-q', '--allow-empty', '-m', 'elsewhere')
+    // A tag, since the name of a branch lists the branch instead.
+    git('tag', 'change')
     git('checkout', '-q', 'main')
     await startShellIn(page, dir)
     await toggle(page).click()
     await gitTab(page).click()
     const rows = commitList(page).locator('.git-commit')
     await expect(rows).toHaveCount(50)
-    // The branch is named `change`, and the messages hold the word too.
+    // A tag is named `change`, and the messages hold the word too.
     await searchCommits(page, 'change')
     await expect(rows.first()).toContainText('elsewhere')
     await expect(rows).toHaveCount(51)

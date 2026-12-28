@@ -21,6 +21,7 @@ function Icon({ size = 18, children }: { size?: number; children: ReactNode }) {
   )
 }
 
+// A window with a side column: the side panel.
 export const SidebarIcon = () => (
   <Icon>
     <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -36,30 +37,43 @@ export const RightSidebarIcon = () => (
   </Icon>
 )
 
+// An open book: the documentation.
+export const DocsIcon = () => (
+  <Icon>
+    <path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z" />
+    <path d="M12 6.5v13" />
+  </Icon>
+)
+
+// Lines of text: the definitions.
 export const DefinitionsIcon = () => (
   <Icon>
     <path d="M4 6h16M4 12h16M4 18h10" />
   </Icon>
 )
 
+// A play triangle: the runs.
 export const ExecutionsIcon = () => (
   <Icon>
     <path d="M7 5l12 7-12 7z" />
   </Icon>
 )
 
+// A prompt and a cursor: the terminals.
 export const TerminalIcon = () => (
   <Icon>
     <path d="M5 7l5 5-5 5M12 17h7" />
   </Icon>
 )
 
+// Points down when something is open and right when it is shut.
 export const ChevronIcon = ({ open }: { open: boolean }) => (
   <Icon size={14}>
     <path d={open ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6'} />
   </Icon>
 )
 
+// A folder, open or shut.
 export const FolderIcon = ({ open }: { open: boolean }) => (
   <Icon size={15}>
     {open ? (
@@ -70,6 +84,7 @@ export const FolderIcon = ({ open }: { open: boolean }) => (
   </Icon>
 )
 
+// A page with a folded corner: a note.
 export const NoteIcon = () => (
   <Icon size={15}>
     <path d="M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z" />
@@ -77,6 +92,7 @@ export const NoteIcon = () => (
   </Icon>
 )
 
+// A book: the vault.
 export const VaultIcon = () => (
   <Icon>
     <path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4z" />
@@ -84,6 +100,22 @@ export const VaultIcon = () => (
   </Icon>
 )
 
+// The two halves are closed shapes, which the rail fills while the brain is used.
+export const BrainIcon = () => (
+  <Icon>
+    <path d="M12 6a2.7 2.7 0 0 0-5.2-.9 3.2 3.2 0 0 0-2.3 4.6 3.6 3.6 0 0 0 .3 5.6 3.3 3.3 0 0 0 3.6 4A2.4 2.4 0 0 0 12 18z" />
+    <path d="M12 6a2.7 2.7 0 0 1 5.2-.9 3.2 3.2 0 0 1 2.3 4.6 3.6 3.6 0 0 1-.3 5.6 3.3 3.3 0 0 1-3.6 4A2.4 2.4 0 0 1 12 18z" />
+  </Icon>
+)
+
+// A folded map: the map of the brain.
+export const MapIcon = () => (
+  <Icon>
+    <path d="M9 5l-5 2v12l5-2 6 2 5-2V5l-5 2zM9 5v12M15 7v12" />
+  </Icon>
+)
+
+// A house: the Home page.
 export const HomeIcon = () => (
   <Icon>
     <path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5" />
@@ -97,6 +129,7 @@ export const AccountIcon = () => (
   </Icon>
 )
 
+// Two sliders: the settings.
 export const SettingsIcon = () => (
   <Icon>
     <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
@@ -105,12 +138,14 @@ export const SettingsIcon = () => (
   </Icon>
 )
 
+// A plus: something is added.
 export const PlusIcon = () => (
   <Icon size={16}>
     <path d="M12 5v14M5 12h14" />
   </Icon>
 )
 
+// A pencil: something is edited.
 export const PencilIcon = () => (
   <Icon size={16}>
     <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
@@ -118,6 +153,7 @@ export const PencilIcon = () => (
   </Icon>
 )
 
+// A bin: something is removed.
 export const TrashIcon = () => (
   <Icon size={16}>
     <path d="M4 7h16M10 11v6M14 11v6" />
@@ -126,6 +162,7 @@ export const TrashIcon = () => (
   </Icon>
 )
 
+// Two sheets: something is copied.
 export const CopyIcon = () => (
   <Icon size={16}>
     <rect x="8" y="8" width="12" height="12" rx="1.5" />
@@ -141,30 +178,57 @@ export const ImportIcon = () => (
   </Icon>
 )
 
+// A filled triangle: something is run.
 export const PlayIcon = () => (
   <Icon size={16}>
     <path d="M8 5.5v13l10.5-6.5z" />
   </Icon>
 )
 
+// An arrow up.
 export const ArrowUpIcon = () => (
   <Icon size={14}>
     <path d="M12 19V5M6 11l6-6 6 6" />
   </Icon>
 )
 
+// An arrow down.
 export const ArrowDownIcon = () => (
   <Icon size={14}>
     <path d="M12 5v14M6 13l6 6 6-6" />
   </Icon>
 )
 
+// An arrow that turns back to where it came from.
+export const BackIcon = () => (
+  <Icon size={16}>
+    <path d="M9 6L4 11l5 5" />
+    <path d="M4 11h10.5a5 5 0 0 1 0 10H12" />
+  </Icon>
+)
+
+// An arrow to the left.
+export const ArrowLeftIcon = () => (
+  <Icon size={16}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </Icon>
+)
+
+// An arrow to the right.
+export const ArrowRightIcon = () => (
+  <Icon size={16}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </Icon>
+)
+
+// A check mark: something is done.
 export const CheckIcon = () => (
   <Icon size={16}>
     <path d="M5 12.5l4.5 4.5L19 7.5" />
   </Icon>
 )
 
+// A cross: something is closed.
 export const CloseIcon = () => (
   <Icon size={12}>
     <path d="M6 6l12 12M18 6L6 18" />
@@ -179,6 +243,7 @@ export const CheckCircleIcon = () => (
   </Icon>
 )
 
+// The check in a filled circle: what is marked.
 export const CheckCircleFilledIcon = () => (
   <Icon size={16}>
     <circle cx="12" cy="12" r="9" fill="currentColor" />
@@ -186,6 +251,7 @@ export const CheckCircleFilledIcon = () => (
   </Icon>
 )
 
+// An arrow round a circle: something is read again.
 export const RefreshIcon = () => (
   <Icon size={16}>
     <path d="M20 12a8 8 0 1 1-2.3-5.7" />

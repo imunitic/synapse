@@ -3,18 +3,21 @@
 
 import { timingSafeEqual } from 'node:crypto'
 
+// The parts of a request that say where it comes from.
 export interface RequestFacts {
   host: string | undefined
   origin: string | undefined
   token: string | undefined
 }
 
+// Which requests the host answers.
 export interface Policy {
   allowedHosts: ReadonlySet<string>
   allowedOrigins: ReadonlySet<string>
   token: string
 }
 
+// The status and message a refused request is answered with.
 export interface Refusal {
   status: number
   error: string

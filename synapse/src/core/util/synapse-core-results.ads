@@ -10,19 +10,25 @@ generic
    type Error_Type is private;
 package Synapse.Core.Results is
 
+   --  Either a value or an error.
    type Result (Succeeded : Boolean := False) is private;
 
+   --  The result that holds Value.
    function Success (Value : Value_Type) return Result with
      Post => Is_Success (Success'Result);
 
+   --  The result that holds Error.
    function Failure (Error : Error_Type) return Result with
      Post => not Is_Success (Failure'Result);
 
+   --  Whether R holds a value.
    function Is_Success (R : Result) return Boolean;
 
+   --  The value of a success.
    function Value (R : Result) return Value_Type with
      Pre => Is_Success (R);
 
+   --  The error of a failure.
    function Error (R : Result) return Error_Type with
      Pre => not Is_Success (R);
 

@@ -32,7 +32,7 @@ test('the run dialog starts a run with the harness, model and effort that were c
   await sidePanel(page).getByRole('button', { name: 'Run Develop_Feature' }).click()
   const dialog = page.getByRole('dialog')
   const harness = dialog.getByLabel('Harness', { exact: true })
-  const model = dialog.getByLabel('Model', { exact: true })
+  const model = dialog.getByRole('combobox', { name: 'Model of the run' })
   const effort = dialog.getByLabel('Effort', { exact: true })
   const folded = dialog.locator('details.run-selection > summary')
   await expect(dialog.getByRole('button', { name: 'Start run' })).toBeEnabled()
@@ -122,4 +122,86 @@ test('the run dialog starts a run with no selection when no harness is chosen', 
   await dialog.getByRole('button', { name: 'Start run' }).click()
   await expect.poll(() => starts.length).toBe(1)
   expect(starts[0]).not.toHaveProperty('selection')
+})
+
+test('the run dialog lists the models of the harness that is chosen', async ({ page }) => {
+  // Low, so that the dialog has no room for the list.
+  await page.setViewportSize({ width: 1000, height: 560 })
+  await page.goto('/')
+  await openSection(page, 'Definitions')
+  await sidePanel(page).getByRole('button', { name: 'Run Develop_Feature' }).click()
+  const dialog = page.getByRole('dialog')
+  const harness = dialog.getByLabel('Harness', { exact: true })
+  const model = dialog.getByRole('combobox', { name: 'Model of the run' })
+  const folded = dialog.locator('details.run-selection > summary')
+  const options = dialog.getByRole('listbox').getByRole('option')
+  await folded.click()
+
+  for (const [name, first] of [
+    ['Claude', 'sonnet'],
+    ['Codex', 'gpt-stub-a'],
+    ['Opencode', 'openrouter/z-ai/glm-5.3-flash'],
+  ] as const) {
+    await harness.selectOption(name)
+    await expect(model).toHaveValue('')
+    await model.click()
+    const option = options.filter({ hasText: first }).first()
+    await expect(option).toBeVisible()
+    // The whole list is in the window, and nothing of the dialog lies over it.
+    const list = (await dialog.getByRole('listbox').boundingBox())!
+    expect(list.y).toBeGreaterThanOrEqual(0)
+    expect(list.y + list.height).toBeLessThanOrEqual(560)
+    await option.click()
+    await expect(model).toHaveValue(first)
+    await expect(options).toHaveCount(0)
+    await expect(folded).toContainText(first)
+  }
+
+  // Escape shuts the list first, and the dialog only when there is none.
+  await model.click()
+  await expect(options.first()).toBeVisible()
+  await model.press('Escape')
+  await expect(options).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await model.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})
+
+test('a model typed in the run dialog is used when "Start run" is clicked straight after', async ({
+  page,
+}) => {
+  // High, so that the dialog is not at its full height and would grow or shrink with what is in it.
+  await page.setViewportSize({ width: 1280, height: 1300 })
+  const starts: unknown[] = []
+  await overrideBus(
+    page,
+    {},
+    {
+      answers: {
+        'terminal.start': (params) => {
+          starts.push(params)
+          return { error: { code: 'unavailable', message: 'not started here' } }
+        },
+      },
+    },
+  )
+  await page.goto('/')
+  await openSection(page, 'Definitions')
+  await sidePanel(page).getByRole('button', { name: 'Run Develop_Feature' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('details.run-selection > summary').click()
+  await dialog.getByLabel('Harness', { exact: true }).selectOption('Claude')
+  await dialog.getByRole('combobox', { name: 'Model of the run' }).fill('claude-full-id-1')
+  const start = dialog.getByRole('button', { name: 'Start run' })
+  await expect(start).toBeEnabled()
+  await expect(dialog.getByText('No listed model has those words.')).toBeVisible()
+  // The box is left on the press: nothing may move from under the pointer before the release.
+  const before = await start.boundingBox()
+  await start.hover()
+  await page.mouse.down()
+  await page.waitForTimeout(200)
+  expect(await start.boundingBox()).toEqual(before)
+  await page.mouse.up()
+  await expect.poll(() => starts.length).toBe(1)
+  expect(starts[0]).toMatchObject({ selection: { harness: 'Claude', model: 'claude-full-id-1' } })
 })

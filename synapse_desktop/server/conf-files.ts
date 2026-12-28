@@ -11,6 +11,8 @@ async function exists(path: string): Promise<boolean> {
   return (await stat(path).catch(() => null))?.isFile() ?? false
 }
 
+// Where the Synapse conf file of that name is: the first candidate that exists, else the one to
+// create.
 export async function confFile({ env, home }: Environment, name: string): Promise<string> {
   const base = env.XDG_CONFIG_HOME ? env.XDG_CONFIG_HOME : join(home, '.config')
   const candidates = [join(base, 'synapse', name), join(home, '.claude', name)]

@@ -4,6 +4,8 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Core.JSON_Logic;
+with Synapse.Core.Language.Parser;
+with Synapse.Core.Language.Terms;
 with Synapse.Core.Text_Lists;
 
 package body Synapse.Pipeline.Guards.Tests is
@@ -22,6 +24,17 @@ package body Synapse.Pipeline.Guards.Tests is
       Assert (Parsed.Ok, "the sample is JSON: " & Text);
       return Parsed.Item;
    end Rule;
+
+   --  The guard that the patterns in Text become.
+   function Pattern_Rule (Text : String) return JSON.Value is
+      package Parser renames Synapse.Core.Language.Parser;
+      Read : constant Parser.Term_Results.Result :=
+        Parser.Parse_Patterns (Text);
+   begin
+      Assert (Parser.Term_Results.Is_Success (Read), "patterns: " & Text);
+      return
+        Synapse.Core.Language.Terms.To_JSON (Parser.Term_Results.Value (Read));
+   end Pattern_Rule;
 
    function Data_Of (Text : String) return JSON.Value is (Rule (Text));
 
@@ -254,6 +267,89 @@ package body Synapse.Pipeline.Guards.Tests is
       Assert (not Always_True (Rule ("{""and"": [1, 2]}")), "a number");
    end Always_True_Needs_No_Result;
 
+   procedure Patterns_Hold_When_They_Fit (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Check
+        (Guard : String; Of_Result : JSON.Value; Wanted : Boolean;
+         Label : String)
+      is
+         R : constant Guard_Results.Result :=
+           Holds (Pattern_Rule (Guard), Of_Result);
+      begin
+         Assert (Guard_Results.Is_Success (R), Label & ": evaluates");
+         Assert (Guard_Results.Value (R) = Wanted, Label);
+      end Check;
+
+      Failing : constant String :=
+        "[[:result, ""failing"", :count], [gt, :count, 0]]";
+   begin
+      Check (Failing, Result ("x", "{""failing"": 2}"), True, "two failing");
+      Check (Failing, Result ("x", "{""failing"": 0}"), False, "none failing");
+      Check (Failing, Result ("x"), False, "no such field");
+      Check
+        (Failing, Result ("x", "{""failing"": null}"), False, "a null field");
+      Check (Failing, JSON.Null_Value, False, "no result");
+      Check
+        ("[[:result, outcome, [""Done"", ""Fixed""]]]", Result ("Fixed"), True,
+         "one of two outcomes");
+      Check
+        ("[[:result, summary, ""a summary""]]", Result ("x"), True,
+         "the summary");
+      Check
+        ("[[:result, ""secret"", :any]]",
+         Rule ("{""outcome"": ""x"", ""secret"": 1, ""data"": {}}"), False,
+         "another member is not there to read");
+   end Patterns_Hold_When_They_Fit;
+
+   procedure Patterns_That_Cannot_Run_Fail (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Many : Unbounded_String := To_Unbounded_String ("0");
+
+      procedure Fails (Guard, Of_Result : JSON.Value; Message : String) is
+         R : constant Guard_Results.Result := Holds (Guard, Of_Result);
+      begin
+         Assert (not Guard_Results.Is_Success (R), Message & ": fails");
+         Assert
+           (Ada.Strings.Fixed.Index
+              (To_String (Guard_Results.Error (R)), Message) = 1,
+            "says '" & Message & "', says "
+            & To_String (Guard_Results.Error (R)));
+      end Fails;
+   begin
+      for I in 1 .. 1_999 loop
+         Append (Many, ", 0");
+      end loop;
+      Fails
+        (Pattern_Rule
+           ("[[:result, ""n"", :a], [:result, ""m"", :b], [gt, :b, :a]]"),
+         Result
+           ("x", "{""n"": [" & To_String (Many) & "], ""m"": ["
+                 & To_String (Many) & "]}"),
+         "the guard takes too long");
+      Fails (Rule ("[1]"), Result ("x"), "the guard is no list of patterns: ");
+      Assert
+        (Problem (Pattern_Rule ("[[:result, outcome, ""Done""]]")).Found,
+         "Problem is about JsonLogic and refuses patterns");
+   end Patterns_That_Cannot_Run_Fail;
+
+   procedure Data_Fields_Read_Names_The_Properties_Of_Patterns
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Fields : constant Synapse.Core.Text_Lists.Vector :=
+        Data_Fields_Read
+          (Pattern_Rule
+             ("[[:result, outcome, ""x""], [:result, ""b"", :b], "
+              & "[not, [:result, ""a"", :b], [:result, ""b"", 1]]]"));
+   begin
+      Assert
+        (Natural (Fields.Length) = 2
+         and then To_String (Fields (1)) = "b"
+         and then To_String (Fields (2)) = "a",
+         "b and a, each once, in the order first seen");
+   end Data_Fields_Read_Names_The_Properties_Of_Patterns;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -295,6 +391,15 @@ package body Synapse.Pipeline.Guards.Tests is
       Register_Routine
         (T, Always_True_Needs_No_Result'Access,
          "Always_True needs no result to be true");
+      Register_Routine
+        (T, Patterns_Hold_When_They_Fit'Access,
+         "Patterns hold when they fit");
+      Register_Routine
+        (T, Patterns_That_Cannot_Run_Fail'Access,
+         "Patterns that cannot run fail");
+      Register_Routine
+        (T, Data_Fields_Read_Names_The_Properties_Of_Patterns'Access,
+         "Data_Fields_Read names the properties of patterns");
    end Register_Tests;
 
 end Synapse.Pipeline.Guards.Tests;

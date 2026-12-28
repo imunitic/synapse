@@ -77,6 +77,7 @@ package Synapse.Pipeline.States is
       end case;
    end record;
 
+   --  A run between two steps.
    type State is record
       Pipeline        : Ada.Strings.Unbounded.Unbounded_String;
       Status          : Run_Status := Running;
@@ -136,6 +137,7 @@ package Synapse.Pipeline.States is
      (Item : Resolved.Pipeline; Input : Synapse.Core.JSON.Value) return State
    with Pre => (for some S of Item.Steps => not S.Is_Handler);
 
+   --  Whether the run is over.
    function Is_Terminal (Item : State) return Boolean is
      (Item.Status in Completed | Failed);
 
@@ -148,17 +150,21 @@ package Synapse.Pipeline.States is
    function Question_Members (Item : Question)
       return Synapse.Core.JSON.Member_Array;
 
+   --  The state as the document in the package comment.
    function To_JSON (Item : State) return Synapse.Core.JSON.Value;
 
+   --  The state document as text.
    function To_Text (Item : State) return String;
 
    --  What is wrong with a document, said by where in it.
    package State_Results is new Synapse.Core.Results
      (State, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  The state in Document, or what is wrong with it.
    function From_JSON
      (Document : Synapse.Core.JSON.Value) return State_Results.Result;
 
+   --  The state in a text that is one state document.
    function Parse (Text : String) return State_Results.Result
    with Pre => Text'Last < Positive'Last;
 

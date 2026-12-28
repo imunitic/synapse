@@ -243,6 +243,7 @@ package body Synapse.Pipeline.Session_Support is
               (Configs.Environment_Maps.Key (Item) & "="
                & Configs.Environment_Maps.Element (Item)));
       end loop;
+      Into.Append (To_Unbounded_String (No_Brain));
    end Add_Settings;
 
 end Synapse.Pipeline.Session_Support;

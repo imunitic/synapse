@@ -1,6 +1,10 @@
+// The rail at the left edge of the window.
+
 import type { ComponentType, Dispatch } from 'react'
 import {
+  BrainIcon,
   DefinitionsIcon,
+  DocsIcon,
   ExecutionsIcon,
   HomeIcon,
   SettingsIcon,
@@ -8,6 +12,8 @@ import {
   TerminalIcon,
   VaultIcon,
 } from '../components/icons.tsx'
+import { useBrain } from '../state/brain.ts'
+import { useConfig } from '../state/config.tsx'
 import type { Action, RailSection, ShellState } from '../state/state.ts'
 import { AccountButton } from '../app/SignOut.tsx'
 
@@ -15,10 +21,16 @@ const SECTIONS: { section: RailSection; label: string; icon: ComponentType }[] =
   { section: 'definitions', label: 'Definitions', icon: DefinitionsIcon },
   { section: 'executions', label: 'Executions', icon: ExecutionsIcon },
   { section: 'vault', label: 'Vault', icon: VaultIcon },
+  { section: 'brain', label: 'Brain', icon: BrainIcon },
+  { section: 'docs', label: 'Documentation', icon: DocsIcon },
   { section: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
 
+// A button for each section of the side panel and for the pages reached directly.
 export function Rail({ state, dispatch }: { state: ShellState; dispatch: Dispatch<Action> }) {
+  const { glows } = useBrain()
+  const { state: config } = useConfig()
+  const brainGlows = glows.size > 0 && config.status === 'ready' && config.config.brainGlow
   return (
     <nav className="rail" aria-label="Sections">
       <button
@@ -52,11 +64,14 @@ export function Rail({ state, dispatch }: { state: ShellState; dispatch: Dispatc
       {SECTIONS.map(({ section, label, icon: Glyph }) => (
         <button
           key={section}
-          className="rail-button"
+          className={`rail-button${section === 'brain' ? ' rail-brain' : ''}`}
+          data-glow={section === 'brain' && brainGlows ? 'used' : undefined}
           aria-label={label}
           title={label}
           aria-pressed={state.panelOpen && state.section === section}
-          onClick={() => dispatch({ type: 'selectSection', section })}
+          onClick={() =>
+            dispatch(section === 'docs' ? { type: 'openDocs' } : { type: 'selectSection', section })
+          }
         >
           <Glyph />
         </button>

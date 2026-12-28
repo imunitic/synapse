@@ -18,13 +18,16 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Pipeline.Choices is
 
+   --  The JSON values a choice is written in.
    package JSON renames Synapse.Core.JSON;
 
+   --  One case of a choice: the pipeline it names when its condition is true.
    type Choice_Case is record
       Condition : JSON.Value;  --  a JsonLogic rule, as an edge's guard
       Pipeline  : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  The cases of a choice, in the order tried.
    package Case_Vectors is new Ada.Containers.Vectors (Positive, Choice_Case);
 
    --  The pipelines a step chooses from. Otherwise is the `else`; it is empty
@@ -41,6 +44,7 @@ package Synapse.Pipeline.Choices is
    function Problem (Written : JSON.Value)
       return Synapse.Core.Optional_Text.Option;
 
+   --  The choice Written stands for.
    function From_JSON (Written : JSON.Value) return Choice
    with Pre => not Problem (Written).Found;
 
@@ -54,12 +58,14 @@ package Synapse.Pipeline.Choices is
    --  choice was true, or none was.
    type Pick_Source is (No_Choice, By_Case, By_Else);
 
+   --  The pipeline picked and how.
    type Picked is record
       Pipeline : Ada.Strings.Unbounded.Unbounded_String;
       Source   : Pick_Source := No_Choice;
       Position : Natural := 0;  --  the case, from 1; 0 unless By_Case
    end record;
 
+   --  A pick, or why a condition could not be evaluated.
    package Pick_Results is new Synapse.Core.Results
      (Picked, Ada.Strings.Unbounded.Unbounded_String);
 

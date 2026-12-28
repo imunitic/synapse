@@ -40,13 +40,14 @@ pub fn code_of_status(status: u16) -> ErrorCode {
     }
 }
 
-/// What a client subscribes to: the files of a place, the events of a run, or the usage of the
-/// harnesses.
+/// What a client subscribes to: the files of a place, the events of a run, the usage of the
+/// harnesses, what happens in the brain, or the terminal sessions the host starts by itself.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[serde(try_from = "String", into = "String")]
 pub struct Topic(String);
 
 impl Topic {
+    /// The topic named by `text`, or `None` when it names none.
     pub fn parse(text: &str) -> Option<Topic> {
         let id = |id: &str| {
             (1..=64).contains(&id.len())
@@ -59,12 +60,20 @@ impl Topic {
             (_, Some(run)) => id(run),
             _ => matches!(
                 text,
-                "usage" | "links" | "files.work" | "files.definitions" | "files.vault"
+                "usage"
+                    | "brain"
+                    | "links"
+                    | "terminals"
+                    | "files.work"
+                    | "files.definitions"
+                    | "files.vault"
+                    | "files.config"
             ),
         };
         valid.then(|| Topic(text.to_string()))
     }
 
+    /// The topic as it is written in a message.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -87,6 +96,7 @@ impl From<Topic> for String {
 /// Where an event stream resumes: the index of the last event a client has.
 pub type Cursor = u64;
 
+/// Which kind of host the page talks to.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum HostKind {
@@ -156,6 +166,7 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, 
     Value::deserialize(deserializer).map(Some)
 }
 
+/// Why a request was not answered.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ReplyError {
     pub code: ErrorCode,
@@ -197,6 +208,7 @@ pub enum HostMessage {
 }
 
 impl HostMessage {
+    /// The reply that answers the request `id` with `result`.
     pub fn result(id: &str, result: Value) -> HostMessage {
         HostMessage::Reply {
             id: id.to_string(),
@@ -205,6 +217,7 @@ impl HostMessage {
         }
     }
 
+    /// The reply that refuses the request `id`.
     pub fn error(id: &str, code: ErrorCode, message: impl Into<String>) -> HostMessage {
         HostMessage::Reply {
             id: id.to_string(),

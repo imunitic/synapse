@@ -94,3 +94,25 @@ test('an image of a note opens in a viewer, which Escape closes', async ({ page 
   await viewer.getByRole('button', { name: 'Close' }).click()
   await expect(viewer).toHaveCount(0)
 })
+
+test('a note read again shows its image files as they are then', async ({ page }) => {
+  await page.goto('/')
+  await openSection(page, 'Vault')
+  const panel = sidePanel(page)
+  await panel.getByRole('button', { name: 'work' }).click()
+  await panel.getByRole('button', { name: 'Shots' }).click()
+
+  const body = showingPage(page).locator('.note-body')
+  const first = body.getByRole('img', { name: 'First shot' })
+  await expect(first).toHaveAttribute('src', /^data:image\/png;base64,/)
+  await expect(body).toContainText('Gone shot image not found')
+
+  // Bytes after the end of a PNG leave the picture readable.
+  const changed = Buffer.concat([PNG, Buffer.from('changed')])
+  writeFileSync(join(vault, 'assets', 'one.png'), changed)
+  writeFileSync(join(vault, 'assets', 'gone.png'), PNG)
+  await showingPage(page).getByRole('button', { name: 'Read the note again' }).click()
+
+  await expect(first).toHaveAttribute('src', `data:image/png;base64,${changed.toString('base64')}`)
+  await expect(body.getByRole('img', { name: 'Gone shot' })).toBeVisible()
+})

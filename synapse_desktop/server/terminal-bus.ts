@@ -5,6 +5,7 @@ import { HostError, type Handlers } from '../shared/dispatch.ts'
 import { terminalClientStreamSchema } from '../shared/terminal.ts'
 import type { Sessions, Sink } from './terminal-sessions.ts'
 
+// The terminal messages of one connection, over the host's sessions.
 export function terminalHandlers(sessions: Sessions, owner: string, sink: Sink): Handlers {
   return {
     'terminal.start': (params) => sessions.start(params, owner, sink),

@@ -20,6 +20,7 @@ const LABELS: Record<IntegrationState, string> = {
   newer: "Installed, newer than this app's Synapse",
 }
 
+// The words for an integration's state.
 export function stateLabel(state: IntegrationState): string {
   return LABELS[state]
 }
@@ -42,7 +43,7 @@ export function packageVersion(version: string | null): string {
 
 // The harnesses an install or update covers: every one that is available on this machine. The npm
 // packages are global, so the hook programs of every harness move to the new version at once;
-// configuring each keeps its skills, commands and hook files at that version too.
+// configuring each keeps its skills and hook files at that version too.
 export function harnessesToConfigure(isMissing: (harness: Harness) => boolean): Harness[] {
   return HARNESSES.filter((harness) => !isMissing(harness))
 }
@@ -111,7 +112,7 @@ export function writesFor(harness: Harness): string[] {
     case 'Claude':
       return [
         '~/.claude/settings.json: the hooks of Synapse are merged in and a copy is kept as settings.json.bak',
-        '~/.claude/skills and ~/.claude/commands: the skills and commands of Synapse',
+        '~/.claude/skills: the skills of Synapse',
       ]
     case 'Codex':
       return [
@@ -121,7 +122,7 @@ export function writesFor(harness: Harness): string[] {
     case 'Opencode':
       return [
         '~/.config/opencode/plugin/synapse.js: the plugin of Synapse',
-        '~/.config/opencode/skill and ~/.config/opencode/command: the skills and commands of Synapse',
+        '~/.config/opencode/skill: the skills of Synapse',
       ]
   }
 }

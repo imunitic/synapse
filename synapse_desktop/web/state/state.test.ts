@@ -149,6 +149,78 @@ describe('schema pages', () => {
   })
 })
 
+describe('the pages of the brain', () => {
+  const lesson = { kind: 'brain-entry', id: 'f-1a2b3c4d', title: 'Water the ferns' } as const
+  const stand = { kind: 'brain-entry', id: 'e-5e6f7a8b', title: 'Where it stands' } as const
+
+  it('are a page for each entry, named by its line in the list, opened once', () => {
+    expect(pageId(lesson)).toBe('brain-entry:f-1a2b3c4d')
+    expect(pageTitle(lesson)).toBe('Water the ferns')
+    expect(sidebarOf(lesson)).toBeNull()
+    const opened = run([
+      { type: 'openPage', page: lesson },
+      { type: 'openPage', page: stand },
+      { type: 'openPage', page: { ...lesson, title: 'Water the ferns twice' } },
+    ])
+    expect(opened.tabs.map((t) => t.id)).toEqual([
+      'brain-entry:f-1a2b3c4d',
+      'brain-entry:e-5e6f7a8b',
+    ])
+    expect(opened.activeId).toBe('brain-entry:f-1a2b3c4d')
+  })
+
+  it('belong to the section Brain, which the panel shows when one is opened', () => {
+    expect(sectionOf(lesson)).toEqual({ section: 'brain' })
+    expect(run([{ type: 'openPage', page: lesson }]).section).toBe('brain')
+  })
+
+  it('have a section in the rail that shows its panel, and hides it when chosen again', () => {
+    const shown = run([{ type: 'selectSection', section: 'brain' }])
+    expect(shown).toMatchObject({ section: 'brain', panelOpen: true })
+    expect(run([{ type: 'selectSection', section: 'brain' }], shown).panelOpen).toBe(false)
+  })
+})
+
+describe('the map of the brain', () => {
+  const map = { kind: 'brain-map' } as const
+  const mark = (address: string | null): Action => ({ type: 'markBrainEntry', address })
+
+  it('is one page of the section Brain, opened once', () => {
+    expect(pageId(map)).toBe('brain-map')
+    expect(pageTitle(map)).toBe('Brain')
+    expect(sectionOf(map)).toEqual({ section: 'brain' })
+    expect(sidebarOf(map)).toBeNull()
+    const opened = run([
+      { type: 'openPage', page: map },
+      { type: 'openPage', page: settings },
+      { type: 'openPage', page: map },
+    ])
+    expect(opened.tabs.map((t) => t.id)).toEqual(['brain-map', 'settings:general'])
+    expect(opened).toMatchObject({ activeId: 'brain-map', section: 'brain' })
+  })
+
+  it('has one marked entry at most, and marking opens no tab', () => {
+    const opened = run([{ type: 'openPage', page: map }])
+    expect(opened.brainMarked).toBeNull()
+    const marked = run([mark('f-1a2b3c4d'), mark('stand:shop')], opened)
+    expect(marked).toEqual({ ...opened, brainMarked: 'stand:shop' })
+    expect(run([mark(null)], marked).brainMarked).toBeNull()
+  })
+
+  it('takes its mark with it when its tab is closed, and only then', () => {
+    const marked = run([
+      { type: 'openPage', page: settings },
+      { type: 'openPage', page: map },
+      mark('f-1a2b3c4d'),
+    ])
+    const other = run([{ type: 'closeTab', id: 'settings:general' }], marked)
+    expect(other.brainMarked).toBe('f-1a2b3c4d')
+    const closed = run([{ type: 'closeTab', id: 'brain-map' }], marked)
+    expect(closed.brainMarked).toBeNull()
+    expect(closed.tabs.map((t) => t.id)).toEqual(['settings:general'])
+  })
+})
+
 describe('the new note page', () => {
   it('is one tab, with its own id and title, that opening again does not repeat', () => {
     const page = { kind: 'new-note' } as const
@@ -345,6 +417,7 @@ describe('settings pages', () => {
       'vault',
       'conventions',
       'graph',
+      'brain',
       'environment',
       'integrations',
       'terminals',
@@ -1263,5 +1336,120 @@ describe('removed executions', () => {
 
   it('changes nothing for ids with no open tab', () => {
     expect(reduce(opened, { type: 'executionsRemoved', ids: ['gone', 'other'] })).toEqual(opened)
+  })
+})
+
+describe('a session the host announces', () => {
+  const session = (id: string, executionId: string) => ({
+    session: id,
+    title: 'Develop',
+    kind: 'Pipeline' as const,
+    cwd: '/repo',
+    pipeline: 'Develop',
+    executionId,
+    loaded: false,
+    note: '',
+    exited: null,
+  })
+
+  it('is attached to on a tab of its run, and the page that shows stays', () => {
+    const shell = reduce(initialState, { type: 'openTerminal', kind: 'Shell', cwd: '', id: 's' })
+    const next = reduce(shell, { type: 'announcedTerminal', session: session('a', 'exec-1') })
+    expect(next.tabs.map((t) => t.id)).toEqual(['terminals', 'execution:exec-1'])
+    expect(next.activeId).toBe('terminals')
+    expect(next.activeTerminal).toBe('s')
+    expect(next.terminals[1]).toMatchObject({ id: 'a', executionId: 'exec-1', attach: true })
+  })
+
+  it('is not added twice, nor its tab', () => {
+    const action = { type: 'announcedTerminal' as const, session: session('a', 'exec-1') }
+    const once = reduce(initialState, action)
+    expect(reduce(once, action)).toBe(once)
+    const open = reduce(initialState, {
+      type: 'openPage',
+      page: { kind: 'execution', id: 'exec-1' },
+    })
+    const next = reduce(open, action)
+    expect(next.tabs).toEqual(open.tabs)
+    expect(next.activeId).toBe('execution:exec-1')
+  })
+
+  it.each([
+    ['ended first', ['a', 'b']],
+    ['live first', ['b', 'a']],
+  ])('shows the live terminal of a run adopted with its ended one, %s', (_, order) => {
+    const next = reduce(initialState, {
+      type: 'adoptTerminals',
+      sessions: order.map((id) => ({
+        ...session(id, 'exec-1'),
+        exited: id === 'a' ? 1 : null,
+      })),
+    })
+    expect(next.terminals.map((t) => t.id)).toEqual(['b'])
+  })
+
+  it('keeps the ended terminal of a run that has no live one', () => {
+    const next = reduce(initialState, {
+      type: 'adoptTerminals',
+      sessions: [
+        { ...session('a', 'exec-1'), exited: 1 },
+        session('b', 'exec-2'),
+        { ...session('s', 'exec-2'), kind: 'Shell' as const, exited: 0 },
+      ],
+    })
+    expect(next.terminals.map((t) => t.id)).toEqual(['a', 'b', 's'])
+  })
+
+  it('takes the place of the ended terminal of its run', () => {
+    const first = reduce(initialState, {
+      type: 'announcedTerminal',
+      session: session('a', 'exec-1'),
+    })
+    const ended = reduce(first, { type: 'terminalEnded', id: 'a' })
+    const next = reduce(ended, { type: 'announcedTerminal', session: session('b', 'exec-1') })
+    expect(next.terminals.map((t) => t.id)).toEqual(['b'])
+    expect(next.tabs.filter((t) => t.id === 'execution:exec-1')).toHaveLength(1)
+  })
+})
+
+describe('the documentation tab', () => {
+  const chapter = { kind: 'docs', path: 'docs/user/home.md' } as const
+
+  it('opens once, and goes to the page asked for', () => {
+    const state = run([
+      { type: 'openPage', page: { kind: 'docs' } },
+      { type: 'openPage', page: chapter },
+    ])
+    expect(state.tabs).toEqual([{ id: 'docs', page: chapter }])
+    expect(state.section).toBe('docs')
+    expect(pageTitle(chapter)).toBe('Documentation')
+  })
+
+  it('stays on its page when the rail opens it again', () => {
+    const state = run(
+      [
+        { type: 'openPage', page: chapter },
+        { type: 'openPage', page: settings },
+        { type: 'openDocs' },
+      ],
+      startState,
+    )
+    expect(state.tabs.find((t) => t.id === 'docs')?.page).toEqual(chapter)
+    expect(state).toMatchObject({ activeId: 'docs', section: 'docs', panelOpen: true })
+  })
+
+  it('has its panel opened by the rail, and hidden when both already show', () => {
+    const opened = run([{ type: 'setPanel', open: false }, { type: 'openDocs' }])
+    expect(opened).toMatchObject({ activeId: 'docs', section: 'docs', panelOpen: true })
+    expect(run([{ type: 'openDocs' }], opened).panelOpen).toBe(false)
+  })
+
+  it('brings the panel back to the contents from another section', () => {
+    const state = run([
+      { type: 'openDocs' },
+      { type: 'selectSection', section: 'vault' },
+      { type: 'openDocs' },
+    ])
+    expect(state).toMatchObject({ section: 'docs', panelOpen: true })
   })
 })

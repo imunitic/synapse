@@ -4,7 +4,8 @@
 //! between runs, since reading one takes seconds for some.
 
 use crate::config::is_model_name;
-use crate::environment::{program_path, Environment};
+use crate::environment::{program_path, Environment, NO_BRAIN};
+use crate::login_path::{resolve_path, LIMIT};
 use crate::messages::{Harness, ModelCatalog, ModelOption};
 use crate::status::{combined_path, LoginPath};
 use crate::time::iso_millis;
@@ -36,6 +37,7 @@ type RunProgram = dyn Fn(String, Vec<String>, BTreeMap<String, String>) -> Runni
 pub struct ProgramRunner(Arc<RunProgram>);
 
 impl ProgramRunner {
+    /// A runner that runs each program with `run`, given its name, arguments and environment.
     pub fn new<F, Fut>(run: F) -> ProgramRunner
     where
         F: Fn(String, Vec<String>, BTreeMap<String, String>) -> Fut + Send + Sync + 'static,
@@ -46,6 +48,7 @@ impl ProgramRunner {
         }))
     }
 
+    /// Runs `program` with `args` in the environment `env`.
     pub async fn run(
         &self,
         program: &str,
@@ -160,6 +163,8 @@ pub fn connected_providers(auth_list: &str) -> BTreeSet<String> {
 /// The provider that serves a model on OpenCode itself, which needs no credentials of the person's.
 const OWN_PROVIDER: &str = "opencode";
 
+/// The catalogue of OpenCode, from what it prints of its models and of the providers it is signed in
+/// to.
 pub fn opencode_catalog(models_output: &str, auth_output: &str) -> ModelCatalog {
     let connected = connected_providers(auth_output);
     let mut models: Vec<ModelOption> = parse_opencode_models(models_output)
@@ -214,6 +219,7 @@ pub fn parse_claude_models(stdout: &str) -> (Option<String>, Vec<String>) {
     (current, names)
 }
 
+/// The catalogue of Claude Code, from what `/model` answered.
 pub fn claude_catalog(stdout: &str) -> ModelCatalog {
     let (current, names) = parse_claude_models(stdout);
     let note = if names.is_empty() {
@@ -353,16 +359,17 @@ async fn read_catalog(
 pub async fn read_models(
     harness: Harness,
     runner: &ProgramRunner,
-    env: &BTreeMap<String, String>,
+    environment: &Environment,
     login: &LoginPath,
 ) -> ModelCatalog {
     // This host's PATH first, then the login shell's, for a harness only it can find.
     let path = combined_path(
-        env.get("PATH").map(String::as_str),
-        login.read().await.as_deref(),
+        environment.env.get("PATH").map(String::as_str),
+        Some(&resolve_path(environment, login, LIMIT).await.path),
     );
-    let mut where_ = env.clone();
+    let mut where_ = environment.env.clone();
     where_.insert("PATH".into(), path);
+    where_.insert(NO_BRAIN.0.into(), NO_BRAIN.1.into());
     let catalog = read_catalog(harness, runner, &where_).await;
     if !catalog.models.is_empty() {
         return catalog;
@@ -480,8 +487,8 @@ impl ModelStore {
         let now: Arc<dyn Fn() -> i64 + Send + Sync> =
             Arc::new(|| crate::time::millis(std::time::SystemTime::now()));
         ModelStore::new(file, now, move |harness| {
-            let (runner, env, login) = (runner.clone(), environment.env.clone(), login.clone());
-            async move { read_models(harness, &runner, &env, &login).await }
+            let (runner, environment, login) = (runner.clone(), environment.clone(), login.clone());
+            async move { read_models(harness, &runner, &environment, &login).await }
         })
     }
 

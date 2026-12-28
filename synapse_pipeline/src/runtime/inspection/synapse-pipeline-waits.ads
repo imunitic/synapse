@@ -46,6 +46,7 @@ package Synapse.Pipeline.Waits is
    --  whether the run may take more steps than its limit.
    type Wait_Kind is (Question, Edge, Command, Steps);
 
+   --  What `waiting.json` holds.
    type Wait is record
       Kind        : Wait_Kind := Question;
 
@@ -87,6 +88,7 @@ package Synapse.Pipeline.Waits is
    --  terminal let go, or the step's result taken while it held it.
    type Reply_Kind is (Answer, Take, Attached, Detached, Done);
 
+   --  One reply, as `reply.json` holds it.
    type Reply (Kind : Reply_Kind := Answer) is record
       --  Who answered, when it was not the person themselves; only an Answer
       --  and a Take have it.
@@ -101,19 +103,24 @@ package Synapse.Pipeline.Waits is
       end case;
    end record;
 
+   --  A wait, or none.
    package Wait_Options is new Synapse.Core.Options (Wait);
 
+   --  The wait as `waiting.json` holds it.
    function To_JSON (Item : Wait) return Synapse.Core.JSON.Value;
 
    --  What is wrong with a document, said by where in it.
    package Wait_Results is new Synapse.Core.Results
      (Wait, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  The wait in Document, or what is wrong with it.
    function From_JSON
      (Document : Synapse.Core.JSON.Value) return Wait_Results.Result;
 
+   --  The reply as `reply.json` holds it.
    function To_JSON (Item : Reply) return Synapse.Core.JSON.Value;
 
+   --  A reply, or what is wrong with the document.
    package Reply_Results is new Synapse.Core.Results
      (Reply, Ada.Strings.Unbounded.Unbounded_String);
 
@@ -135,8 +142,10 @@ package Synapse.Pipeline.Waits is
       Since  : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  The request as `pause.json` holds it.
    function To_JSON (Item : Pause_Request) return Synapse.Core.JSON.Value;
 
+   --  A pause request, or what is wrong with the document.
    package Pause_Results is new Synapse.Core.Results
      (Pause_Request, Ada.Strings.Unbounded.Unbounded_String);
 
@@ -145,6 +154,7 @@ package Synapse.Pipeline.Waits is
    function From_JSON
      (Document : Synapse.Core.JSON.Value) return Pause_Results.Result;
 
+   --  A pause request, or none.
    package Pause_Options is new Synapse.Core.Options (Pause_Request);
 
    --  What `pause.json` in the record of the execution Id asks for; nothing

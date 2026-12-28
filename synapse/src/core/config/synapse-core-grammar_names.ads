@@ -7,6 +7,7 @@ package Synapse.Core.Grammar_Names with SPARK_Mode is
 
    Max_Name_Length : constant := 4096;
 
+   --  Whether Name starts with the repository prefix `tree-sitter-`.
    function Has_Repo_Prefix (Name : String) return Boolean
    is (Name'Length >= Repo_Prefix'Length
        and then

@@ -13,12 +13,14 @@ package Synapse.Core.Text_Search is
       First, Last : Positive;
    end record;
 
+   --  A range, or none.
    package Line_Options is new Synapse.Core.Options (Line_Range);
 
    --  The first line of Text that contains Query, or none: its bytes in Text,
    --  no line feed.
    subtype Maybe_Line is Line_Options.Option;
 
+   --  The first line of Text that contains Query.
    function First_Matching_Line (Text, Query : String) return Maybe_Line with
      Pre => Text'Last < Positive'Last and then Query'Last < Positive'Last;
 
@@ -32,6 +34,7 @@ package Synapse.Core.Text_Search is
    function Count_Ignore_Case (Haystack, Needle : String) return Natural with
      Pre => Haystack'Last < Positive'Last and then Needle'Last < Positive'Last;
 
+   --  Line ranges in order.
    package Range_Vectors is new Ada.Containers.Vectors (Positive, Line_Range);
 
    --  The lines of Text that contain any of Terms, numbered from First_Line,

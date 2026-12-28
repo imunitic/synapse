@@ -25,6 +25,7 @@ package Synapse.Pipeline.Parser is
 
    use type Lexer.Token_Kind;
 
+   --  The definition, or the first error in the source.
    package Parse_Results is new Synapse.Core.Results
      (Syntax.Definition, Source_Errors.Source_Error);
 

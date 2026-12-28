@@ -13,6 +13,7 @@ with Synapse.Pipeline.Resolved;
 
 package Synapse.Pipeline.Step_Data is
 
+   --  The JSON values results and declarations are written in.
    package JSON renames Synapse.Core.JSON;
 
    --  The declaration a result of Item that ends with Outcome is checked

@@ -5,6 +5,7 @@
 use futures_util::{SinkExt, StreamExt};
 use std::collections::HashSet;
 use std::sync::Arc;
+use synapse_desktop_host::agent_runs;
 use synapse_desktop_host::environment::Environment;
 use synapse_desktop_host::guards::{check_upgrade, Policy};
 use synapse_desktop_host::host::Host;
@@ -128,12 +129,22 @@ async fn main() {
         .map(|address| address.to_string())
         .unwrap_or_default();
     let links_token = terminal_links::new_token();
+    // Where an agent's interactive run in a tab is handed to.
+    let runs = match agent_runs::listen() {
+        Ok(runs) => runs,
+        Err(error) => {
+            eprintln!("agent runs: {error}");
+            std::process::exit(1);
+        }
+    };
     let host = Arc::new(Host::system_with_terminals(
         Environment::from_process(),
         HostKind::Tauri,
         bundled,
         terminal_links::links_environment(&links_address, &links_token),
+        runs.environment(),
     ));
+    tokio::spawn(host.serve_agent_runs(runs));
     tokio::spawn(terminal_links::serve(
         links_listener,
         host.context().links.clone(),

@@ -17,20 +17,32 @@ Schema Vault_Note [Version => 1,
    Section References     [Required => False, Non_Empty => False];
    Section Open_Questions [Required => False, Non_Empty => False];
 
-   Check Filename_Is_Title  [Rule => {"eq": [{"var": "filename.stem"}, {"var": "frontmatter.title"}]},
+   Check Filename_Is_Title  [Fails_When => [
+                                [:note, file_name, :file],
+                                [:note, "title", :title],
+                                [ne, :file, :title]],
                              Message => "filename.stem: must equal frontmatter.title"];
-   Check Updated_After      [Rule => {"lte": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+   Check Updated_After      [Fails_When => [
+                                [:note, created_epoch, :created],
+                                [:note, updated_epoch, :updated],
+                                [gt, :created, :updated]],
                              Message => "frontmatter.updated: must not precede frontmatter.created"];
    Check Created_Is_Updated [On => Create,
-                             Rule => {"eq": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                             Fails_When => [
+                                [:note, created_epoch, :created],
+                                [:note, updated_epoch, :updated],
+                                [ne, :created, :updated]],
                              Message => "frontmatter.created: must equal frontmatter.updated on creation"];
    -- A plain note's Summary has content.
-   Check Summary_Has_Content [Rule    => {">": [{"var": "body.sections.Summary.words"}, 0]},
+   Check Summary_Has_Content [Fails_When => [
+                                 [not, ["Summary", words, :words], [gt, :words, 0]]],
                               Message => "the Summary is empty"];
 
-   Lint No_Hard_Wrap        [For_Each => "body.blocks",
-                             Where    => {"==": [{"var": "kind"}, "paragraph"]},
-                             Rule     => {"==": [{"var": "lines"}, 1]},
+   Lint No_Hard_Wrap        [Fails_When => [
+                                [:note, blocks, :block],
+                                [:block, kind, "paragraph"],
+                                [:block, lines, :lines],
+                                [gt, :lines, 1]],
                              Message  => "a paragraph is wrapped by hand",
                              Severity => Warn];
 }

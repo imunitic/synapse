@@ -22,6 +22,7 @@ package Synapse.Pipeline.Exports is
 
    Format : constant String := "synapse-pipeline-export/v1";
 
+   --  One definition of an export.
    type Item is record
       Kind : Syntax.Definition_Kind;
       Name : Unbounded_String;
@@ -30,8 +31,10 @@ package Synapse.Pipeline.Exports is
       Text : Unbounded_String;
    end record;
 
+   --  Definitions of an export, in order.
    package Item_Vectors is new Ada.Containers.Vectors (Positive, Item);
 
+   --  A pipeline with what it needs, as an export file holds it.
    type Export is record
       Pipeline    : Unbounded_String;
       Exported_By : Unbounded_String;
@@ -47,6 +50,7 @@ package Synapse.Pipeline.Exports is
       Definitions : Item_Vectors.Vector;
    end record;
 
+   --  An export, or why there is none.
    package Export_Results is new Synapse.Core.Results
      (Export, Unbounded_String);
 

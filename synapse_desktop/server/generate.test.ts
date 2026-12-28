@@ -245,7 +245,7 @@ describe('what the agent is given for a schema', () => {
     await mkdir(join(pkg, 'schema', 'vault-task-note'), { recursive: true })
     await writeFile(join(pkg, 'schema', 'vault-task-note', 'v1.synapse'), reference.example)
     const env = { SYNAPSE_CONTENT_ROOT: pkg, PATH: '' }
-    const docs = join(dir, 'docs', 'synapse')
+    const docs = join(dir, 'docs', 'cli')
     await mkdir(docs, { recursive: true })
     await writeFile(join(docs, 'synapse-note-schema.md'), 'docs page')
     await writeFile(join(docs, 'synapse-schema-rules.md'), 'docs rules')
@@ -639,7 +639,14 @@ describe('the model of a headless session', () => {
       expect.arrayContaining(['-m', model]),
     )
     const opencode = agentCommand({ ...run, harness: 'Opencode', model }).args
-    expect(opencode.slice(0, 5)).toEqual(['run', '--standalone', '--auto', '-m', model])
+    expect(opencode.slice(0, 6)).toEqual([
+      'run',
+      '--standalone',
+      '--auto',
+      '--archived',
+      '-m',
+      model,
+    ])
     // The prompt is still the last argument, after the flag.
     expect(opencode.at(-1)).toContain('p')
   })
@@ -673,7 +680,7 @@ describe('the effort of a headless session', () => {
       model: 'prov/model',
       effort: 'high',
     }).args
-    expect(args.slice(3, 5)).toEqual(['-m', 'prov/model#high'])
+    expect(args.slice(4, 6)).toEqual(['-m', 'prov/model#high'])
     expect(args.at(-1)).toContain('p')
   })
 

@@ -10,6 +10,7 @@ use crate::families::Context;
 use crate::messages::{CliBinary, RunRequest};
 use crate::protocol::{Cursor, Topic};
 use crate::runs::{ask_run, socket_path};
+use crate::terminal::Sessions;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{json, Value};
 use std::future::Future;
@@ -54,7 +55,21 @@ fn ignored(path: &Path, roots: &[PathBuf]) -> bool {
     })
 }
 
+/// Whether a change to this path is a change of the place. The config's folder holds other files.
+fn concerns(place: &str, path: &Path, roots: &[PathBuf], config_file: &Path) -> bool {
+    if place == "config" {
+        return path.file_name() == config_file.file_name();
+    }
+    !ignored(path, roots)
+}
+
 async fn place_dirs(place: &str, context: &Context) -> Vec<String> {
+    // Looked up without reading the config, so that a broken file is still watched for its repair.
+    // The folder is watched and not the file, since a save renames a new file over it.
+    if place == "config" {
+        let folder = context.config_file.parent().map(Path::to_path_buf);
+        return existing_dirs(folder.as_slice());
+    }
     let Ok(config) = crate::config::load_config(&context.config_file, &context.environment) else {
         return vec![];
     };
@@ -154,6 +169,7 @@ fn files(place: String, push: Push, context: Arc<Context>, timing: TopicTiming) 
                 let mut watchers = Vec::new();
                 for dir in &dirs {
                     let (changed, roots) = (changed.clone(), roots.clone());
+                    let (place, config_file) = (place.clone(), context.config_file.clone());
                     let made =
                         notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
                             if let Ok(event) = event {
@@ -163,7 +179,10 @@ fn files(place: String, push: Push, context: Arc<Context>, timing: TopicTiming) 
                                 if matches!(event.kind, notify::EventKind::Access(_)) {
                                     return;
                                 }
-                                if event.paths.iter().any(|p| !ignored(p, &roots))
+                                if event
+                                    .paths
+                                    .iter()
+                                    .any(|p| concerns(&place, p, &roots, &config_file))
                                     || event.paths.is_empty()
                                 {
                                     changed.notify_one();
@@ -270,11 +289,26 @@ fn events_of(result: Value) -> Vec<Value> {
 
 type Starting = Pin<Box<dyn Future<Output = Stop> + Send>>;
 
+/// Starts what a subscription to a topic needs.
+pub type Subscriber = Arc<dyn Fn(Topic, Option<Cursor>, Push) -> Starting + Send + Sync>;
+
+/// As `rest`, and with the `terminals` topic: each session of `sessions` the host starts by itself.
+pub fn with_terminals(sessions: Sessions, rest: Subscriber) -> Subscriber {
+    Arc::new(move |topic, after, push| {
+        if topic.as_str() != "terminals" {
+            return rest(topic, after, push);
+        }
+        let sessions = sessions.clone();
+        Box::pin(async move {
+            sessions.subscribe_started(Arc::new(move |info| {
+                push(serde_json::to_value(info).unwrap_or(Value::Null), None)
+            }))
+        })
+    })
+}
+
 /// What the host starts for a subscription to a topic.
-pub fn subscriber(
-    context: Arc<Context>,
-    timing: TopicTiming,
-) -> Arc<dyn Fn(Topic, Option<Cursor>, Push) -> Starting + Send + Sync> {
+pub fn subscriber(context: Arc<Context>, timing: TopicTiming) -> Subscriber {
     Arc::new(move |topic, after, push| {
         let context = context.clone();
         Box::pin(async move {
@@ -283,6 +317,11 @@ pub fn subscriber(
                 return context.usage.subscribe(Arc::new(move |event| {
                     push(serde_json::to_value(event).unwrap_or(Value::Null), None)
                 }));
+            }
+            if name == "brain" {
+                return context
+                    .brain
+                    .subscribe(Arc::new(move |message| push(message, None)));
             }
             if name == "links" {
                 return context

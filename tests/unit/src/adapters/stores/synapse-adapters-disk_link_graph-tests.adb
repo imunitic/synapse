@@ -186,6 +186,29 @@ package body Synapse.Adapters.Disk_Link_Graph.Tests is
          raise;
    end An_Unresolved_Link_Is_Reported_Not_Dropped;
 
+   procedure Brackets_In_A_Code_Block_Are_No_Link
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+   begin
+      Put (Dir, "A.md",
+           "[[B]]" & LF & "```" & LF & "[[:note, blocks, :b]]" & LF & "```"
+           & LF);
+      Put (Dir, "B.md", "x" & LF);
+      declare
+         G : Disk_Link_Graph := Graph (Dir);
+      begin
+         Assert (G.Unresolved_Links.Is_Empty, "none unresolved");
+         Assert (Joined (G.Links ("A.md")) = "B.md", "the link outside");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Brackets_In_A_Code_Block_Are_No_Link;
+
    procedure A_Link_Matching_Two_Files_Is_Ambiguous
      (T : in out Test_Cases_Class)
    is
@@ -423,6 +446,9 @@ package body Synapse.Adapters.Disk_Link_Graph.Tests is
       Register_Routine
         (T, An_Unresolved_Link_Is_Reported_Not_Dropped'Access,
          "An unresolved link is reported, not dropped");
+      Register_Routine
+        (T, Brackets_In_A_Code_Block_Are_No_Link'Access,
+         "Brackets in a code block are no link");
       Register_Routine
         (T, A_Link_Matching_Two_Files_Is_Ambiguous'Access,
          "A link matching two files is ambiguous");

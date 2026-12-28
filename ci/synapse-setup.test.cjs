@@ -69,7 +69,7 @@ test("a platform without the binary says so", () => {
 });
 
 test("the package ships what the binary installs", () => {
-  for (const file of ["skills", "commands", "harness/claude/hooks.json", "harness/codex/hooks.json", "harness/opencode/plugin/synapse.js", "synapse.conf.template"]) {
+  for (const file of ["skills", "harness/claude/hooks.json", "harness/codex/hooks.json", "harness/opencode/plugin/synapse.js", "synapse.conf.template"]) {
     assert.ok(fs.existsSync(path.join(PKG, file)), `${file} is shipped`);
   }
 });

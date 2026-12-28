@@ -8,6 +8,7 @@ import { loadConfig } from './config-store.ts'
 import { definitionDirs, pipelineConfigDir, type Environment } from './roots.ts'
 import { buildSandbox } from './sandbox.ts'
 
+// What asking about a draft runs and reads with.
 export interface PreviewDeps {
   environment: Environment
   configFile: string

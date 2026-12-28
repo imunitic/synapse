@@ -12,6 +12,7 @@ with Synapse.Ports.Process_Runner;
 --  first use with the runner and loaded with the loader.
 package Synapse.Adapters.System_Extractors is
 
+   --  A factory of tree-sitter extractors.
    type System_Extractors
      (Run    : not null access Synapse.Ports.Process_Runner.Runner'Class;
       Loader : not null access Synapse.Ports.Library_Loader.Loader'Class)
@@ -19,11 +20,13 @@ package Synapse.Adapters.System_Extractors is
      limited new Ada.Finalization.Limited_Controlled and
        Synapse.Ports.Extractor_Factory.Factory with private;
 
+   --  The factory's tagging extractor, configured with S.
    overriding function Locating
      (F : in out System_Extractors;
       S :        Synapse.Ports.Extractor_Factory.Settings)
       return not null access Synapse.Ports.Extractor.Locating_Extractor'Class;
 
+   --  The docstring pairs of Source, found with the grammar of Extension.
    overriding function Find_Pairs
      (F : in out System_Extractors;
       S : Synapse.Ports.Extractor_Factory.Settings; Extension, Source : String)
@@ -36,6 +39,7 @@ package Synapse.Adapters.System_Extractors is
       S :        Synapse.Ports.Extractor_Factory.Settings; Index : Positive)
       return not null access Synapse.Ports.Extractor.Locating_Extractor'Class;
 
+   --  Frees the taggers made for Worker.
    overriding procedure Finalize (F : in out System_Extractors);
 
    --  Tag by script and not by grammar, as `Tagging_Extractor.Script` says,

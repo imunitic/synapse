@@ -38,7 +38,8 @@ package Synapse.Commands.Vault_Usage is
      LF & "" & LF &
      "  --fields   frontmatter keys to print after the path" &
      ", comma-separated" & LF &
-     "  stdin      a JsonLogic rule over frontmatter/conten" & "t/tags" & LF &
+     "  stdin      a list of patterns, or a JsonLogic rule, over " &
+     "frontmatter/content/tags" & LF &
      "  --view     run the view <id> instead of a rule" & LF &
      "  --report   run the report <id>: each section under its title" & LF &
      "  --views    list the views: id<TAB>shipped|vault<TAB>description" &

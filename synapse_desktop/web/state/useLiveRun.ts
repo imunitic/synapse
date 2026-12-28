@@ -1,3 +1,5 @@
+// Following a run that is going on.
+
 import { useCallback, useMemo, useState } from 'react'
 import { readRecordedSession } from '../domain/activity.ts'
 import { readExecution } from '../domain/executions.ts'
@@ -16,6 +18,7 @@ const REFRESH_MS = 2000
 // macOS, so without this the activity would only show when the step ends.
 const TRANSCRIPT_MS = 2000
 
+// What is followed of a run.
 export interface LiveRun {
   // Whether the run was going on when its record was last read.
   going: boolean

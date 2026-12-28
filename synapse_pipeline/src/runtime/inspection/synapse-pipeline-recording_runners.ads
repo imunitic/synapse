@@ -62,8 +62,10 @@ package Synapse.Pipeline.Recording_Runners is
    --  Told what a runner has to warn the person about.
    type Warning_Sink is limited interface;
 
+   --  Tells the person Message.
    procedure Warn (S : in out Warning_Sink; Message : String) is abstract;
 
+   --  A runner that records each session of its inner runner.
    type Recording_Runner
      (Inner    : not null access Session_Runner.Runner'Class;
       Recorder : not null access Recorders.Recorder;
@@ -112,6 +114,8 @@ package Synapse.Pipeline.Recording_Runners is
       Before         : Synapse.Core.Optional_Text.Option;
       Directory      : String);
 
+   --  Runs the session with the inner runner and records it, as the package
+   --  comment says.
    overriding
    function Run_Session
      (R       : in out Recording_Runner;

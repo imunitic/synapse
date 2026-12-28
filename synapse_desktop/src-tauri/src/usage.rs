@@ -5,8 +5,9 @@
 //! `server/usage.ts`.
 
 use crate::environment::Environment;
+use crate::login_path::{resolve_path, Source, LIMIT};
 use crate::messages::Harness;
-use crate::status::{find_executable, with_login_path, LoginPath};
+use crate::status::{find_executable, LoginPath};
 use crate::usage_claude::{read_claude_usage, run_program, ClaudeUsageDeps, Pending, RunOutput};
 use crate::usage_codex::{read_codex_usage, spawn_codex, CodexChild, CodexUsageDeps};
 use crate::usage_opencode::{read_opencode_usage, OpencodeUsageDeps};
@@ -40,6 +41,7 @@ pub struct UsageWindow {
     pub decides: bool,
 }
 
+/// Whether a harness's usage is a share of a limit or a cost.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum UsageKind {
@@ -47,6 +49,7 @@ pub enum UsageKind {
     Spend,
 }
 
+/// What the cost of a `Spend` is the total of.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum SpendPeriod {
@@ -54,6 +57,7 @@ pub enum SpendPeriod {
     Session,
 }
 
+/// What has been spent.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Spend {
@@ -61,6 +65,7 @@ pub struct Spend {
     pub period: SpendPeriod,
 }
 
+/// What is known of one harness's usage.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageReading {
@@ -76,6 +81,7 @@ pub struct UsageReading {
     pub reason: Option<String>,
 }
 
+/// The readings of every harness, as published on the `usage` topic.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageEvent {
@@ -90,6 +96,7 @@ pub type Provider = Arc<dyn Fn() -> Pending<UsageReading> + Send + Sync>;
 /// Given each event that is published.
 pub type UsagePush = Arc<dyn Fn(UsageEvent) + Send + Sync>;
 
+/// What reading the usage takes.
 pub struct UsageOptions {
     /// Claude, Codex, Opencode, in that order.
     pub providers: Vec<Provider>,
@@ -105,6 +112,41 @@ impl UsageOptions {
             interval: USAGE_INTERVAL,
             nudge_quiet: USAGE_NUDGE_QUIET,
         }
+    }
+
+    /// The three providers as they read this machine: programs on the PATH of the login shell and
+    /// the host's own, run in the work directory, or the home folder when none is set.
+    pub fn system(
+        environment: Environment,
+        config_file: PathBuf,
+        login_path: LoginPath,
+    ) -> UsageOptions {
+        let machine = Arc::new(Machine {
+            environment,
+            config_file,
+            login_path,
+            path: tokio::sync::OnceCell::new(),
+            unanswered: Mutex::default(),
+        });
+        let claude: Provider = {
+            let machine = machine.clone();
+            Arc::new(move || {
+                let machine = machine.clone();
+                Box::pin(async move { read_claude_usage(&machine.deps().await).await })
+            })
+        };
+        let codex: Provider = {
+            let machine = machine.clone();
+            Arc::new(move || {
+                let machine = machine.clone();
+                Box::pin(async move { read_codex_usage(&machine.deps().await).await })
+            })
+        };
+        let opencode: Provider = Arc::new(move || {
+            let machine = machine.clone();
+            Box::pin(async move { read_opencode_usage(&machine.deps().await).await })
+        });
+        UsageOptions::new(vec![claude, codex, opencode])
     }
 }
 
@@ -134,6 +176,7 @@ struct UsageInner {
 pub struct Usage(Arc<UsageInner>);
 
 impl Usage {
+    /// Reads the usage of the providers; nothing is read until a client subscribes.
     pub fn new(options: UsageOptions) -> Usage {
         let good = options.providers.iter().map(|_| None).collect();
         Usage(Arc::new(UsageInner {
@@ -158,34 +201,9 @@ impl Usage {
         Usage::new(UsageOptions::new(vec![]))
     }
 
-    /// The three providers as they read this machine: programs on the PATH of the login shell and
-    /// the host's own, run in the work directory, or the home folder when none is set.
+    /// The usage of the three harnesses on this machine.
     pub fn system(environment: Environment, config_file: PathBuf, login_path: LoginPath) -> Usage {
-        let machine = Arc::new(Machine {
-            environment,
-            config_file,
-            login_path,
-            path: tokio::sync::OnceCell::new(),
-        });
-        let claude: Provider = {
-            let machine = machine.clone();
-            Arc::new(move || {
-                let machine = machine.clone();
-                Box::pin(async move { read_claude_usage(&machine.deps().await).await })
-            })
-        };
-        let codex: Provider = {
-            let machine = machine.clone();
-            Arc::new(move || {
-                let machine = machine.clone();
-                Box::pin(async move { read_codex_usage(&machine.deps().await).await })
-            })
-        };
-        let opencode: Provider = Arc::new(move || {
-            let machine = machine.clone();
-            Box::pin(async move { read_opencode_usage(&machine.deps().await).await })
-        });
-        Usage::new(UsageOptions::new(vec![claude, codex, opencode]))
+        Usage::new(UsageOptions::system(environment, config_file, login_path))
     }
 
     /// Gives `push` the last event at once, and every later one until the returned stop is called.
@@ -340,24 +358,44 @@ struct Machine {
     environment: Environment,
     config_file: PathBuf,
     login_path: LoginPath,
-    /// The PATH of the login shell joined with the host's own, read once.
+    /// The PATH of the login shell joined with the host's own, kept once the shell gave it.
     path: tokio::sync::OnceCell<String>,
+    /// How many times the shell did not answer, and the PATH that was used instead the last time.
+    unanswered: Mutex<(u64, String)>,
 }
 
 impl Machine {
-    async fn deps(&self) -> SystemDeps {
-        let path = self
+    /// The PATH the shell gave, or the one to use for this read, after which the shell is asked
+    /// again. The providers read at the same time, so one that waited while the shell was asked takes
+    /// what came of it and does not ask too.
+    async fn path(&self) -> String {
+        let before = self.unanswered.lock().unwrap().0;
+        let found = self
             .path
-            .get_or_init(|| async {
-                let login = self.login_path.read().await;
-                with_login_path(self.environment.clone(), login.as_deref())
-                    .env
-                    .get("PATH")
-                    .cloned()
-                    .unwrap_or_default()
+            .get_or_try_init(|| async {
+                {
+                    let last = self.unanswered.lock().unwrap();
+                    if last.0 != before {
+                        return Err(last.1.clone());
+                    }
+                }
+                let resolved = resolve_path(&self.environment, &self.login_path, LIMIT).await;
+                if resolved.from == Source::Shell {
+                    return Ok(resolved.path);
+                }
+                let mut last = self.unanswered.lock().unwrap();
+                *last = (last.0 + 1, resolved.path.clone());
+                Err(resolved.path)
             })
-            .await
-            .clone();
+            .await;
+        match found {
+            Ok(path) => path.clone(),
+            Err(path) => path,
+        }
+    }
+
+    async fn deps(&self) -> SystemDeps {
+        let path = self.path().await;
         let work_dir = crate::config::load_config(&self.config_file, &self.environment)
             .ok()
             .and_then(|config| config.work_dir)

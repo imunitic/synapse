@@ -20,18 +20,22 @@ is
 
    use Ada.Strings.Unbounded;
 
+   --  The file counts a group is kept between.
    type Budget is record
       Min : Positive := 8;
       Max : Positive := 40;
    end record;
 
+   --  A file and the key it is grouped under.
    type Keyed_File is record
       Path, Key : Unbounded_String;
    end record;
 
+   --  The files to cut into groups.
    package Keyed_File_Vectors is new
      Ada.Containers.Vectors (Positive, Keyed_File);
 
+   --  One group of files.
    type Group is record
       Key   : Unbounded_String;
       --  Sorted.
@@ -41,6 +45,7 @@ is
       Flat  : Boolean := False;
    end record;
 
+   --  Groups in key order.
    package Group_Vectors is new Ada.Containers.Vectors (Positive, Group);
 
    --  The key a file is grouped under: the folder of its path, "" for a
@@ -156,6 +161,7 @@ is
      (Folder : String; Chains : Text_Lists.Vector; Mark : String)
       return String;
 
+   --  Whether groups hold every file exactly once.
    type Coverage is record
       --  Every file of `All_Files` is in exactly one group.
       Ok         : Boolean := True;
@@ -166,6 +172,7 @@ is
       Duplicated : Text_Lists.Vector;
    end record;
 
+   --  Compares the files of Groups with All_Files.
    function Check_Coverage
      (Groups : Group_Vectors.Vector; All_Files : Text_Lists.Vector)
       return Coverage;
@@ -179,6 +186,7 @@ is
      (Key : String; Edges : Links.Edge_Vectors.Vector)
       return Text_Lists.Vector;
 
+   --  File path to a number of references.
    package Path_Counts is new Ada.Containers.Indefinite_Ordered_Maps
      (String, Natural);
 

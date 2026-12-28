@@ -29,8 +29,10 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
 
    No_Language : constant Language;
 
+   --  Whether L is No_Language.
    function Is_Null (L : Language) return Boolean;
 
+   --  The ABI version the grammar was generated for.
    function ABI_Version (L : Language) return Natural
    with Pre => not Is_Null (L);
 
@@ -38,20 +40,25 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
    --  Nodes
    ---------------------------------------------------------------------------
 
+   --  A position in the text, both parts counted from 0.
    type Point is record
       Row    : Natural;
       Column : Natural;
    end record;
 
+   --  A node of a syntax tree.
    type Node is private;
 
    No_Node : constant Node;
 
+   --  Whether N is no node.
    function Is_Null (N : Node) return Boolean;
 
+   --  The node's type, as the grammar names it.
    function Kind (N : Node) return String
    with Pre => not Is_Null (N);
 
+   --  The offset of the node's first byte.
    function Start_Byte (N : Node) return Natural
    with Pre => not Is_Null (N);
 
@@ -59,15 +66,19 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
    function End_Byte (N : Node) return Natural
    with Pre => not Is_Null (N);
 
+   --  Where the node begins.
    function Start_Point (N : Node) return Point
    with Pre => not Is_Null (N);
 
+   --  Where the node ends.
    function End_Point (N : Node) return Point
    with Pre => not Is_Null (N);
 
+   --  How many named children the node has.
    function Named_Child_Count (N : Node) return Natural
    with Pre => not Is_Null (N);
 
+   --  The named child at Index.
    function Named_Child (N : Node; Index : Positive) return Node
    with Pre => not Is_Null (N) and then Index <= Named_Child_Count (N);
 
@@ -87,18 +98,23 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
    --  Parsing
    ---------------------------------------------------------------------------
 
+   --  A parser, set to one language at a time.
    type Parser is limited private;
 
+   --  The syntax tree of one parsed text.
    type Tree is limited private;
 
+   --  Makes P parse L; OK is False when the runtime refuses the language.
    procedure Set_Language (P : in out Parser; L : Language; OK : out Boolean)
    with Pre => not Is_Null (L);
 
    --  Parses Source. The result is null when no language has been set.
    function Parse (P : in out Parser; Source : String) return Tree;
 
+   --  Whether T holds no tree.
    function Is_Null (T : Tree) return Boolean;
 
+   --  The top node of the tree.
    function Root (T : Tree) return Node
    with Pre => not Is_Null (T);
 
@@ -106,6 +122,7 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
    --  Queries
    ---------------------------------------------------------------------------
 
+   --  How compiling a query ended.
    type Query_Status is
      (Compiled,
       Syntax_Error,
@@ -115,6 +132,7 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
       Structure_Error,
       Language_Mismatch);
 
+   --  A compiled query.
    type Query is limited private;
 
    --  Compiles Source for L. On failure Error_Offset is the byte offset of the
@@ -127,8 +145,10 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
       Error_Offset : out Natural)
    with Pre => not Is_Null (L);
 
+   --  Whether Q holds a compiled query.
    function Is_Compiled (Q : Query) return Boolean;
 
+   --  The number of patterns in the query.
    function Pattern_Count (Q : Query) return Natural
    with Pre => Is_Compiled (Q);
 
@@ -144,19 +164,23 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
    function String_Value (Q : Query; Id : Natural) return String
    with Pre => Is_Compiled (Q);
 
+   --  What one predicate step is: a capture, a string, or the end of a group.
    type Predicate_Kind is (Done, Capture, String_Literal);
 
+   --  One step of a predicate.
    type Predicate_Step is record
       Kind  : Predicate_Kind;
       Value : Natural;  --  a capture id or a string id, per Kind
    end record;
 
+   --  The steps of one or more predicates, in order.
    type Predicate_Steps is array (Positive range <>) of Predicate_Step;
 
    --  The predicate steps of one pattern: groups ending in a Done step.
    function Predicates (Q : Query; Pattern : Natural) return Predicate_Steps
    with Pre => Is_Compiled (Q) and then Pattern < Pattern_Count (Q);
 
+   --  The state of one run of a query.
    type Cursor is limited private;
 
    --  Starts running Q over the nodes below Root. Q and the Tree behind Root
@@ -164,6 +188,7 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
    procedure Exec (C : in out Cursor; Q : Query; Root : Node)
    with Pre => Is_Compiled (Q) and then not Is_Null (Root);
 
+   --  A node a match captured, and under which capture.
    type Match_Capture is record
       Captured : Node;
       Id       : Natural;  --  index for Capture_Name
@@ -172,10 +197,13 @@ package Synapse.Adapters.Tree_Sitter with SPARK_Mode => Off is
    --  One match: the pattern that matched and its captures.
    type Match is private;
 
+   --  The index of the pattern that matched.
    function Pattern (M : Match) return Natural;
 
+   --  How many nodes the match captured.
    function Capture_Count (M : Match) return Natural;
 
+   --  The capture at Index.
    function Capture (M : Match; Index : Positive) return Match_Capture
    with Pre => Index <= Capture_Count (M);
 

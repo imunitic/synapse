@@ -16,8 +16,12 @@ with Synapse.Core.Language.Source_Errors;
 --    String_Literal  `"..."` with JSON escapes, or a verbatim block between
 --                    two triple quotes that may span lines
 --    Integer_Literal decimal digits
+--    Variable        `:` and a letter or underscore, then letters, digits
+--                    and underscores
 --    JSON_Literal    after `=>`, a `{` or `[` begins a strict JSON value
---                    that runs to its matching close
+--                    that runs to its matching close; but after
+--                    `Fails_When =>`, `Where =>` and `When =>` a `[` begins
+--                    a list of patterns, which is made of ordinary tokens
 --    Arrow, Fat_Arrow, the braces and brackets, Comma and Semicolon
 --
 --  The list always ends with an End_Of_Input token. Positions are a line and
@@ -25,10 +29,11 @@ with Synapse.Core.Language.Source_Errors;
 
 package Synapse.Core.Language.Lexer is
 
+   --  The kinds of token listed above.
    type Token_Kind is
-     (Identifier, String_Literal, Integer_Literal, JSON_Literal, Arrow,
-      Fat_Arrow, Left_Brace, Right_Brace, Left_Bracket, Right_Bracket, Comma,
-      Semicolon, End_Of_Input);
+     (Identifier, String_Literal, Integer_Literal, Variable, JSON_Literal,
+      Arrow, Fat_Arrow, Left_Brace, Right_Brace, Left_Bracket, Right_Bracket,
+      Comma, Semicolon, End_Of_Input);
 
    --  A token, with the fields its kind has and no others. Reading a field
    --  of another kind raises Constraint_Error.
@@ -37,8 +42,8 @@ package Synapse.Core.Language.Lexer is
       Column : Positive := 1;
 
       case Kind is
-         when Identifier =>
-            --  The name, as written.
+         when Identifier | Variable =>
+            --  The name, as written, a variable's without the colon.
             Name : Ada.Strings.Unbounded.Unbounded_String;
 
          when String_Literal =>
@@ -60,8 +65,10 @@ package Synapse.Core.Language.Lexer is
       end case;
    end record;
 
+   --  Tokens in source order.
    package Token_Vectors is new Ada.Containers.Vectors (Positive, Token);
 
+   --  The tokens, or the first error.
    package Lex_Results is new Synapse.Core.Results
      (Token_Vectors.Vector, Source_Errors.Source_Error);
 

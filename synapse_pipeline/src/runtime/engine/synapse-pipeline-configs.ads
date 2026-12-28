@@ -40,14 +40,17 @@ package Synapse.Pipeline.Configs is
    Work_Dir_Key      : constant String := "SYNAPSE_WORK_DIR";
    Content_Root_Key  : constant String := "SYNAPSE_CONTENT_ROOT";
 
+   --  What answers the sessions of a run: a harness process or a script.
    type Runner_Kind is (Process_Runner, Scripted_Runner);
 
+   --  Environment variables, value by name.
    package Environment_Maps is new Ada.Containers.Indefinite_Ordered_Maps
      (String, String);
 
    Default_Idle_Timeout    : constant := 15 * 60;
    Default_Command_Timeout : constant := 2 * 60 * 60;
 
+   --  The settings of one run.
    type Config is record
       --  The variables sessions are started with, by name.
       Environment             : Environment_Maps.Map;
@@ -85,6 +88,7 @@ package Synapse.Pipeline.Configs is
       Changes_File_Limit      : Natural := Patches.Default_Largest;
    end record;
 
+   --  A configuration, or what is wrong with the variables.
    package Config_Results is new Synapse.Core.Results
      (Config, Ada.Strings.Unbounded.Unbounded_String);
 

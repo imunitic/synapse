@@ -1,0 +1,20 @@
+{
+  "name": "changes.branches",
+  "params": {
+    "folder": "/work/widget"
+  },
+  "result": {
+    "branches": [
+      {
+        "name": "feature/gadget",
+        "time": "2026-11-17T10:30:00+01:00",
+        "current": false
+      },
+      {
+        "name": "main",
+        "time": "2026-11-16T18:02:11+01:00",
+        "current": true
+      }
+    ]
+  }
+}

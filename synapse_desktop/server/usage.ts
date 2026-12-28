@@ -15,18 +15,21 @@ import { readOpencodeUsage } from './usage-opencode.ts'
 export const USAGE_INTERVAL_MS = 300_000
 export const USAGE_NUDGE_QUIET_MS = 30_000
 
+// Where the readings come from and how often they are taken.
 export interface UsageOptions {
   providers: Array<() => Promise<UsageReading>> // Claude, Codex, Opencode, in that order
   intervalMs?: number // default 300_000
   nudgeQuietMs?: number // default 30_000
 }
 
+// The usage of the harnesses, as the clients watch it.
 export interface Usage {
   subscribe(push: (event: UsageEvent) => void): () => void
   // Reads now, unless a read is running or the last one finished under `nudgeQuietMs` ago.
   nudge(): void
 }
 
+// Usage that is read only while somebody is subscribed.
 export function createUsage(options: UsageOptions): Usage {
   const intervalMs = options.intervalMs ?? USAGE_INTERVAL_MS
   const nudgeQuietMs = options.nudgeQuietMs ?? USAGE_NUDGE_QUIET_MS

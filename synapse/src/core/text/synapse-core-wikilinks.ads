@@ -7,6 +7,13 @@ with Synapse.Core.Text_Lists;
 --  A link is `[[Target]]`, `[[Target#Heading]]` or `[[Target|Display]]`.
 --  Prose is arbitrary text, not a format this owns: an opening pair with no
 --  closing pair is left as it is, and ends the scan.
+--
+--  Code is left out: brackets in it neither open nor close a link, and
+--  rewriting copies it as it is. Code is a fenced block, from a fence line
+--  (`Note_Text.Is_Fence_Line`) to the next one or the end of the text, and
+--  inline code, from a run of backticks to the next equally long run before a
+--  blank line, a fence or the end of the text. A run that is never closed is
+--  plain text.
 
 package Synapse.Core.Wikilinks is
 

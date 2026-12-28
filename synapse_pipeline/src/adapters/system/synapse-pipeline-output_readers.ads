@@ -8,6 +8,7 @@ with Synapse.Pipeline.Session_Process;
 
 package Synapse.Pipeline.Output_Readers is
 
+   --  Where the reading of one output file has got to.
    type Output_Reader is tagged limited private;
 
    --  A reader of the file at Path that leaves out its first Skipped bytes.

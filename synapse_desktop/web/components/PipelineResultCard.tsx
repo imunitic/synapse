@@ -13,13 +13,14 @@ import {
 import { timeAgo } from '../domain/format.ts'
 import type { HomeCardView } from '../state/useHomeCards.ts'
 import type { Page } from '../state/state.ts'
-import { RefreshIcon } from './icons.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
+import { RefreshButton } from './RefreshButton.tsx'
 import { WebLink } from './WebLink.tsx'
 import { useState, type ReactNode } from 'react'
 import { transport } from '../transport/index.ts'
 import { WorkingLine } from './WorkingLine.tsx'
 
+// A Home card of a pipeline: the last result, and whether a run is going or failed.
 export function PipelineResultCard({
   view,
   refreshHours,
@@ -31,7 +32,7 @@ export function PipelineResultCard({
   view: HomeCardView
   refreshHours: number
   now: Date
-  onRefresh: () => void
+  onRefresh: () => Promise<unknown>
   onOpen: (page: Page) => void
   // The handle to move the card on Home, shown first in its header.
   handle?: ReactNode
@@ -55,15 +56,15 @@ export function PipelineResultCard({
         {handle}
         <h2 className="card-title">{card.title}</h2>
         {!missing && (
-          <button
-            className="icon-button"
-            aria-label={running ? 'Running' : 'Refresh'}
-            title={running ? 'Running' : 'Refresh'}
-            disabled={running}
-            onClick={onRefresh}
-          >
-            {running ? <span className="small muted">Running</span> : <RefreshIcon />}
-          </button>
+          <div className="row">
+            {running && <span className="small muted">Running</span>}
+            <RefreshButton
+              label={running ? 'Running' : 'Refresh'}
+              onRefresh={onRefresh}
+              busy={running}
+              disabled={running}
+            />
+          </div>
         )}
       </div>
       {missing && (
@@ -160,14 +161,14 @@ export function ResultBody({
     case 'list':
       if (laidOut.groups.length === 0) return <p className="muted small">Nothing to show.</p>
       return (
-        <>
+        <div className="home-result-groups">
           {laidOut.groups.map((group, index) => (
             <div key={group.heading ?? `none-${index}`} className="attention-group">
               {group.heading !== null && <h3 className="attention-title">{group.heading}</h3>}
               <ul className="attention-list">
                 {group.rows.map((row, rowIndex) =>
-                  // A row that only opens a note or a web page is one link over the whole row, as
-                  // the rows of Continue are. A row with a second link or details keeps its parts.
+                  // A row that only opens a note or a web page is one link over the whole row.
+                  // A row with a second link or details keeps its parts.
                   row.link2 === undefined &&
                   row.details === undefined &&
                   ((row.note !== undefined && onOpenNote !== undefined) ||
@@ -239,7 +240,7 @@ export function ResultBody({
               </ul>
             </div>
           ))}
-        </>
+        </div>
       )
   }
 }

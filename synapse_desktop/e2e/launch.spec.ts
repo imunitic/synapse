@@ -69,9 +69,9 @@ test.beforeEach(() => {
   mkdirSync(data, { recursive: true })
   const db = new DatabaseSync(join(data, 'opencode.db'))
   db.exec(
-    'create table session_v2 (id text primary key, parent_id text, directory text not null, title text, time_updated integer not null)',
+    'create table session_v2 (id text primary key, parent_id text, directory text not null, title text, time_updated integer not null, time_archived integer)',
   )
-  const add = db.prepare('insert into session_v2 values (?, ?, ?, ?, ?)')
+  const add = db.prepare('insert into session_v2 values (?, ?, ?, ?, ?, null)')
   add.run('ses_one', null, folder('alpha'), 'Tidy the OpenCode notes', 5000)
   add.run('ses_child', 'ses_one', folder('alpha'), 'A child session', 9000)
   db.close()

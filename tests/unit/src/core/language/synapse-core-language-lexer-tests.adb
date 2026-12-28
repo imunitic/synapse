@@ -308,7 +308,7 @@ package body Synapse.Core.Language.Lexer.Tests is
    procedure Random_Source_Never_Raises (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Alphabet : constant String :=
-        """\{}[]=>-,; " & LF & "A1_aZ9" & Character'Val (16#C3#)
+        """\{}[]=>-,;: " & LF & "A1_aZ9" & Character'Val (16#C3#)
         & Character'Val (16#A9#) & Character'Val (0) & "@";
       Seed     : Interfaces.Unsigned_32 := 12345;
 
@@ -345,6 +345,51 @@ package body Synapse.Core.Language.Lexer.Tests is
          end;
       end loop;
    end Random_Source_Never_Raises;
+
+   procedure A_Bracket_Begins_Patterns_After_Three_Names
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Begins_Patterns (Attribute : String) is
+      begin
+         Assert
+           (Kinds (Lex (Attribute & " => [[:note, blocks]]"))
+            = "IDENTIFIER FAT_ARROW LEFT_BRACKET LEFT_BRACKET VARIABLE COMMA "
+              & "IDENTIFIER RIGHT_BRACKET RIGHT_BRACKET END_OF_INPUT ",
+            "patterns after " & Attribute);
+      end Begins_Patterns;
+   begin
+      Begins_Patterns ("Fails_When");
+      Begins_Patterns ("Where");
+      Begins_Patterns ("When");
+      Assert
+        (Kinds (Lex ("Fields => [""a""]"))
+         = "IDENTIFIER FAT_ARROW JSON_LITERAL END_OF_INPUT ",
+         "Fields takes JSON");
+      Assert
+        (Kinds (Lex ("Where => {""a"": [1]}"))
+         = "IDENTIFIER FAT_ARROW JSON_LITERAL END_OF_INPUT ",
+         "a brace after Where is JSON");
+      Assert
+        (Kinds (Lex ("=> [1]")) = "FAT_ARROW JSON_LITERAL END_OF_INPUT ",
+         "an arrow with no name before it");
+   end A_Bracket_Begins_Patterns_After_Three_Names;
+
+   procedure A_Variable_Is_A_Colon_And_A_Name (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Named : constant Token := Only ("  :link_2");
+   begin
+      Assert
+        (Named.Kind = Variable and then To_String (Named.Name) = "link_2"
+         and then Named.Line = 1 and then Named.Column = 3,
+         "the name without the colon, at the colon");
+      Assert (To_String (Only (":_x").Name) = "_x", "an underscore first");
+      Assert_Fails (": a", 1, 1, "unexpected character ':'", "a lone colon");
+      Assert_Fails (":1", 1, 1, "unexpected character ':'", "a digit");
+      Assert_Fails ("a ::b", 1, 3, "unexpected character ':'", "two colons");
+      Assert_Fails ("a :", 1, 3, "unexpected character ':'", "at the end");
+   end A_Variable_Is_A_Colon_And_A_Name;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -395,6 +440,12 @@ package body Synapse.Core.Language.Lexer.Tests is
       Register_Routine
         (T, Random_Source_Never_Raises'Access,
          "Random source never raises");
+      Register_Routine
+        (T, A_Bracket_Begins_Patterns_After_Three_Names'Access,
+         "A bracket begins patterns after three names");
+      Register_Routine
+        (T, A_Variable_Is_A_Colon_And_A_Name'Access,
+         "A variable is a colon and a name");
    end Register_Tests;
 
 end Synapse.Core.Language.Lexer.Tests;

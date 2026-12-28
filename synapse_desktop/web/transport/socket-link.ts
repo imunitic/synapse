@@ -6,6 +6,7 @@ import { Bus } from '../../shared/bus.ts'
 import type { ClientLink } from '../../shared/link.ts'
 import { Reconnector } from './connection.ts'
 
+// Opens the socket and makes a ClientLink of it.
 // `onClosed` gets the close code, which tells a gateway's reasons apart.
 export function socketLink(
   url: string,

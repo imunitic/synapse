@@ -1,8 +1,11 @@
+// Loading data for a component.
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hiddenReads } from '../domain/hidden-reads.ts'
 import { usePageVisible } from './page-visible.tsx'
 import { useConnected } from './reconnected.ts'
 
+// Data that is loading, loaded or failed.
 export type LoadState<T> =
   { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: string }
 
@@ -10,14 +13,17 @@ export type LoadState<T> =
 // `refreshMs` when given, when `reloadKey` changes, and when the connection
 // comes back. `load` must be the same function on every render.
 // A reload keeps the data on screen until the new data arrives.
+// `reading` is true while a reload has not been answered yet.
 // While the page is hidden it does not reload; it reloads once when the page shows.
 export function useLoad<T>(
   load: () => Promise<T>,
   refreshMs?: number,
   reloadKey?: number,
-): { state: LoadState<T>; reload: () => void } {
+): { state: LoadState<T>; reload: () => void; reading: boolean } {
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' })
   const [version, setVersion] = useState(0)
+  // The version last answered.
+  const [answered, setAnswered] = useState(0)
   const visible = usePageVisible()
   const showing = useRef(visible)
   const [reads] = useState(() => hiddenReads(() => setVersion((v) => v + 1)))
@@ -31,9 +37,14 @@ export function useLoad<T>(
 
   useEffect(() => {
     let current = true
+    const take = (next: LoadState<T>) => {
+      if (!current) return
+      setState(next)
+      setAnswered(version)
+    }
     load()
-      .then((data) => current && setState({ status: 'ready', data }))
-      .catch((error: unknown) => current && setState({ status: 'failed', error: String(error) }))
+      .then((data) => take({ status: 'ready', data }))
+      .catch((error: unknown) => take({ status: 'failed', error: String(error) }))
     return () => {
       current = false
     }
@@ -56,5 +67,5 @@ export function useLoad<T>(
     if (showing.current) reload()
     else reads.change()
   })
-  return { state, reload }
+  return { state, reload, reading: answered !== version }
 }

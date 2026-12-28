@@ -15,6 +15,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port: web,
     strictPort: true,
+    // The app builds in the pages of the repository's docs/, beside this folder.
+    fs: { allow: ['.', '../docs'] },
     proxy: {
       '/api': {
         target: `http://127.0.0.1:${server}`,

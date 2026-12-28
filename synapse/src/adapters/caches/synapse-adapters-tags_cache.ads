@@ -43,6 +43,7 @@ package Synapse.Adapters.Tags_Cache is
    --  do with its validity.
    Unreadable_Cache : exception;
 
+   --  An open tags cache.
    type Cache is limited private;
 
    --  The cache at Path. A missing file, a damaged one and one of another
@@ -52,10 +53,13 @@ package Synapse.Adapters.Tags_Cache is
    --  overwritten by the next commit. Discarded says why.
    procedure Open (C : in out Cache; Path : String);
 
+   --  Releases the file the cache was opened from.
    procedure Close (C : in out Cache);
 
+   --  Why the file was not used.
    function Discarded (C : Cache) return Issue;
 
+   --  The number of paths the cache holds.
    function Count (C : Cache) return Natural;
 
    --  Whether a readable cache was opened: not for a missing or empty file.
@@ -73,10 +77,13 @@ package Synapse.Adapters.Tags_Cache is
       Unsupported : Boolean := False;
    end record;
 
+   --  What the cache knows about a path, or none.
    package Maybe_Value_Options is new Synapse.Core.Options (Value);
 
+   --  What Get finds.
    subtype Maybe_Value is Maybe_Value_Options.Option;
 
+   --  What is held for Path, or none when the cache does not have it.
    function Get (C : in out Cache; Path : String) return Maybe_Value;
 
    --  The path and the value of the record at a position from 1, in the
@@ -91,6 +98,7 @@ package Synapse.Adapters.Tags_Cache is
       Hash : Core.Graph_Model.Hash;
    end record;
 
+   --  The paths a caller sees, each with its hash.
    package Path_Hash_Vectors is new Ada.Containers.Vectors
      (Positive, Path_Hash);
 
@@ -103,11 +111,13 @@ package Synapse.Adapters.Tags_Cache is
      (C : in out Cache; Requested : Path_Hash_Vectors.Vector)
       return Path_Hash_Vectors.Vector;
 
+   --  One path and the value to store for it.
    type Update is record
       Path  : Unbounded_String;
       Which : Value;
    end record;
 
+   --  The rows a commit writes.
    package Update_Vectors is new Ada.Containers.Vectors (Positive, Update);
 
    --  Applies Updates, drops Removals, writes a new file and renames it over
@@ -125,6 +135,7 @@ package Synapse.Adapters.Tags_Cache is
      (C        : in out Cache; Updates : Update_Vectors.Vector;
       Removals :        Core.Text_Lists.Vector) return Natural;
 
+   --  Where Write_Refs puts each row.
    type Row_Sink is access procedure (Row : String);
 
    --  Every cached tag as an `_refs.tsv` row, in path order, passed to Emit

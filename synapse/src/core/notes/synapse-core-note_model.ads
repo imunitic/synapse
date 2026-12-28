@@ -15,6 +15,7 @@ package Synapse.Core.Note_Model is
    --  What a write is doing
    ---------------------------------------------------------------------------
 
+   --  Whether a write makes a new note, changes one or migrates one.
    type Mode is (Create, Update, Migration);
 
    --  The text of one vocabulary file, named by its stem: no directory and no
@@ -24,9 +25,11 @@ package Synapse.Core.Note_Model is
       Content : Unbounded_String;
    end record;
 
+   --  The vocabulary files given to a check.
    package Vocabulary_Vectors is new
      Ada.Containers.Vectors (Positive, Vocabulary_Source);
 
+   --  What a check needs to know besides the note.
    type Context is record
       Mode               : Note_Model.Mode := Update;
 
@@ -47,12 +50,15 @@ package Synapse.Core.Note_Model is
    --  Typed frontmatter fields
    ---------------------------------------------------------------------------
 
+   --  The items of a list field.
    package Text_Vectors is new
      Ada.Containers.Vectors (Positive, Unbounded_String);
 
+   --  What a frontmatter value was read as.
    type Field_Kind is
      (String_Field, Integer_Field, Boolean_Field, List_Field, Invalid_Field);
 
+   --  One frontmatter value.
    type Field_Value (Kind : Field_Kind := Invalid_Field) is record
       case Kind is
          when String_Field =>
@@ -72,6 +78,7 @@ package Synapse.Core.Note_Model is
       end case;
    end record;
 
+   --  The result of looking a field up.
    type Lookup is record
       Found     : Boolean := False;
       Duplicate : Boolean := False;  --  the key appears more than once
@@ -97,17 +104,20 @@ package Synapse.Core.Note_Model is
    --  is every value.
    function Has_Type (Value : Field_Value; Type_Name : String) return Boolean;
 
+   --  Whether two values have the same kind and the same content.
    function Values_Equal (A, B : Field_Value) return Boolean;
 
    ---------------------------------------------------------------------------
    --  Field order
    ---------------------------------------------------------------------------
 
+   --  Where a key is in the frontmatter.
    type Field_Position is record
       Key        : Unbounded_String;
       Line_Start : Natural;  --  byte offset of the key's line in the note
    end record;
 
+   --  Keys in file order.
    package Position_Vectors is new
      Ada.Containers.Vectors (Positive, Field_Position);
 
@@ -119,6 +129,7 @@ package Synapse.Core.Note_Model is
    --  Headings
    ---------------------------------------------------------------------------
 
+   --  One heading and the byte offsets of its line and content.
    type Heading is record
       Level         : Positive;
       Title         : Unbounded_String;
@@ -127,6 +138,7 @@ package Synapse.Core.Note_Model is
       Content_End   : Natural;
    end record;
 
+   --  Headings in order.
    type Heading_Array is array (Positive range <>) of Heading;
 
    --  The Markdown headings of Markdown, in order: a line at column zero of
@@ -154,9 +166,14 @@ package Synapse.Core.Note_Model is
    --  lines and comments are skipped.
    function Vocabulary_Items (Content : String) return JSON.Value;
 
+   --  The time in the frontmatter field Field of Note in seconds, or null.
+   function Epoch_Of (Note, Field : String) return JSON.Value;
+
    --  The value a schema's `checks:` and `lints:` rules read:
-   --    path, filename.stem, frontmatter, body.prose, body.section_names,
-   --    is_create, id_is_unique, created_epoch, updated_epoch, vocabularies.
+   --    path, content, filename.stem, frontmatter, body.prose,
+   --    body.section_names, is_create, id_is_unique, created_epoch,
+   --    updated_epoch, vocabularies.
+   --  `content` is the whole note text, frontmatter included.
    --  `id_is_unique` is null unless the write creates or migrates the note.
    --  With With_Blocks, `body` also has `blocks` and `sections` from
    --  `Note_Blocks`, their `line` counted in the whole note file.

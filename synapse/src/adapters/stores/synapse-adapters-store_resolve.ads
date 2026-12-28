@@ -2,12 +2,14 @@ with Ada.Finalization;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Results;
+with Synapse.Adapters.Dir_Lock;
 with Synapse.Adapters.Disk_Deleter;
 with Synapse.Adapters.Disk_Link_Graph;
 with Synapse.Adapters.Disk_Renamer;
 with Synapse.Adapters.Disk_Store;
 with Synapse.Adapters.Git_Capabilities;
 with Synapse.Adapters.Git_Store;
+with Synapse.Adapters.Only_Note;
 with Synapse.Adapters.Schema_Validation_Store;
 with Synapse.Adapters.System_Clock;
 with Synapse.Adapters.System_Process;
@@ -23,18 +25,24 @@ with Synapse.Ports.Variables;
 --  SYNAPSE_VAULT_INTEGRATIONS lists, outer to inner, the integrations that
 --  wrap the store; today that is `git` alone. Under them is always the
 --  schema validation store, which is a correctness boundary and not a
---  choice, and under that the disk store, which is never named.
+--  choice, and under that the disk store, which is never named. Outermost,
+--  when the environment variable SYNAPSE_VAULT_ONLY_NOTE names a note, is the
+--  restriction to that note (see Only_Note): the store, the renamer and the
+--  deleter then refuse to change any other.
 
 package Synapse.Adapters.Store_Resolve is
 
+   --  The port the built stack presents.
    package Port renames Synapse.Ports.Store;
 
    --  Eight is more than will ever exist.
    Max_Integrations : constant := 8;
 
+   --  The integration names, or the message saying why the value is refused.
    package Parse_Results is new Synapse.Core.Results
      (Core.Text_Lists.Vector, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  What Parse_Integrations answers.
    subtype Parse_Result is Parse_Results.Result;
 
    --  The names in a SYNAPSE_VAULT_INTEGRATIONS value, in order. Empty is no
@@ -64,8 +72,18 @@ package Synapse.Adapters.Store_Resolve is
       Vault   :        String; Namespace : String; Prog : String;
       Spawner :    access Git_Store.Pusher_Spawner'Class; Valid : out Boolean);
 
+   --  To be called before a note is read that will be changed: nobody else
+   --  changes the vault until the stack goes out of scope, so what is written
+   --  is what was read and the change to it. Under `git` it takes the sync
+   --  lock and waits for it a few seconds. Busy is True when somebody else
+   --  kept it; nothing may be written then. Without `git` it does nothing.
+   procedure Hold (S : in out Stack; Vault : String; Busy : out Boolean);
+
    --  The outermost layer. The stack must be valid.
    function Store (S : in out Stack) return not null access Port.Store'Class;
+
+   --  What to say of a rename or delete that raised Port.Write_Refused.
+   function Refusal (S : Stack) return String;
 
    --  The vault's link graph. Nothing wraps it.
    function Link_Graph
@@ -99,6 +117,11 @@ private
    type Disk_Deleter_Access is access Disk_Deleter.Disk_Deleter;
    type Git_Renamer_Access is access Git_Capabilities.Git_Renamer;
    type Git_Deleter_Access is access Git_Capabilities.Git_Deleter;
+   type Lock_Access is access Dir_Lock.Lock;
+
+   type Only_Store_Access is access Only_Note.Only_Store;
+   type Only_Renamer_Access is access Only_Note.Only_Renamer;
+   type Only_Deleter_Access is access Only_Note.Only_Deleter;
 
    type Stack is limited new Ada.Finalization.Limited_Controlled with record
       Disk        : Disk_Access;
@@ -111,6 +134,15 @@ private
       Remover     : Disk_Deleter_Access;
       Git_Mover   : Git_Renamer_Access;
       Git_Remover : Git_Deleter_Access;
+
+      --  Only with `git`.
+      Lock : Lock_Access;
+
+      --  Only with a restriction to one note, which Only names.
+      Only         : Ada.Strings.Unbounded.Unbounded_String;
+      Only_Store   : Only_Store_Access;
+      Only_Mover   : Only_Renamer_Access;
+      Only_Remover : Only_Deleter_Access;
    end record;
 
    overriding procedure Finalize (S : in out Stack);

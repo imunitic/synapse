@@ -7,6 +7,8 @@ with Synapse.Core.Code_Index;
 
 package Synapse.Commands.Show_Context is
 
+   --  Runs `synapse context` with Args, the arguments after the subcommand
+   --  name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
    --  The area map of Index and then the command map.

@@ -24,16 +24,18 @@ with Synapse.Pipeline.Source_Errors;
 --  the step or its system declares.
 --  The guard of a bare name such as `Changes_Requested` becomes the JsonLogic
 --  test `outcome == "Changes_Requested"`; a guard written as JSON is kept as
---  it is.
+--  it is, and patterns become the JSON array that stands for them.
 --
 --  This is for a pipeline that validation passed. Anything missing that it
 --  would have caught is reported as a failure, not raised.
 
 package Synapse.Pipeline.Resolution is
 
+   --  The resolved pipeline, or why it cannot be resolved.
    package Resolve_Results is new Synapse.Core.Results
      (Resolved.Pipeline, Source_Errors.Source_Error);
 
+   --  The pipeline called Name of Defs, resolved.
    function Resolve
      (Defs            : Namespaces.Namespace;
       Name            : String;

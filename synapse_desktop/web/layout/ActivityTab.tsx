@@ -18,6 +18,7 @@ import { readSessionLog, samePath, type ActionKind } from '../domain/activity.ts
 import { conversationsOf, loadEarlier, onConversationsChange } from '../state/conversations.ts'
 import { baseName } from '../domain/changes.ts'
 
+// The Activity tab of a terminal session: what each conversation followed in it has done.
 export function ActivityTab({
   session,
   kinds,

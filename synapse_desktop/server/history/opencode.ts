@@ -1,3 +1,5 @@
+// What OpenCode keeps of its own use, read from its database.
+
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PastSession, Workspace } from '../../shared/transport.ts'
@@ -41,7 +43,8 @@ export async function opencodeWorkspaces(database: string): Promise<Workspace[]>
   }
 }
 
-// The newest sessions of OpenCode's database, which holds a title for each.
+// The newest sessions of OpenCode's database, which holds a title for each, without the
+// archived ones.
 export async function opencodeSessions(database: string): Promise<PastSession[]> {
   if ((await stat(database).catch(() => null)) === null) return []
   const { DatabaseSync } = await import('node:sqlite')
@@ -50,7 +53,8 @@ export async function opencodeSessions(database: string): Promise<PastSession[]>
     const rows = db
       .prepare(
         `select id, directory, title, time_updated as used from ${sessionTable(db)}
-         where parent_id is null and directory <> '' order by used desc limit ?`,
+         where parent_id is null and directory <> '' and time_archived is null
+         order by used desc limit ?`,
       )
       .all(CANDIDATES)
     return rows.flatMap((row) =>
@@ -70,6 +74,7 @@ export async function opencodeSessions(database: string): Promise<PastSession[]>
   }
 }
 
+// The history OpenCode keeps in the database under its data folder.
 export function opencodeHistory({ env, home }: Environment): HarnessHistory {
   const database = join(
     env.XDG_DATA_HOME || join(home, '.local', 'share'),

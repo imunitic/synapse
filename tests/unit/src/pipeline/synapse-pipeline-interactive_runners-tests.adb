@@ -927,6 +927,8 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
       Opening.Execution_Id := To_Unbounded_String ("exec-1");
       Request.Execution_Id := To_Unbounded_String ("exec-1");
+      Opening.Settings.Environment.Insert ("SYNAPSE_BRAIN", "on");
+      Request.Settings.Environment.Insert ("SYNAPSE_BRAIN", "on");
       Terminal.Files := W.Files'Unchecked_Access;
       Runner.Home := To_Unbounded_String ("/home/u");
       Runner.Session_Id := To_Unbounded_String ("u-1");
@@ -956,6 +958,11 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
                      "use the branch",
             "claude reopened the same session with the instructions: "
             & Arguments_Of (Started));
+         Assert
+           ((for all Asked of Terminal.Requests =>
+               To_String (Asked.Environment.Last_Element) =
+               "SYNAPSE_BRAIN=off"),
+            "both had the brain switched off last, over the configured value");
          Assert
            (Got.Succeeded and then To_String (Got.Result.Outcome) = "Done",
             "the old result was not taken; the new one was");

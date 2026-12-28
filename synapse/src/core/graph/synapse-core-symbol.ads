@@ -17,8 +17,10 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Core.Symbol is
 
+   --  What is known about a path in the tags cache.
    type Outcome_Kind is (Not_Cached, Unsupported, Checked);
 
+   --  The outcome for one path, with its tags when it was checked.
    type Outcome (Kind : Outcome_Kind := Not_Cached) is record
       case Kind is
          when Checked =>

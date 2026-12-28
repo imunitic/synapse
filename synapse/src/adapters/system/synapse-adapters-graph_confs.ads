@@ -31,6 +31,7 @@ package Synapse.Adapters.Graph_Confs is
    function Load_Namespace_Rules
      (V : Conf_Files.Variables) return Core.Namespace.Registry;
 
+   --  The rules that find what a file depends on, read as the namespace rules.
    function Load_Dependency_Rules
      (V : Conf_Files.Variables) return Core.Namespace.Registry;
 

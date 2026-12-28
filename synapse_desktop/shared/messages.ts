@@ -7,6 +7,7 @@ import { runIdSchema } from './protocol.ts'
 import {
   changedFileBytesSchema,
   commitIdSchema,
+  branchListSchema,
   commitLogSchema,
   folderChangesSchema,
   folderPositionSchema,
@@ -47,6 +48,7 @@ const nullResult = z.null()
 
 // What a task note's `status` may be.
 export const noteStatusSchema = z.enum(['TODO', 'IN-PROGRESS', 'REVIEW', 'DONE', 'CANCELED'])
+// The status of a task note.
 export type NoteStatus = z.infer<typeof noteStatusSchema>
 
 // What the request says about a model and a harness to run it.
@@ -537,7 +539,8 @@ export const messages = {
     result: folderChangesSchema,
   },
   // The commits of the branch a folder is on, newest first along the first parent, `limit` at a
-  // time; `before` is the last one already listed, and the answer starts after it. With `query`,
+  // time; `before` is the last one already listed, and the answer starts after it. A `query` that is
+  // the name of a local branch lists that branch's commits instead. With any other `query`,
   // only those whose message, author or a changed file's path contains it, ignoring case; the first
   // page also has `named`, the commit the query names as a commit-ish, on the branch or not.
   // Read-only.
@@ -550,6 +553,8 @@ export const messages = {
     }),
     result: commitLogSchema,
   },
+  // The local branches of the repository a folder is in, at most 500; none outside one. Read-only.
+  'changes.branches': { params: z.object({ folder: path }), result: branchListSchema },
   // What a commit changed against its first parent, or against the empty tree for the first
   // commit; with a path, that file's whole patch.
   'changes.commit': {
@@ -580,12 +585,16 @@ export const messages = {
   integrations: { params: z.object({}), result: integrationsSchema },
 } as const satisfies Record<string, Message>
 
+// The name of a message.
 export type MessageName = keyof typeof messages
 
+// What a caller gives for a message.
 export type Params<N extends MessageName> = z.input<(typeof messages)[N]['params']>
 
+// What a message is answered with.
 export type Result<N extends MessageName> = z.output<(typeof messages)[N]['result']>
 
+// Whether a string names a message.
 export function isMessageName(name: string): name is MessageName {
   return Object.hasOwn(messages, name)
 }
@@ -597,6 +606,7 @@ export const methodHomes = {
   readDir: 'fs.list',
   watch: 'subscribe',
   watchUsage: 'subscribe',
+  watchBrain: 'subscribe',
   runRequest: 'run.ask',
   cli: 'cli',
   previewDraft: 'definition.preview',

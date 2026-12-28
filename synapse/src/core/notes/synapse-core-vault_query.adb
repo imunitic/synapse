@@ -2,6 +2,7 @@ with Synapse.Core.Frontmatter;
 with Synapse.Core.JSON_Logic;
 with Synapse.Core.Note_Blocks;
 with Synapse.Core.Note_Model;
+with Synapse.Core.Patterns;
 with Synapse.Core.Schema_Rules;
 
 package body Synapse.Core.Vault_Query is
@@ -123,17 +124,16 @@ package body Synapse.Core.Vault_Query is
                   Prefix
                 and then Path (Path'First + Prefix'Length) = '.'));
 
-   --  Whether the filter or a field reads `body.blocks` or `body.sections`,
-   --  the only case worth parsing the body for.
-   function Reads_Blocks
-     (Filter : JSON.Value; Fields : Text_Lists.Vector) return Boolean
-   is
+   --  Whether the JsonLogic rule Filter reads `body.blocks` or
+   --  `body.sections`. With Fields_Read_Blocks, the only case worth parsing
+   --  the body for.
+   function Reads_Blocks (Filter : JSON.Value) return Boolean is
+     (Schema_Rules.References_Var_Prefix (Filter, "body.blocks")
+      or else Schema_Rules.References_Var_Prefix (Filter, "body.sections"));
+
+   --  Whether a field reads either.
+   function Fields_Read_Blocks (Fields : Text_Lists.Vector) return Boolean is
    begin
-      if Schema_Rules.References_Var_Prefix (Filter, "body.blocks")
-        or else Schema_Rules.References_Var_Prefix (Filter, "body.sections")
-      then
-         return True;
-      end if;
       for Field of Fields loop
          if Path_Under (To_String (Field), "body.blocks")
            or else Path_Under (To_String (Field), "body.sections")
@@ -142,7 +142,7 @@ package body Synapse.Core.Vault_Query is
          end if;
       end loop;
       return False;
-   end Reads_Blocks;
+   end Fields_Read_Blocks;
 
    --  `{blocks, sections}` of Text's body, each `line` counted in the whole
    --  note: the body starts on 1 plus the line feeds before it.
@@ -181,7 +181,11 @@ package body Synapse.Core.Vault_Query is
          (Key  => To_Unbounded_String ("content"),
           Item => JSON.Make_String (Text)),
          (Key => To_Unbounded_String ("frontmatter"), Item => Frontmatter),
-         (Key => To_Unbounded_String ("tags"), Item => Tags)];
+         (Key => To_Unbounded_String ("tags"), Item => Tags),
+         (Key  => To_Unbounded_String ("created_epoch"),
+          Item => Note_Model.Epoch_Of (Text, "created")),
+         (Key  => To_Unbounded_String ("updated_epoch"),
+          Item => Note_Model.Epoch_Of (Text, "updated"))];
    begin
       if not With_Blocks then
          return JSON.Make_Object (Plain);
@@ -194,74 +198,62 @@ package body Synapse.Core.Vault_Query is
                 Item => Body_Data (Text)));
    end Note_Data;
 
-   function Query
-     (Source : in out Synapse.Ports.Store.Store'Class; Filter : JSON.Value;
-      Fields :        Text_Lists.Vector) return Row_Vectors.Vector
+   --  The value of each of Fields in Data, null for one that cannot be read.
+   function Projected
+     (Data : JSON.Value; Fields : Text_Lists.Vector)
+      return Value_Vectors.Vector
    is
-      Names     : constant Text_Lists.Vector    := Source.List;
-      Path_Only : constant Value_Vectors.Vector := Path_Only_Clauses (Filter);
-      Blocks    : constant Boolean := Reads_Blocks (Filter, Fields);
-      Result    : Row_Vectors.Vector;
+      Result : Value_Vectors.Vector;
+   begin
+      for Field of Fields loop
+         declare
+            Rule  : constant JSON.Value :=
+              JSON.Make_Object
+                ([
+                 1 =>
+                   (Key  => To_Unbounded_String ("var"),
+                    Item => JSON.Make_String (To_String (Field)))]);
+            Value : JSON.Value;
+            Read  : Boolean;
+         begin
+            Evaluate_Against (Rule, Data, Value, Read);
+            Result.Append (if Read then Value else JSON.Null_Value);
+         end;
+      end loop;
+      return Result;
+   end Projected;
+
+   --  The rows of the nodes whose name May_Match and whose data Matches; a
+   --  node whose name does not is never read.
+   function Matching_Rows
+     (Source    : in out Synapse.Ports.Store.Store'Class;
+      Fields    :        Text_Lists.Vector; With_Blocks : Boolean;
+      May_Match : not null access function (Name : String) return Boolean;
+      Matches   : not null access function (Data : JSON.Value) return Boolean)
+      return Row_Vectors.Vector
+   is
+      Names  : constant Text_Lists.Vector := Source.List;
+      Result : Row_Vectors.Vector;
    begin
       for Name_Item of Names loop
          declare
-            Name    : constant String := To_String (Name_Item);
-            Skipped : Boolean         := False;
+            Name : constant String := To_String (Name_Item);
          begin
-            --  A clause that fails on the name alone proves the row cannot
-            --  match, before the note is read.
-            for Clause of Path_Only loop
-               declare
-                  Matched : JSON.Value;
-                  Done    : Boolean;
-               begin
-                  Evaluate_Against (Clause, Path_Object (Name), Matched, Done);
-                  if not Done or else not JSON_Logic.Truthy (Matched) then
-                     Skipped := True;
-                     exit;
-                  end if;
-               end;
-            end loop;
-
-            if not Skipped then
+            if May_Match (Name) then
                declare
                   Content : constant Synapse.Ports.Store.Maybe_Text :=
                     Source.Read (Name);
                begin
                   if Content.Found then
                      declare
-                        Data    : constant JSON.Value :=
-                          Note_Data (Name, To_String (Content.Value), Blocks);
-                        Matched : JSON.Value;
-                        Done    : Boolean;
+                        Data : constant JSON.Value :=
+                          Note_Data
+                            (Name, To_String (Content.Value), With_Blocks);
                      begin
-                        Evaluate_Against (Filter, Data, Matched, Done);
-                        if Done and then JSON_Logic.Truthy (Matched) then
-                           declare
-                              Row_Result : Row;
-                           begin
-                              Row_Result.Path := Name_Item;
-                              for Field of Fields loop
-                                 declare
-                                    Rule  : constant JSON.Value :=
-                                      JSON.Make_Object
-                                        ([
-                                         1 =>
-                                           (Key => To_Unbounded_String ("var"),
-                                            Item =>
-                                              JSON.Make_String
-                                                (To_String (Field)))]);
-                                    Value : JSON.Value;
-                                    Read  : Boolean;
-                                 begin
-                                    Evaluate_Against (Rule, Data, Value, Read);
-                                    Row_Result.Values.Append
-                                      (if Read then Value
-                                       else JSON.Null_Value);
-                                 end;
-                              end loop;
-                              Result.Append (Row_Result);
-                           end;
+                        if Matches (Data) then
+                           Result.Append
+                             (Row'(Path   => Name_Item,
+                                   Values => Projected (Data, Fields)));
                         end if;
                      end;
                   end if;
@@ -270,6 +262,72 @@ package body Synapse.Core.Vault_Query is
          end;
       end loop;
       return Result;
+   end Matching_Rows;
+
+   --  Query with a JsonLogic rule.
+   function Query_Logic
+     (Source : in out Synapse.Ports.Store.Store'Class; Filter : JSON.Value;
+      Fields :        Text_Lists.Vector) return Row_Vectors.Vector
+   is
+      Path_Only : constant Value_Vectors.Vector := Path_Only_Clauses (Filter);
+
+      --  A clause that fails on the name alone proves the row cannot match.
+      function May_Match (Name : String) return Boolean is
+        (for all Clause of Path_Only => Path_Matches (Clause, Name));
+
+      function Matches (Data : JSON.Value) return Boolean is
+         Matched : JSON.Value;
+         Done    : Boolean;
+      begin
+         Evaluate_Against (Filter, Data, Matched, Done);
+         return Done and then JSON_Logic.Truthy (Matched);
+      end Matches;
+   begin
+      return
+        Matching_Rows
+          (Source, Fields,
+           Reads_Blocks (Filter) or else Fields_Read_Blocks (Fields),
+           May_Match'Access, Matches'Access);
+   end Query_Logic;
+
+   --  Query with patterns.
+   function Query_Patterns
+     (Source : in out Synapse.Ports.Store.Store'Class; Rule : Patterns.Rule;
+      Fields :        Text_Lists.Vector) return Row_Vectors.Vector
+   is
+      Path_Only : constant Patterns.Rule := Patterns.Path_Only (Rule);
+
+      function May_Match (Name : String) return Boolean is
+        (Patterns.Fits (Path_Only, Path_Object (Name)));
+
+      function Matches (Data : JSON.Value) return Boolean is
+        (Patterns.Fits (Rule, Data));
+   begin
+      return
+        Matching_Rows
+          (Source, Fields,
+           Patterns.Reads_Body (Rule) or else Fields_Read_Blocks (Fields),
+           May_Match'Access, Matches'Access);
+   end Query_Patterns;
+
+   function Query
+     (Source : in out Synapse.Ports.Store.Store'Class; Filter : JSON.Value;
+      Fields :        Text_Lists.Vector) return Row_Vectors.Vector
+   is
+   begin
+      if JSON.Kind_Of (Filter) /= JSON.JSON_Array then
+         return Query_Logic (Source, Filter, Fields);
+      end if;
+      declare
+         Read : constant Patterns.Rule_Results.Result :=
+           Patterns.From_JSON (Filter, Patterns.Note_Rule);
+      begin
+         if not Patterns.Rule_Results.Is_Success (Read) then
+            return Row_Vectors.Empty_Vector;
+         end if;
+         return
+           Query_Patterns (Source, Patterns.Rule_Results.Value (Read), Fields);
+      end;
    end Query;
 
 end Synapse.Core.Vault_Query;

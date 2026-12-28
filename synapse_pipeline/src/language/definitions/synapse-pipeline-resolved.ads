@@ -31,14 +31,17 @@ package Synapse.Pipeline.Resolved is
    --  A definition a step was built from, and the file it came from.
    type Origin_Kind is (System_Origin, Agent_Origin, Prompt_Origin);
 
+   --  Where one of a step's values came from.
    type Origin is record
       Kind : Origin_Kind;
       Name : Ada.Strings.Unbounded.Unbounded_String;
       File : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  The origins of a step.
    package Origin_Vectors is new Ada.Containers.Vectors (Positive, Origin);
 
+   --  A step with the values it runs with.
    type Step is record
       Name        : Ada.Strings.Unbounded.Unbounded_String;
       Harness     : Harnesses.Harness_Kind;
@@ -117,8 +120,10 @@ package Synapse.Pipeline.Resolved is
      (Ada.Strings.Unbounded.Length (Item.Pipeline) > 0
       or else Choices.Is_Given (Item.Choice));
 
+   --  The steps of a pipeline, in declared order.
    package Step_Vectors is new Ada.Containers.Vectors (Positive, Step);
 
+   --  An edge between two steps, or from a step to End.
    type Edge is record
       From           : Ada.Strings.Unbounded.Unbounded_String;
       To             : Ada.Strings.Unbounded.Unbounded_String;
@@ -126,7 +131,8 @@ package Synapse.Pipeline.Resolved is
       --  Whether the edge has a guard; without one it is unconditional.
       Has_Guard      : Boolean := False;
 
-      --  The guard as a JsonLogic expression over the finished step's result.
+      --  The guard over the finished step's result: an array is patterns, an
+      --  object is JsonLogic. See Guards.
       Guard          : Synapse.Core.JSON.Value;
 
       --  How many times the edge may fire; zero when no number bounds it.
@@ -145,8 +151,10 @@ package Synapse.Pipeline.Resolved is
       While_Decreasing : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  The edges of a pipeline, in written order.
    package Edge_Vectors is new Ada.Containers.Vectors (Positive, Edge);
 
+   --  A resolved pipeline.
    type Pipeline is record
       Name  : Ada.Strings.Unbounded.Unbounded_String;
 

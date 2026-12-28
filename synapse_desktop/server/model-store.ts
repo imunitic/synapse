@@ -42,6 +42,7 @@ export function modelCacheFile({ env, home }: Environment): string {
   return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'synapse-desktop', 'models.json')
 }
 
+// The models each harness offers, kept in a file between starts.
 export interface ModelStore {
   // What is kept for the harness, at once, when something is; else what a read of it gives.
   list(harness: Harness): Promise<ModelCatalog>
@@ -51,6 +52,7 @@ export interface ModelStore {
   refreshAll(): Promise<void>
 }
 
+// What the store reads the models with and where it keeps them.
 export interface ModelStoreDeps extends ModelDeps {
   file: string
   now?: () => number
@@ -58,6 +60,7 @@ export interface ModelStoreDeps extends ModelDeps {
   read?: (harness: Harness) => Promise<ModelCatalog>
 }
 
+// A store over the file, which is read when first needed.
 export function createModelStore(deps: ModelStoreDeps): ModelStore {
   const now = deps.now ?? Date.now
   const read = deps.read ?? ((harness) => readModels(harness, deps))

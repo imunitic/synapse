@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import { openWebAddress } from '../state/open-address.ts'
 
+// A link to a web address, which opens outside the app.
 export function WebLink({
   href,
   children,

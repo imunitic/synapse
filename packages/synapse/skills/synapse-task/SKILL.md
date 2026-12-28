@@ -22,7 +22,7 @@ All vault access goes through the `synapse` CLI. Never edit vault files with fil
 
 ## Creating a task note
 
-Create task notes with `/synapse-note --task`, or with `/synapse-task-note` when compiling a `Ready` design note. Both follow this section. Never write a task note in any other shape.
+Create task notes with the `synapse-note` skill in task mode, or with the `synapse-task-note` skill when compiling a `Ready` design note. Both follow this section. Never write a task note in any other shape.
 
 1. Search first: `synapse vault-search-text "<topic>"`. If a task note for the same work exists, link to it or update it instead of writing a duplicate.
 2. Resolve the project prefix as the `synapse-vault` skill's "The project prefix" says; a task note asks the user when none is found.

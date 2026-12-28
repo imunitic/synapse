@@ -148,6 +148,7 @@ export function combinedPath(
   return dirs.join(delimiter)
 }
 
+// What the diagnosis runs programs with and looks at.
 export interface DoctorDeps {
   runCli: CliRunner
   // The PATH of the login shell; the real one reads it from the user's shell.
@@ -161,6 +162,7 @@ export interface DoctorDeps {
 const KEEP_MS = 30_000
 let kept: { at: number; shell: string; path: string | null } | null = null
 
+// The PATH of the user's login shell, kept for a while once read; null on Windows.
 export async function loginShellPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
   if (platform === 'win32') return null
   const shell = env.SHELL ?? '/bin/sh'
@@ -170,10 +172,12 @@ export async function loginShellPath(env: NodeJS.ProcessEnv, platform: NodeJS.Pl
   return path
 }
 
+// Drops the kept PATH, so that the next call reads it from the shell again.
 export function forgetLoginPath(): void {
   kept = null
 }
 
+// What `synapse doctor` says of the installation.
 export async function diagnose(config: AppConfig, deps: DoctorDeps): Promise<Diagnosis> {
   const env = deps.env ?? process.env
   const login = await (

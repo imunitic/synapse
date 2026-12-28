@@ -19,6 +19,7 @@ export interface CodexChild extends EventEmitter {
   kill: () => void
 }
 
+// What reading Codex's usage runs and looks at.
 export interface CodexUsageDeps {
   findProgram: (name: string) => Promise<string | null>
   spawn: (program: string, args: string[]) => CodexChild

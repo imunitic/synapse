@@ -39,6 +39,7 @@ async function inside(path: string, folder: string): Promise<string> {
   }
 }
 
+// Writes, or removes, a note schema of the vault.
 export async function writeSchema(
   vault: string,
   item: Params<'schema.write'>,

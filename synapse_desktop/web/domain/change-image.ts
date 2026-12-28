@@ -5,8 +5,10 @@ import type { Transport, VaultImage } from '../../shared/transport.ts'
 import type { ChangedFile } from './changes.ts'
 import { imageMime } from './vault-image.ts'
 
+// The types of image a changed file can be shown as.
 export type ChangeImageMime = VaultImage['mime'] | 'image/svg+xml'
 
+// One side of a changed image.
 export interface ImageVersion {
   side: 'old' | 'new'
   // Where the version is, from the root of the repository.
@@ -49,6 +51,7 @@ function versionOf(source: ImageSource, side: ImageVersion['side']) {
   return side === 'old' ? { at: source.before } : undefined
 }
 
+// How the versions of the images of one change are read and opened.
 export function imageFiles(
   host: Pick<Transport, 'readChangedFile' | 'openChangedFile'>,
   folder: string,

@@ -17,6 +17,8 @@
 
 package Synapse.Pipeline.Commands.Import is
 
+   --  Runs `synapse-pipeline import` with the arguments after the subcommand
+   --  and returns the exit code.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Pipeline.Commands.Import;

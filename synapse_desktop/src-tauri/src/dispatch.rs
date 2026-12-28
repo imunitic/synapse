@@ -25,6 +25,7 @@ pub struct HostError {
 }
 
 impl HostError {
+    /// A refusal with `code`, and `message` to say why.
     pub fn new(code: ErrorCode, message: impl Into<String>) -> HostError {
         HostError {
             code,
@@ -32,26 +33,32 @@ impl HostError {
         }
     }
 
+    /// The request is not one that can be answered.
     pub fn bad_request(message: impl Into<String>) -> HostError {
         HostError::new(ErrorCode::BadRequest, message)
     }
 
+    /// What the request names is not there.
     pub fn not_found(message: impl Into<String>) -> HostError {
         HostError::new(ErrorCode::NotFound, message)
     }
 
+    /// The request is not allowed.
     pub fn forbidden(message: impl Into<String>) -> HostError {
         HostError::new(ErrorCode::Forbidden, message)
     }
 
+    /// The request does not fit how things stand now.
     pub fn conflict(message: impl Into<String>) -> HostError {
         HostError::new(ErrorCode::Conflict, message)
     }
 
+    /// What the request needs cannot be had now.
     pub fn unavailable(message: impl Into<String>) -> HostError {
         HostError::new(ErrorCode::Unavailable, message)
     }
 
+    /// The host failed.
     pub fn internal(message: impl Into<String>) -> HostError {
         HostError::new(ErrorCode::Internal, message)
     }
@@ -67,6 +74,7 @@ pub struct Handlers {
 }
 
 impl Handlers {
+    /// No handlers: every request is refused until one is added.
     pub fn new() -> Handlers {
         Handlers::default()
     }
@@ -128,6 +136,7 @@ type OnStream = Arc<dyn Fn(String, StreamData) + Send + Sync>;
 type MayWatch = Arc<dyn Fn(&Topic) -> bool + Send + Sync>;
 type Report = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// What serving a connection takes.
 pub struct ServeOptions {
     pub handlers: Handlers,
     pub capabilities: Capabilities,
@@ -146,6 +155,7 @@ pub struct ServeOptions {
 }
 
 impl ServeOptions {
+    /// The options of a connection that only answers requests.
     pub fn new(handlers: Handlers, capabilities: Capabilities) -> ServeOptions {
         ServeOptions {
             handlers,
@@ -182,6 +192,7 @@ impl Connection {
         }
     }
 
+    /// Sends the client a message of the stream of the terminal session `session`.
     pub fn stream(&self, session: &str, data: StreamData) {
         let _ = self.inner.out.send(HostMessage::Stream {
             session: session.to_string(),

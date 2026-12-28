@@ -37,6 +37,7 @@ export const snapshotSchema = z.object({
   head: headPositionSchema,
 })
 
+// The tree of a working tree as it was, and where HEAD was then.
 export type Snapshot = z.infer<typeof snapshotSchema>
 
 // Where a folder is, for the bar under a terminal: the repository it is in, where HEAD is, and the
@@ -52,6 +53,7 @@ export const folderPositionSchema = z.object({
   removed: z.number().int().nonnegative(),
 })
 
+// Where a folder is in its repository, and the lines changed against HEAD.
 export type FolderPosition = z.infer<typeof folderPositionSchema>
 
 // A commit named by the page: 7 to 64 hexadecimal digits, so that git never reads it as an option.
@@ -66,6 +68,7 @@ export const changedFileBytesSchema = z.object({
   base64: z.string().nullable(),
 })
 
+// One version of a changed file as bytes.
 export type ChangedFileBytes = z.infer<typeof changedFileBytesSchema>
 
 // A commit, as the Git tab lists it.
@@ -91,10 +94,24 @@ export const commitLogSchema = z.object({
   named: commitSchema.optional(),
 })
 
+// The local branches of a folder's repository, the one with the newest commit first. `current` is the
+// one checked out in the folder; `time` is that of the branch's last commit, ISO 8601.
+export const branchListSchema = z.object({
+  branches: z.array(z.object({ name: z.string(), time: z.string(), current: z.boolean() })),
+})
+
+// The local branches of a repository.
+export type BranchList = z.infer<typeof branchListSchema>
+// One local branch.
+export type Branch = BranchList['branches'][number]
+// One commit.
 export type Commit = z.infer<typeof commitSchema>
+// One page of commits.
 export type CommitLog = z.infer<typeof commitLogSchema>
 
+// A new file, listed without its content.
 export type AddedFile = z.infer<typeof addedFileSchema>
+// What a folder's working tree has changed since a snapshot.
 export type FolderChanges = z.infer<typeof folderChangesSchema>
 
 // The most a patch may hold: a change larger than this is refused, not cut.

@@ -31,6 +31,8 @@ bin/
 alire/
 /ucd/
 /testdata/
+# The pinned skill validator ci/validate-skills.sh installs.
+/.skills-ref/
 
 # Loose GNAT build products from a one-off compile in this directory.
 b~*

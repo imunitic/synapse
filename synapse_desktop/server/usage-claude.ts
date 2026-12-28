@@ -5,6 +5,7 @@
 
 import { execFile } from 'node:child_process'
 import type { UsageReading, UsageWindow } from '../shared/usage.ts'
+import { NO_BRAIN } from './harness-args.ts'
 
 // A limit line is read by its parts, split on ` · `: it starts with `Name: N% used`, and one of the
 // other parts is `resets <time> (<zone>)`. Any other part, such as `4h 37m of 5h`, is left out, so
@@ -32,6 +33,7 @@ export const CLAUDE_USAGE_ARGS = [
 ]
 export const CLAUDE_USAGE_TIMEOUT_MS = 30_000
 
+// What reading Claude's usage runs and looks at.
 export interface ClaudeUsageDeps {
   findProgram: (name: string) => Promise<string | null>
   run: (
@@ -70,14 +72,15 @@ export async function readClaudeUsage(deps: ClaudeUsageDeps): Promise<UsageReadi
 
 // Runs a program with nothing on stdin, in `cwd`; rejects when it cannot be started or takes
 // longer than `timeoutMs`. With `path`, that is its PATH: the one it was found on, so that what it
-// starts in turn, such as `npx`, is found as well.
+// starts in turn, such as `npx`, is found as well. The brain is kept out.
 export function runProgram(
   program: string,
   args: string[],
   options: { cwd: string; timeoutMs: number; path?: string },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const env = options.path === undefined ? process.env : { ...process.env, PATH: options.path }
+    const path = options.path === undefined ? {} : { PATH: options.path }
+    const env = { ...process.env, ...path, ...NO_BRAIN }
     const child = execFile(
       program,
       args,
@@ -95,6 +98,7 @@ export function runProgram(
   })
 }
 
+// The limits in what `claude` printed for `/usage`, or why there are none.
 export function parseClaudeUsage(json: string, now: Date): UsageReading {
   let output: unknown
   try {

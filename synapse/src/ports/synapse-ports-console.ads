@@ -8,8 +8,10 @@
 
 package Synapse.Ports.Console is
 
+   --  The three standard streams of a command.
    type Console is limited interface;
 
+   --  Writes Text to standard output.
    procedure Write_Out (C : in out Console; Text : String) is abstract;
 
    --  Diagnostics and usage text. Written as it is given and not buffered

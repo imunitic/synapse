@@ -3,6 +3,7 @@
 //! `Unavailable`, never a wrong number. The Node host reads it alike in `server/usage-claude.ts`,
 //! and both are tested on the same fixtures.
 
+use crate::environment::NO_BRAIN;
 use crate::messages::Harness;
 use crate::time::{iso_millis, iso_of, millis};
 use crate::usage::{UsageKind, UsageReading, UsageState, UsageWindow};
@@ -58,6 +59,7 @@ pub struct RunOutput {
     pub stderr: String,
 }
 
+/// A boxed future, as the methods of a trait give one.
 pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// What reading Claude's usage needs from the machine, so that a test can stand in for it.
@@ -104,7 +106,7 @@ pub async fn read_claude_usage(deps: &dyn ClaudeUsageDeps) -> UsageReading {
 /// Runs a program with nothing on stdin, in `cwd` and with `path` as its PATH; an error when it
 /// cannot be started or takes longer than `timeout`, and then it is killed. The PATH is the one the
 /// program was found on: an app opened from Finder or the Dock has only the system's short one, and
-/// what the program starts in turn, such as `npx`, would not be found on it.
+/// what the program starts in turn, such as `npx`, would not be found on it. The brain is kept out.
 pub fn run_program(
     program: PathBuf,
     args: Vec<String>,
@@ -117,6 +119,7 @@ pub fn run_program(
             .args(args)
             .current_dir(cwd)
             .env("PATH", path)
+            .env(NO_BRAIN.0, NO_BRAIN.1)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -144,6 +147,7 @@ pub fn run_program(
     })
 }
 
+/// The reading in what `claude /usage` printed, taken at `now`.
 pub fn parse_claude_usage(json: &str, now: SystemTime) -> UsageReading {
     let Ok(output) = serde_json::from_str::<Value>(json) else {
         return unavailable("claude /usage did not print JSON");

@@ -193,6 +193,27 @@ describe('a session moved to a folder a person typed', () => {
     expect(works()).toBe('/w/e')
   })
 
+  it('goes back to the folder its program works in, also when that is in no repository', async () => {
+    const { transport } = host('main', ['/plain', '/other'])
+    startSessionFolder('s1', '/plain')
+    expect(await followFolder(transport, 's1', '/w/a')).toBeNull()
+    expect(sessionFoldersOf('s1')?.works).toBe('/plain')
+    expect(await followFolder(transport, 's1', '/other')).toMatch(/not in a git repository/)
+    expect(await showFolder(transport, 's1', '/plain')).toMatch(/not in a git repository/)
+    expect(await showFolder(transport, 's1', '/w/b')).toBeNull()
+    expect(await changeShown(transport, 's1', '/w/b', '/plain')).toMatch(/not in a git repository/)
+    expect(sessionFoldersOf('s1')?.folder).toBe('/w/a')
+
+    expect(await followFolder(transport, 's1', '/plain')).toBeNull()
+    expect(sessionFoldersOf('s1')).toEqual({
+      folder: '/plain',
+      head: null,
+      known: ['/w/b', '/w/a'],
+      shown: ['/w/b'],
+    })
+    expect(sessionFoldersOf('s1')).not.toHaveProperty('works')
+  })
+
   it('says why it did not move, and changes nothing', async () => {
     const { transport } = host('main', ['/plain'])
     expect(await followFolder(transport, 's1', '/w/a')).toMatch(/not known yet/)

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { Transport } from '../../shared/transport.ts'
 import type { Problem } from './pipelines.ts'
 
+// A view or a report.
 export type ViewKind = 'view' | 'report'
 
 const rowSchema = z.object({
@@ -76,15 +77,24 @@ const checkSchema = z.object({
   lint: z.array(z.object({ name: z.string(), message: z.string() })),
 })
 
+// A note that a view or report lists.
 export type SearchRow = z.infer<typeof rowSchema>
+// The rows under one title.
 export type SearchSection = z.infer<typeof sectionSchema>
+// A view as the vault or the package defines it.
 export type ViewDefinition = z.infer<typeof viewDefinitionSchema>
+// A report as the vault or the package defines it.
 export type ReportDefinition = z.infer<typeof reportDefinitionSchema>
 
 const kindFlag = (kind: ViewKind): string => (kind === 'view' ? '--view' : '--report')
 
 function failure(args: readonly string[], stderr: string): Error {
   return new Error(stderr.trim() === '' ? `${args.join(' ')} failed` : stderr.trim())
+}
+
+// Why something of the vault could not be read, in the words the app shows.
+export function vaultErrorText(error: string): string {
+  return error.includes('no vault') ? 'No vault is chosen.' : error
 }
 
 // The answer of a call as the schema reads it. Throws with the CLI's own words when the call
@@ -152,6 +162,7 @@ function problemOf(file: string, line: number, column: number, message: string):
   return { severity: 'error', file: file === '' ? null : file, line, column, message }
 }
 
+// What checking the text of a definition answers.
 export interface DraftCheck {
   problems: Problem[]
   // What the text declares, as the program read it.
@@ -197,6 +208,7 @@ function searchProblems(text: string): Problem[] {
   return problems
 }
 
+// What a draft would list.
 export interface SourcePreview {
   // The rows the draft gives; empty when it cannot be used.
   sections: SearchSection[]
@@ -257,7 +269,7 @@ export function templateFor(kind: ViewKind, id: string): string {
         '-- Say what this view shows.',
         `View ${id} [`,
         '   Description => "Say what this view shows.",',
-        '   Where       => {"==": [{"var": "frontmatter.status"}, "TODO"]},',
+        '   Where       => [[:note, "status", "TODO"]],',
         '   Fields      => ["frontmatter.title"]',
         '];',
         '',

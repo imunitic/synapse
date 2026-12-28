@@ -1,0 +1,477 @@
+/* The look of the pages of the documentation site. `bar.css` goes before it, with the colours,
+   the type and the top bar. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--main);
+  color: var(--text);
+  font: 16px/1.7 var(--font);
+  overflow-wrap: break-word;
+}
+
+[hidden],
+.hidden {
+  display: none !important;
+}
+
+a {
+  color: var(--accent);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  color: var(--muted);
+}
+
+/* Search. */
+
+.search-button {
+  width: 200px;
+  font-size: 13px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+
+#mdbook-search-wrapper {
+  position: fixed;
+  top: var(--bar);
+  right: 20px;
+  z-index: 3;
+  width: min(560px, calc(100vw - 40px));
+  max-height: calc(100vh - var(--bar) - 20px);
+  overflow: auto;
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 12px 32px #0003;
+  font-size: 14px;
+}
+
+#mdbook-searchbar {
+  width: 100%;
+  padding: 6px 10px;
+  color: var(--text);
+  background: var(--main);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+#mdbook-searchresults-header {
+  margin-top: 10px;
+  color: var(--muted);
+}
+
+#mdbook-searchresults {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#mdbook-searchresults li {
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+#mdbook-searchresults li.focus {
+  background: var(--soft);
+}
+
+#mdbook-searchresults .teaser {
+  display: block;
+  color: var(--muted);
+}
+
+#mdbook-searchresults em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--strong);
+}
+
+mark {
+  background: var(--soft);
+  color: inherit;
+}
+
+/* The three columns: chapters, the page and "On this page". */
+
+.shell {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr) 210px;
+}
+
+.chapters {
+  position: sticky;
+  top: var(--bar);
+  align-self: start;
+  height: calc(100vh - var(--bar));
+  background: var(--side);
+  border-right: 1px solid var(--border);
+  font-size: 14px;
+}
+
+mdbook-sidebar-scrollbox {
+  display: block;
+  height: 100%;
+  overflow: auto;
+  padding: 14px;
+}
+
+.chapters ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chapters .part-title {
+  margin: 18px 10px 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.chapters a {
+  display: block;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.chapters ol.section a {
+  padding-left: 28px;
+  color: var(--muted);
+}
+
+.chapters a.active {
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The page's own headings are listed in "On this page". */
+.chapters .on-this-page {
+  display: none;
+}
+
+#mdbook-content {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 44px 32px 80px;
+}
+
+[data-wide] #mdbook-content {
+  max-width: none;
+  padding-left: 48px;
+  padding-right: 48px;
+}
+
+.on-page {
+  position: sticky;
+  top: var(--bar);
+  align-self: start;
+  max-height: calc(100vh - var(--bar));
+  overflow: auto;
+  padding: 48px 16px;
+  font-size: 13px;
+}
+
+.on-page b {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--strong);
+}
+
+.on-page a {
+  display: block;
+  padding: 3px 0 3px 12px;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.on-page a.h3 {
+  padding-left: 24px;
+}
+
+.on-page a[aria-current] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* The text of a page. */
+
+.crumb {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+main h1,
+main h2,
+main h3,
+main h4 {
+  color: var(--strong);
+  scroll-margin-top: calc(var(--bar) + 16px);
+}
+
+main h1 {
+  margin: 6px 0 16px;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+main h2 {
+  margin: 40px 0 10px;
+  padding-bottom: 8px;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  border-bottom: 1px solid var(--border);
+}
+
+main h3 {
+  margin: 28px 0 6px;
+  font-size: 17px;
+}
+
+main a.header {
+  color: inherit;
+  text-decoration: none;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+}
+
+code {
+  font-size: 13.5px;
+  padding: 1px 5px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+pre {
+  position: relative;
+  margin: 16px 0;
+  line-height: 1.55;
+}
+
+pre > code {
+  display: block;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 8px;
+  overflow-wrap: normal;
+}
+
+.copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 1px 8px;
+  font: 12px var(--font);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  opacity: 0;
+}
+
+pre:hover .copy,
+.copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .copy {
+    opacity: 1;
+  }
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--comment);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal {
+  color: var(--keyword);
+}
+
+.hljs-type,
+.hljs-built_in,
+.hljs-title,
+.hljs-attr,
+.hljs-number {
+  color: var(--type);
+}
+
+.hljs-string,
+.hljs-addition {
+  color: var(--string);
+}
+
+.table-wrapper {
+  overflow-x: auto;
+  margin: 16px 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+
+th,
+td {
+  padding: 9px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+th {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+blockquote {
+  margin: 20px 0;
+  padding: 10px 16px;
+  background: var(--soft);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+}
+
+blockquote > :first-child {
+  margin-top: 0;
+}
+
+blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* A picture on a line of its own is a figure. A click on it shows it over the window. */
+
+main img {
+  max-width: 100%;
+}
+
+main p:has(> .checkbox-label:only-child) {
+  margin: 24px 0;
+  padding: 18px;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.checkbox-label {
+  cursor: zoom-in;
+}
+
+.checkbox-label img {
+  border-radius: 6px;
+}
+
+.checkbox-img,
+.img-wrapper {
+  display: none;
+}
+
+.checkbox-img:checked ~ .img-wrapper {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  overflow: auto;
+  padding: 24px;
+  background: #000c;
+  cursor: zoom-out;
+}
+
+.img-wrapper img {
+  margin: auto;
+}
+
+/* Previous and next. */
+
+.pager {
+  display: flex;
+  gap: 12px;
+  margin-top: 48px;
+}
+
+.pager a {
+  flex: 1;
+  padding: 10px 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--strong);
+  text-decoration: none;
+}
+
+.pager small {
+  display: block;
+  color: var(--muted);
+}
+
+.pager a[rel="next"] {
+  margin-left: auto;
+  text-align: right;
+}
+
+@media (max-width: 1100px) {
+  .shell {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .on-page {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .shell {
+    display: block;
+  }
+
+  .chapters {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .search-button {
+    display: none;
+  }
+
+  #mdbook-content,
+  [data-wide] #mdbook-content {
+    padding: 28px 16px 60px;
+  }
+}

@@ -20,7 +20,9 @@ const POLL_MS = 50
 const FIND_TIMEOUT_MS = 10_000
 const MAX_STDERR_BYTES = 8192
 
+// The run to stop was not started by this app.
 export class NotStartedHere extends Error {}
+// A run could not be started or continued.
 export class RunNotStarted extends Error {}
 // The folder the run was to work in is not an absolute path, or not a directory.
 export class FolderNotFound extends RunNotStarted {}
@@ -199,6 +201,7 @@ async function removeOtherRuns(records: string, keep: string): Promise<void> {
   )
 }
 
+// Starts, continues and stops the runs of a host.
 export interface RunStarter {
   // A missing or blank folder is the user's home folder. `records` is a card's records folder, where
   // the run is recorded instead of in the work directory; nobody watches such a run, so it is

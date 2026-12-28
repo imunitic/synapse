@@ -30,9 +30,11 @@ const plan: SessionPlan = {
 describe('the prompt for a note', () => {
   it('names the skill of the kind of note and holds the description', () => {
     const note = notePrompt('note', '  Why the cache is keyed by branch  ', 'Claude')
-    expect(note).toContain('use the synapse-note skill in bare mode')
+    expect(note).toContain('use the synapse-note skill to make a note, not a tracked task')
     expect(note).toContain('Description:\nWhy the cache is keyed by branch')
-    expect(notePrompt('task', 'x', 'Claude')).toContain('synapse-note skill with --task')
+    expect(notePrompt('task', 'x', 'Claude')).toContain(
+      'synapse-note skill to track this as a task',
+    )
     expect(notePrompt('design', 'x', 'Claude')).toContain('synapse-design-note skill')
   })
 
@@ -98,7 +100,7 @@ describe('the prompt for a note', () => {
         `The starting note of meeting-note/v1:\n\n${schema.skeleton.trimEnd()}`,
       )
       expect(text).toContain('`synapse vault-write`, which checks it against the schema')
-      expect(text).not.toContain('synapse-note skill in bare mode')
+      expect(text).not.toContain('synapse-note skill to make a note, not a tracked task')
       expect(text.endsWith('Description:\nWeekly sync')).toBe(true)
       expect(notePrompt('note', 'x', harness, [], undefined, undefined)).toBe(
         notePrompt('note', 'x', harness),
@@ -132,9 +134,13 @@ describe('the prompt for a note', () => {
 
   it('asks every harness for the note skill of the kind of note by name', () => {
     for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
-      expect(notePrompt('task', 'x', harness)).toContain('use the synapse-note skill with --task')
+      expect(notePrompt('task', 'x', harness)).toContain(
+        'use the synapse-note skill to track this as a task',
+      )
       expect(notePrompt('design', 'x', harness)).toContain('use the synapse-design-note skill')
-      expect(notePrompt('note', 'x', harness)).toContain('use the synapse-note skill in bare mode')
+      expect(notePrompt('note', 'x', harness)).toContain(
+        'use the synapse-note skill to make a note, not a tracked task',
+      )
       expect(notePrompt('task', 'x', harness)).not.toContain('Read the file of')
     }
   })
@@ -250,7 +256,7 @@ describe('the headless session for a note', () => {
     const opencodePlan: SessionPlan = { ...plan, command: 'opencode', args: [] }
     const command = noteCommand('Opencode', opencodePlan, 'the prompt', ['/vault'])
     expect(command.stdin).toBe('')
-    expect(command.args).toEqual(['run', '--standalone', '--auto', 'the prompt'])
+    expect(command.args).toEqual(['run', '--standalone', '--auto', '--archived', 'the prompt'])
     const given = JSON.parse(command.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
       permission: typeof OPENCODE_PERMISSION
     }

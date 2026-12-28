@@ -1,3 +1,5 @@
+// The Terminals page.
+
 import { useCapabilities } from '../state/capabilities.ts'
 import { useRef, useState } from 'react'
 import { CloseIcon, PlusIcon } from '../components/icons.tsx'

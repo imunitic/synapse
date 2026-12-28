@@ -1,3 +1,5 @@
+// The rows of the lists of what needs attention, and where each one leads.
+
 import type { AttentionItem, AttentionTarget } from '../domain/attention.ts'
 import type { Page } from '../state/state.ts'
 

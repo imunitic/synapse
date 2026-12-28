@@ -3,7 +3,9 @@
 
 import type { UsageReading, UsageWindow } from '../../shared/usage.ts'
 
+// The colour of a usage figure by how high it is.
 export type Band = 'green' | 'orange' | 'red'
+// The colour of the status dot; grey when nothing is known.
 export type Dot = Band | 'grey'
 
 // Figures older than this are greyed out: the 5-minute reads have been failing for a while.
@@ -37,6 +39,7 @@ export function headline(reading: UsageReading, now: Date): number {
 // `Current week (all models)` and Codex's `weekly` as `week`. Any other window has no short name.
 export type LimitName = '5h' | 'week'
 
+// The short name of a limit; null for one that is not shown.
 export function limitName(name: string): LimitName | null {
   if (name === 'Current session' || name === '5h') return '5h'
   if (name === 'Current week (all models)' || name === 'weekly') return 'week'
@@ -71,6 +74,12 @@ export function dot(reading: UsageReading, now: Date): Dot {
 // Only a harness with figures has an item in the bar; the others are listed in the panel.
 export function shownInBar(reading: UsageReading): boolean {
   return reading.state === 'ok' || reading.state === 'stale'
+}
+
+// Whether the bar says "No usage": the host has sent readings and none of them has an item. Before
+// the first event `readings` is null and the bar stays empty.
+export function saysNoUsage(readings: readonly UsageReading[] | null): boolean {
+  return readings !== null && readings.length > 0 && !readings.some(shownInBar)
 }
 
 // `29%` or `$1.42`.

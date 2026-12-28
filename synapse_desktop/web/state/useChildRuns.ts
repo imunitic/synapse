@@ -1,3 +1,5 @@
+// The summaries of child runs.
+
 import { useEffect, useMemo, useState } from 'react'
 import { readAgain } from '../domain/child-runs.ts'
 import { readSummary, type ExecutionSummary } from '../domain/executions.ts'

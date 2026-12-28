@@ -18,34 +18,43 @@ with Synapse.Ports.Link_Graph;
 
 package Synapse.Adapters.Disk_Link_Graph is
 
+   --  The port this graph implements.
    package Port renames Synapse.Ports.Link_Graph;
 
+   --  The link graph of one vault directory.
    type Disk_Link_Graph is limited new Port.Link_Graph with private;
 
+   --  The graph of the vault at Vault.
    function Create (Vault : String) return Disk_Link_Graph;
 
+   --  The notes that link to Node, with their counts.
    overriding
    function Backlinks
      (G : in out Disk_Link_Graph; Node : String)
       return Port.Backlink_Vectors.Vector;
 
+   --  The notes Node links to.
    overriding
    function Links
      (G : in out Disk_Link_Graph; Node : String)
       return Core.Text_Lists.Vector;
 
+   --  The link targets that name no note.
    overriding
    function Unresolved_Links
      (G : in out Disk_Link_Graph) return Port.Unresolved_Vectors.Vector;
 
+   --  The link targets that name more than one note.
    overriding
    function Ambiguous_Links
      (G : in out Disk_Link_Graph) return Port.Ambiguous_Vectors.Vector;
 
+   --  The notes nothing links to.
    overriding
    function Orphans (G : in out Disk_Link_Graph)
       return Core.Text_Lists.Vector;
 
+   --  The notes with no link that leads to a note.
    overriding
    function Dead_Ends (G : in out Disk_Link_Graph)
       return Core.Text_Lists.Vector;

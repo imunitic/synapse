@@ -23,6 +23,7 @@ function canvasContext(): CanvasRenderingContext2D | null {
   return context
 }
 
+// The width in pixels of a text of the pipeline diagram, in the page's font.
 export const measureGraphText: MeasureText = (text, kind) => {
   const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const family = getComputedStyle(document.body).fontFamily

@@ -1,25 +1,29 @@
 with Synapse.Core.Options;
+
 --  The `status:` transition of a task note, as one tested rule and not a table
 --  repeated in the prose of two skills with nothing to keep them in agreement.
 --
 --  Pure: it takes the counts of a checklist and not a note or a path. Reading
 --  a task note out of a store is the caller's.
-
 package Synapse.Core.Task_Status is
 
+   --  The states of a task.
    type Status is (Todo, In_Progress, Review, Done, Canceled, Cancelled);
 
    --  The status as a note spells it: `TODO`, `IN-PROGRESS`, `REVIEW`, `DONE`,
    --  `CANCELED` or `CANCELLED`.
    function Image (S : Status) return String;
 
+   --  A status, or none.
    package Maybe_Status_Options is new Synapse.Core.Options (Status);
 
+   --  What Parse returns.
    subtype Maybe_Status is Maybe_Status_Options.Option;
 
    --  The status a note's text names, in its exact spelling.
    function Parse (Text : String) return Maybe_Status;
 
+   --  The items of a checklist and how many are ticked.
    type Checklist_Count is record
       Total   : Natural := 0;
       Checked : Natural := 0;

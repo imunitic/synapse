@@ -10,6 +10,7 @@ import type { CliRunner } from './cli.ts'
 import { HostError } from '../shared/dispatch.ts'
 import type { ErrorCode } from '../shared/protocol.ts'
 
+// A change to the projects was not made, for a reason the person is told.
 export class ProjectRefused extends HostError {
   constructor(message: string, code: ErrorCode = 'bad_request') {
     super(code, message)
@@ -52,6 +53,7 @@ export async function loadProjects(run: CliRunner, config: AppConfig): Promise<P
   return { projects: listing.data.projects, file: listing.data.file ?? '' }
 }
 
+// The projects `synapse` knows.
 export async function listProjects(run: CliRunner, config: AppConfig): Promise<Project[]> {
   return (await loadProjects(run, config)).projects
 }

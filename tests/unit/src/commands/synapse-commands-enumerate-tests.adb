@@ -32,7 +32,7 @@ package body Synapse.Commands.Enumerate.Tests is
       Commit_All (Dir);
    end Mixed_Repo;
 
-   procedure Enumerate_Lists_The_Tracked_Files_Worth_Graphing
+   procedure Enumerate_Lists_The_Files_Worth_Graphing
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -56,7 +56,7 @@ package body Synapse.Commands.Enumerate.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end Enumerate_Lists_The_Tracked_Files_Worth_Graphing;
+   end Enumerate_Lists_The_Files_Worth_Graphing;
 
    procedure Enumerate_Reuses_A_Non_Empty_List_Unless_Told_To_Rebuild
      (T : in out Test_Cases_Class)
@@ -256,7 +256,7 @@ package body Synapse.Commands.Enumerate.Tests is
          raise;
    end Enumerate_Without_A_Home_Has_No_Work_Directory;
 
-   procedure Tracked_Files_Are_The_Listing_Less_The_User_S_Patterns
+   procedure Files_Of_Is_The_Listing_Less_The_User_S_Patterns
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -270,7 +270,7 @@ package body Synapse.Commands.Enumerate.Tests is
          Paths   : Lists.Vector;
          Failure : Listing_Failure;
       begin
-         Tracked_Files (Env (F), Repo (Dir), Paths, Failure);
+         Files_Of (Env (F), Repo (Dir), Paths, Failure);
          Assert (Failure = None, "listed");
          Assert
            (Natural (Paths.Length) = 5,
@@ -284,10 +284,10 @@ package body Synapse.Commands.Enumerate.Tests is
               (Ada.Strings.Unbounded.To_Unbounded_String ("assets/logo.png")),
             "a binary is left to enumerate");
          F.Vars.Set ("SYNAPSE_EXTRA_EXCLUDE_RE", "(");
-         Tracked_Files (Env (F), Repo (Dir), Paths, Failure);
+         Files_Of (Env (F), Repo (Dir), Paths, Failure);
          Assert
            (Failure = Grep_Failed and then Paths.Is_Empty, "a bad pattern");
-         Tracked_Files (Env (F), Path (Dir, Synapse.Test_Repo.Work_Rel), Paths, Failure);
+         Files_Of (Env (F), Path (Dir, Synapse.Test_Repo.Work_Rel), Paths, Failure);
          Assert (Failure = Git_Failed, "not a repository");
       end;
       Remove (Dir);
@@ -295,7 +295,69 @@ package body Synapse.Commands.Enumerate.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end Tracked_Files_Are_The_Listing_Less_The_User_S_Patterns;
+   end Files_Of_Is_The_Listing_Less_The_User_S_Patterns;
+
+   procedure Enumerate_Lists_A_New_File_And_Not_An_Ignored_One
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Work (F, Dir);
+      Put_File (Dir, ".gitignore", "*.log" & LF);
+      Put_File (Dir, "b.txt", "b" & LF);
+      Commit_All (Dir);
+      Put_File (Dir, "new/c.txt", "c" & LF);
+      Put_File (Dir, "trace.log", "log" & LF);
+      Assert (Enumerate (Env (F), Repo (Dir), False) = 0, "success");
+      Assert
+        (Work_File (Dir, "all.txt") =
+         ".gitignore" & LF & "b.txt" & LF & "new/c.txt" & LF,
+         "the new one in its place, the ignored one not: " &
+         Work_File (Dir, "all.txt"));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Enumerate_Lists_A_New_File_And_Not_An_Ignored_One;
+
+   procedure Files_Of_Lists_An_Unmerged_File_Once_And_A_Deleted_One_Not
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      Dir     : constant Scratch := Make;
+      F       : aliased Fixture;
+      Paths   : Lists.Vector;
+      Failure : Listing_Failure;
+   begin
+      Use_Work (F, Dir);
+      Put_File (Dir, "a.txt", "a" & LF);
+      Put_File (Dir, "b.txt", "b" & LF);
+      Commit_All (Dir);
+      Git (Repo (Dir), "checkout", "-q", "-b", "other");
+      Put_File (Dir, "b.txt", "theirs" & LF);
+      Git (Repo (Dir), "commit", "-q", "-a", "-m", "theirs");
+      Git (Repo (Dir), "checkout", "-q", "main");
+      Put_File (Dir, "b.txt", "ours" & LF);
+      Git (Repo (Dir), "commit", "-q", "-a", "-m", "ours");
+      Git (Repo (Dir), "merge", "-q", "other");
+      Assert
+        (Git (Repo (Dir), "ls-files", "--unmerged") /= "", "b is unmerged");
+      Ada.Directories.Delete_File (Path (Dir, "repo/a.txt"));
+      Files_Of (Env (F), Repo (Dir), Paths, Failure);
+      Assert (Failure = None, "listed");
+      Assert
+        (Natural (Paths.Length) = 1 and then To_String (Paths (1)) = "b.txt",
+         "b once, a not");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Files_Of_Lists_An_Unmerged_File_Once_And_A_Deleted_One_Not;
 
    procedure Enumerate_Arguments (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -328,8 +390,8 @@ package body Synapse.Commands.Enumerate.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, Enumerate_Lists_The_Tracked_Files_Worth_Graphing'Access,
-         "Enumerate lists the tracked files worth graphing");
+        (T, Enumerate_Lists_The_Files_Worth_Graphing'Access,
+         "Enumerate lists the files worth graphing");
       Register_Routine
         (T, Enumerate_Reuses_A_Non_Empty_List_Unless_Told_To_Rebuild'Access,
          "Enumerate reuses a non empty list unless told to rebuild");
@@ -355,8 +417,14 @@ package body Synapse.Commands.Enumerate.Tests is
         (T, Enumerate_Without_A_Home_Has_No_Work_Directory'Access,
          "Enumerate without a home has no work directory");
       Register_Routine
-        (T, Tracked_Files_Are_The_Listing_Less_The_User_S_Patterns'Access,
-         "Tracked files are the listing less the user's patterns");
+        (T, Files_Of_Is_The_Listing_Less_The_User_S_Patterns'Access,
+         "Files_Of is the listing less the user's patterns");
+      Register_Routine
+        (T, Enumerate_Lists_A_New_File_And_Not_An_Ignored_One'Access,
+         "Enumerate lists a new file and not an ignored one");
+      Register_Routine
+        (T, Files_Of_Lists_An_Unmerged_File_Once_And_A_Deleted_One_Not'Access,
+         "Files_Of lists an unmerged file once and a deleted one not");
       Register_Routine (T, Enumerate_Arguments'Access, "Enumerate arguments");
    end Register_Tests;
 

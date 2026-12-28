@@ -9,6 +9,7 @@ with Synapse.Core.Text_Lists;
 
 package Synapse.Pipeline.Session_Process is
 
+   --  Whether a watched program goes on or is stopped.
    type Verdict is (Go_On, Stop);
 
    --  Looks at a program while it runs and can have it stopped.
@@ -24,8 +25,10 @@ package Synapse.Pipeline.Session_Process is
      (W : in out Watcher; Pid : Natural; Written : String) return Verdict
    is abstract;
 
+   --  Any watcher.
    type Watcher_Access is access all Watcher'Class;
 
+   --  What to run, and how.
    type Process_Request is record
       --  A name looked up on PATH, or a path.
       Program         : Ada.Strings.Unbounded.Unbounded_String;
@@ -56,6 +59,7 @@ package Synapse.Pipeline.Session_Process is
       Watch           : Watcher_Access := null;
    end record;
 
+   --  How a run of a program ended.
    type Process_Outcome is record
       --  False when the program could not be started; Problem says why and
       --  nothing else is meaningful.
@@ -73,6 +77,7 @@ package Synapse.Pipeline.Session_Process is
       Problem   : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   --  The port that runs programs.
    type Process is limited interface;
 
    --  Runs the program to its end or to the limit. Never raises.

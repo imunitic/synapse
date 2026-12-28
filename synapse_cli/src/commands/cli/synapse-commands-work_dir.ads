@@ -11,6 +11,8 @@
 
 package Synapse.Commands.Work_Dir is
 
+   --  Runs `synapse work-dir` with Args, the arguments after the subcommand
+   --  name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Commands.Work_Dir;

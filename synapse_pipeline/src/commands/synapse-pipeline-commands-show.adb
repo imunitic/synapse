@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Language.Terms;
 with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Definitions;
@@ -72,7 +73,9 @@ package body Synapse.Pipeline.Commands.Show is
         when Syn.Name_Value    => JSON.Make_String (To_String (Item.Name)),
         when Syn.String_Value  => JSON.Make_String (To_String (Item.Text)),
         when Syn.Integer_Value => JSON.Make_Integer (Item.Number),
-        when Syn.JSON_Value    => Item.Json);
+        when Syn.JSON_Value    => Item.Json,
+        when Syn.Pattern_Value =>
+          Synapse.Core.Language.Terms.To_JSON (Item.Terms));
 
    --  Whether one of Attributes is called Key and names Target.
    function Names_Target

@@ -63,6 +63,7 @@ package Synapse.Pipeline.Process_Runners is
    Quota_Message : constant String :=
      "The usage limit has reset. Go on where you stopped.";
 
+   --  Runs sessions as processes of the step's harness.
    type Process_Runner
      (Process  : not null access Session_Process.Process'Class;
       Files    : not null access File_System.File_System'Class;
@@ -122,6 +123,7 @@ package Synapse.Pipeline.Process_Runners is
      (R : in out Process_Runner; Id : String; Wait : Waits.Wait)
    with Pre => Wait.Session.Found;
 
+   --  Runs or continues one session, as the package comment says.
    overriding
    function Run_Session
      (R       : in out Process_Runner;

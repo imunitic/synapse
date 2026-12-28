@@ -4,6 +4,7 @@
 
 import type { MessageName } from './messages.ts'
 
+// A parameter and result of a message, from the files both hosts test against.
 export interface Example {
   name: MessageName
   params: unknown

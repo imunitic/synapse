@@ -3,8 +3,10 @@
 //! shared JSON examples, and `dispatch` serves one connection. The other modules do what the
 //! messages ask, family by family.
 
+pub mod agent_runs;
 pub mod agents;
 pub mod app_links;
+pub mod brain;
 pub mod changes;
 pub mod cli;
 pub mod code_index;
@@ -15,11 +17,13 @@ pub mod efforts;
 pub mod environment;
 pub mod families;
 pub mod guards;
+pub mod handover;
 pub mod history;
 pub mod home_cards;
 pub mod host;
 pub mod inject;
 pub mod link;
+pub mod login_path;
 pub mod messages;
 pub mod models;
 pub mod note_runs;
@@ -45,3 +49,4 @@ pub mod usage_codex;
 pub mod usage_opencode;
 pub mod vault;
 pub mod views;
+pub mod wrap;

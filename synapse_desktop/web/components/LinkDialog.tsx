@@ -1,3 +1,5 @@
+// The dialog about a link that is not simply opened.
+
 import { useEffect, useRef } from 'react'
 import type { LinkMessage } from '../state/useAppLinks.ts'
 

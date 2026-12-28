@@ -79,6 +79,44 @@ package body Synapse.Adapters.System_Spawner.Tests is
          "its arguments");
    end The_Pusher_Is_Started_With_Its_Arguments_And_Not_Waited_For;
 
+   procedure Every_Argument_Arrives_As_It_Is (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir     : constant Scratch := Make;
+      On_Windows : constant Boolean :=
+        GNAT.OS_Lib.Directory_Separator = '\';
+      Script  : constant String  :=
+        Path (Dir, (if On_Windows then "show.cmd" else "show.sh"));
+      Marker  : constant String  := Path (Dir, "marker");
+      Args    : Core.Text_Lists.Vector;
+      Success : Boolean;
+   begin
+      Synapse.Adapters.File_Bytes.Write
+        (Script,
+         (if On_Windows then
+            "@echo off" & LF & "(echo %~1;%~2;%~3;%~4)>""" & Marker & """" &
+            LF
+          else
+            "#!/bin/sh" & LF & "echo ""$1;$2;$3;$4"" > """ & Marker & """" &
+            LF));
+      GNAT.OS_Lib.Set_Executable (Script);
+      Args.Append (To_Unbounded_String ("brain"));
+      Args.Append (To_Unbounded_String ("two words"));
+      Args.Append (To_Unbounded_String ("--harness"));
+      Args.Append (To_Unbounded_String ("codex"));
+      Spawn_Detached (Script, Args, Success);
+      Assert (Success, "started");
+      Assert (Appears (Marker), "the program ran");
+      Assert
+        (Without_CR (Synapse.Adapters.File_Bytes.Read (Marker, 1_000)) =
+         "brain;two words;--harness;codex" & LF,
+         "its arguments");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Every_Argument_Arrives_As_It_Is;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -91,6 +129,9 @@ package body Synapse.Adapters.System_Spawner.Tests is
       Register_Routine
         (T, The_Pusher_Is_Started_With_Its_Arguments_And_Not_Waited_For'Access,
          "The pusher is started with its arguments and not waited for");
+      Register_Routine
+        (T, Every_Argument_Arrives_As_It_Is'Access,
+         "Every argument arrives as it is");
    end Register_Tests;
 
 end Synapse.Adapters.System_Spawner.Tests;

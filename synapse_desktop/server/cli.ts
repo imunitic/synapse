@@ -20,6 +20,7 @@ const ALLOWED_SUBCOMMANDS: Record<CliBinary, readonly string[]> = {
     'import',
   ],
   synapse: [
+    'brain',
     'callers',
     'config',
     'index',
@@ -254,6 +255,33 @@ function refuseSchema(args: readonly string[]): string | null {
   return fits ? null : 'schema takes list, show <id>, check - or new <kind>, each with --json'
 }
 
+// The id of a fragment, and that of anything the brain can forget.
+const FRAGMENT_ID = /^f-[0-9a-f]{8}$/
+const BRAIN_ID = /^[efi]-[0-9a-f]{8}$/
+// A time in UTC, such as 2026-01-31T09:00:00Z.
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+
+// Five forms and nothing else of `synapse brain`: `brain list --format json`,
+// `brain log --since <time> --format json`, `brain pin <fragment>`, `brain unpin <fragment>`
+// and `brain forget <fragment, intention or experience>`.
+function refuseBrain(args: readonly string[]): string | null {
+  const [, action, ...rest] = args
+  const [first = '', second] = rest
+  const fits =
+    (action === 'list' && rest.length === 2 && first === '--format' && second === 'json') ||
+    (action === 'log' &&
+      rest.length === 4 &&
+      first === '--since' &&
+      UTC_TIME.test(second ?? '') &&
+      rest[2] === '--format' &&
+      rest[3] === 'json') ||
+    ((action === 'pin' || action === 'unpin') && rest.length === 1 && FRAGMENT_ID.test(first)) ||
+    (action === 'forget' && rest.length === 1 && BRAIN_ID.test(first))
+  return fits
+    ? null
+    : 'brain takes only list with --format json, log with --since <time> and --format json, or pin, unpin or forget with an id'
+}
+
 // The reason the call is refused, or null when it may run.
 export function refuseCli(binary: CliBinary, args: readonly string[]): string | null {
   const [subcommand] = args
@@ -270,6 +298,7 @@ export function refuseCli(binary: CliBinary, args: readonly string[]): string | 
     if (subcommand === 'export') return refuseExport(args)
     return importing ? refuseImport(args) : null
   }
+  if (subcommand === 'brain') return refuseBrain(args)
   if (subcommand === 'projects') return refuseProjects(args)
   if (subcommand === 'schema') return refuseSchema(args)
   if (subcommand === 'index' || subcommand === 'callers') return refuseIndex(args)
@@ -277,6 +306,7 @@ export function refuseCli(binary: CliBinary, args: readonly string[]): string | 
   return refuseConfig(args)
 }
 
+// One run of a Synapse binary.
 export interface CliRun {
   binary: CliBinary
   args: readonly string[]
@@ -304,6 +334,7 @@ export function cliEnvironment(base: NodeJS.ProcessEnv, config: AppConfig): Node
   return { ...env, ...config.env }
 }
 
+// Runs a Synapse binary and gives its exit code and output.
 export type CliRunner = (run: CliRun) => Promise<CliResult>
 
 // The binary is looked up on PATH. A non-zero exit is a result, not an error.
@@ -330,6 +361,7 @@ export const runCli: CliRunner = ({ binary, args, stdin, config, env: extra, cwd
 // The most an image read from the vault may be.
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
+// What a run gave when its output is kept as bytes.
 export interface CliBytesResult {
   code: number
   stdout: Buffer
@@ -338,6 +370,7 @@ export interface CliBytesResult {
   tooLarge: boolean
 }
 
+// Runs a Synapse binary with no input and keeps its output as bytes.
 export type CliBytesRunner = (run: Omit<CliRun, 'stdin'>) => Promise<CliBytesResult>
 
 // Like `runCli`, but the output is kept as bytes, for a file that is not text.

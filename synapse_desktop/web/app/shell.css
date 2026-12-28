@@ -274,6 +274,18 @@
   color: var(--strong);
 }
 
+/* The icon turns while what the button reads again is being read. */
+.refresh-button[aria-busy='true'] svg {
+  animation: spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refresh-button[aria-busy='true'] svg {
+    animation: none;
+    opacity: 0.4;
+  }
+}
+
 /* Main area */
 .main {
   flex: 1;
@@ -537,6 +549,10 @@
   --usage-orange: #ea580c;
   --usage-red: #dc2626;
   --usage-grey: #a1a1aa;
+}
+
+.statusbar-error {
+  color: var(--bad-text);
 }
 
 .statusbar-usage {
@@ -2283,11 +2299,52 @@ button.activity-file:hover {
   gap: 12px 24px;
 }
 
+/* The cards the person arranges: a full-width section above two columns. */
+.home-sections,
+.home-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.home-sections:not([data-dragging]) .home-wide:empty {
+  display: none;
+}
+
+/* While a card is dragged every list shows where it can be dropped, an empty one too. The
+   outline takes no room. */
+.home-sections[data-dragging] .home-list {
+  min-height: 64px;
+  outline: 1px dashed var(--border-strong);
+  outline-offset: 6px;
+}
+
+.home-sections[data-dragging] .home-list[data-over] {
+  outline-color: var(--accent);
+}
+
+/* The link stands in a sentence. */
+.home-empty .link {
+  margin-right: 0;
+}
+
 .home-grid {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(18.75rem, 2fr);
   gap: 20px;
   align-items: start;
+}
+
+.home-grid[data-columns='left-wider'] {
+  grid-template-columns: minmax(0, 3fr) minmax(18.75rem, 2fr);
+}
+
+.home-grid[data-columns='right-wider'] {
+  grid-template-columns: minmax(18.75rem, 2fr) minmax(0, 3fr);
+}
+
+.home-grid[data-columns='equal'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .home-column {
@@ -2298,7 +2355,7 @@ button.activity-file:hover {
 }
 
 @media (max-width: 1100px) {
-  .home-grid {
+  .home-grid[data-columns] {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -2543,6 +2600,36 @@ button.activity-file:hover {
   font-size: 0.8125rem;
 }
 
+/* The groups of a list: under one another, and side by side in the full-width section. There they
+   fill columns from top to bottom, so a long group leaves no gap below a short one. One group alone
+   keeps the full width. */
+.home-result-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-wide .home-result-groups > .attention-group:first-child {
+  margin-top: 0;
+}
+
+@media (min-width: 1101px) {
+  .home-wide .home-result-groups:has(> .attention-group + .attention-group) {
+    display: block;
+    columns: 16rem;
+    column-gap: 24px;
+    margin-bottom: -16px;
+  }
+
+  /* Padding and not a margin: a margin at the top of a column is not the same in every engine. */
+  .home-wide .home-result-groups > .attention-group + .attention-group,
+  .home-wide .home-result-groups > .attention-group:has(+ .attention-group) {
+    break-inside: avoid;
+    margin-top: 0;
+    padding-bottom: 16px;
+  }
+}
+
 .home-result .markdown ul,
 .home-result .markdown ol {
   padding-left: 1.1em;
@@ -2667,6 +2754,23 @@ button.activity-file:hover {
   font-weight: 600;
 }
 
+/* The table of contents of the documentation. */
+.docs-chapters {
+  padding-inline: 6px;
+}
+
+.docs-chapters .tree-item {
+  flex: none;
+}
+
+.docs-group {
+  margin: 12px 0 4px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--strong);
+}
+
 .properties-box {
   background: var(--card);
   border: 1px solid var(--border);
@@ -2760,6 +2864,29 @@ button.activity-file:hover {
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+.code-block {
+  position: relative;
+}
+
+.code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--code-bg);
+  opacity: 0;
+}
+
+.code-block:hover .code-copy,
+.code-copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .code-copy {
+    opacity: 1;
+  }
 }
 
 .markdown code {
@@ -3415,6 +3542,20 @@ button.activity-file:hover {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
+.model-list-floating {
+  position: fixed;
+  top: auto;
+  left: auto;
+  right: auto;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+}
+
+.model-list-floating > p {
+  margin: 0;
+  padding: 5px 8px;
+}
+
 .model-list [role='option'] {
   padding: 5px 8px;
   border-radius: 5px;
@@ -3715,6 +3856,18 @@ button.activity-file:hover {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  container-type: size;
+}
+
+/* The sections in it are as high as what they hold, so the parts of each are measured against what
+   is seen of the box: the files and the diff of the one chosen are in sight together, as they are
+   with one repository. */
+.changes-repositories .changes-list {
+  max-height: 38cqh;
+}
+
+.changes-repositories .changes-diff {
+  max-height: 54cqh;
 }
 
 .changes-folder {
@@ -3791,18 +3944,26 @@ button.activity-file:hover {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 8px 0;
+  padding: 0 0 8px;
+  /* A line scrolled to stops below the title. */
+  scroll-padding-top: 48px;
 }
 
 .changes-diff > p {
   padding: 0 12px;
 }
 
+/* Which file it is, and its button, stay in view while the lines are scrolled down or sideways. */
 .changes-diff-title {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 2;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 0 12px 8px;
+  padding: 8px 12px;
+  background: var(--panel);
 }
 
 .changes-diff-title button {
@@ -4326,6 +4487,34 @@ a img.viewable {
   font: inherit;
 }
 
+/* The button under selected text of a note and the box its comment is written in, over the page */
+.page.note {
+  position: relative;
+}
+
+.note-selection-comment {
+  position: absolute;
+  z-index: 2;
+  font-size: 0.75rem;
+  user-select: none;
+}
+
+.note-comment-box[style] {
+  position: absolute;
+  z-index: 2;
+  width: min(36rem, 100%);
+}
+
+.comment-quote {
+  max-height: 6em;
+  overflow: auto;
+  margin: 2px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
 /* A vault image scales down to the page width and never past its own size. */
 .note-body img {
   max-width: 100%;
@@ -4568,6 +4757,37 @@ a img.viewable {
 }
 
 /* The Git tab: the commits of a repository's branch, and one commit */
+.git-branches {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.git-branch {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.git-branch:hover,
+.git-branch:focus-visible {
+  background: var(--raised);
+}
+
+.git-branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .git-commits {
   flex: 1;
   min-height: 0;
@@ -4673,6 +4893,7 @@ a img.viewable {
 }
 
 .folder-bar > .folder-form,
+.folder-bar > .folder-error,
 .folder-added {
   flex: 1 0 100%;
   min-width: 0;
@@ -4987,4 +5208,266 @@ a.attention-link:hover {
 .row-with-parts :is(.home-result-meta a, .home-result-details) {
   position: relative;
   z-index: 1;
+}
+
+/* The brain: its icon in the rail and its list. What glows is there at once and fades out. A glow is
+   a filled shape in the rail and a bar at the start of a line, so that it is not told by colour
+   alone. A line is coloured by a shadow, so that only the glow fades and not what the pointer does. */
+.rail-brain svg {
+  fill: transparent;
+  transition: fill 0.8s;
+}
+
+.rail-brain[data-glow] svg {
+  fill: var(--glow);
+  /* The line between the halves stays to be seen. */
+  stroke: var(--rail);
+  stroke-width: 1;
+  transition: none;
+}
+
+.brain-item {
+  transition: box-shadow 0.8s;
+}
+
+.brain-item:disabled {
+  cursor: default;
+}
+
+.brain-item[data-glow] {
+  box-shadow:
+    inset 3px 0 var(--glow),
+    inset 0 0 0 100vmax var(--glow-bg);
+  transition: none;
+}
+
+.brain-item[data-glow='stopped'] {
+  box-shadow:
+    inset 3px 0 var(--glow-stopped),
+    inset 0 0 0 100vmax var(--glow-stopped-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-brain svg,
+  .brain-item {
+    transition: none;
+  }
+}
+
+.brain-entry {
+  padding-left: 22px;
+}
+
+.brain-item .tree-name {
+  flex: 1;
+}
+
+.brain-count,
+.brain-stopped {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.brain-count {
+  color: var(--muted);
+}
+
+.brain-stopped {
+  color: var(--glow-stopped);
+}
+
+.brain-mark {
+  flex: none;
+  display: flex;
+}
+
+/* The map: as wide as there is room, with the sides of `MAP`, and low enough that the day below it is
+   seen too. Its text is drawn in this size. */
+.brain-canvas {
+  display: block;
+  width: 100%;
+  max-height: 65vh;
+  aspect-ratio: 1000 / 720;
+  font-size: 0.8125rem;
+}
+
+.brain-canvas[data-over-point] {
+  cursor: pointer;
+}
+
+/* The page of the map: what is beside it goes below it when the page is narrow, which also depends on
+   the panels, so not on the window. */
+.page.brain-map {
+  max-width: none;
+  container-type: inline-size;
+}
+
+.brain-map p {
+  margin: 0;
+}
+
+.brain-map .facts {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.brain-map-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 16px;
+  align-items: start;
+}
+
+.brain-map-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@container (max-width: 48rem) {
+  .brain-map-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.brain-day-head {
+  flex-wrap: wrap;
+}
+
+/* The slider lies over the bars. Its thumb is not seen, since the line in the bars shows the time. */
+.brain-bars {
+  position: relative;
+  height: 4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.brain-bars svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--glow);
+}
+
+.brain-bars line {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.brain-bars input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.brain-bars input:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.brain-bars input::-webkit-slider-runnable-track {
+  height: 100%;
+}
+
+.brain-bars input::-webkit-slider-thumb {
+  appearance: none;
+  width: 2px;
+  height: 100%;
+  background: transparent;
+}
+
+.brain-hours {
+  display: block;
+  width: 100%;
+  height: 1.125rem;
+  overflow: visible;
+  fill: var(--muted);
+  font-size: 0.75rem;
+}
+
+.brain-events,
+.brain-from,
+.brain-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Two lines of each entry, since a lesson can be long. */
+.brain-from .link {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.brain-events li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.brain-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brain-legend-mark {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: var(--brain-0);
+}
+
+.brain-legend-glow {
+  fill: var(--brain-light);
+  opacity: 0.35;
+}
+
+.brain-legend-mark[data-kind='used'] .brain-legend-glow {
+  opacity: 0.8;
+}
+
+.brain-legend-mark[data-kind='stopped'] {
+  fill: var(--glow-stopped);
+}
+
+.brain-legend-mark[data-kind='stopped'] .brain-legend-glow {
+  fill: var(--glow-stopped);
+}
+
+.brain-legend-mark[data-kind='root'] {
+  fill: var(--text);
+}
+
+.brain-legend-ring {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+/* The tab of an entry: its text with the lines it has, and one long word does not widen it. */
+.brain-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.brain-line {
+  margin: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
 }

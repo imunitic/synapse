@@ -12,6 +12,7 @@ with Synapse.Core.Decimal_Image;
 with Synapse.Core.JSON;
 with Synapse.Core.Language;
 with Synapse.Core.Language.Source_Errors;
+with Synapse.Core.Language.Terms;
 with Synapse.Core.Note_Check;
 with Synapse.Core.Note_Operators;
 with Synapse.Core.Note_Schema;
@@ -253,7 +254,8 @@ package body Synapse.Commands.Schema is
    end Run_List;
 
    --  An attribute's value as the text has it: a name or number as is, a
-   --  string in quotes with JSON escapes, a rule as its source.
+   --  string in quotes with JSON escapes, a rule as its source, patterns on
+   --  one line.
    function Written (Item : Language.Value) return String is
      (case Item.Kind is
         when Language.Name_Value    => To_String (Item.Name),
@@ -262,7 +264,8 @@ package body Synapse.Commands.Schema is
         when Language.Integer_Value =>
           Ada.Strings.Fixed.Trim
             (Long_Long_Integer'Image (Item.Number), Ada.Strings.Left),
-        when Language.JSON_Value    => To_String (Item.Source));
+        when Language.JSON_Value    => To_String (Item.Source),
+        when Language.Pattern_Value => Language.Terms.Image (Item.Terms));
 
    --  The parts the override text Text changes, each with its kind, name
    --  and the attributes it gives, as written; none when Text is not an

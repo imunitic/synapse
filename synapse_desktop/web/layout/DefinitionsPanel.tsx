@@ -1,18 +1,14 @@
+// The side panel of definitions: pipelines, systems, agents and prompts.
+
 import { useState, type Dispatch, type DragEvent } from 'react'
 import { definitionUse, type DefinitionUse } from '../domain/definition-use.ts'
 import { loadDefinitions } from '../domain/definitions.ts'
 import { filterByName } from '../domain/filter.ts'
 import { transport } from '../transport/index.ts'
 import { CloneDialog } from '../components/CloneDialog.tsx'
-import {
-  CopyIcon,
-  ImportIcon,
-  PlayIcon,
-  PlusIcon,
-  RefreshIcon,
-  TrashIcon,
-} from '../components/icons.tsx'
+import { CopyIcon, ImportIcon, PlayIcon, PlusIcon, TrashIcon } from '../components/icons.tsx'
 import { ImportDialog } from '../components/ImportDialog.tsx'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import { dragsFiles } from '../state/file-drop.ts'
 import {
   DEFINITION_KINDS,
@@ -229,6 +225,7 @@ function DefinitionRow({
   )
 }
 
+// Lists the definitions of the chosen kind, and makes, imports, copies and runs them.
 export function DefinitionsPanel({
   state,
   dispatch,
@@ -237,7 +234,7 @@ export function DefinitionsPanel({
   dispatch: Dispatch<Action>
 }) {
   // Read again when a definition has been made.
-  const { state: load, reload } = useLoad(loadAll, undefined, state.reloadToken)
+  const { state: load, reload, reading } = useLoad(loadAll, undefined, state.reloadToken)
   useWatch('definitions', reload)
   const kind = state.definitionKind
   const labels = DEFINITION_LABELS[kind]
@@ -289,9 +286,7 @@ export function DefinitionsPanel({
         <div className="panel-header">
           <h2 className="panel-title">Definitions</h2>
           <div className="row">
-            <button className="icon-button" aria-label="Refresh the lists" onClick={reload}>
-              <RefreshIcon />
-            </button>
+            <RefreshButton label="Refresh the lists" onRefresh={reload} busy={reading} />
             <button
               className="icon-button"
               aria-label="Import a pipeline"

@@ -3,8 +3,10 @@
 
 package Synapse.Core.UTF8 with SPARK_Mode is
 
+   --  A Unicode code point.
    subtype Code_Point is Natural range 0 .. 16#10_FFFF#;
 
+   --  A code point that is not a surrogate.
    subtype Scalar_Value is Code_Point
    with Dynamic_Predicate => Scalar_Value not in 16#D800# .. 16#DFFF#;
 
@@ -27,14 +29,17 @@ package Synapse.Core.UTF8 with SPARK_Mode is
    --  Well-formed sequences of each length starting at Pos. Overlong forms,
    --  surrogates and values above U+10FFFF are excluded by the byte ranges.
 
+   --  Whether a one-byte sequence starts at Pos.
    function Is_1_Byte (S : String; Pos : Positive) return Boolean
    is (Byte (S, Pos) < 16#80#)
    with Pre => Pos in S'Range;
 
+   --  Whether a two-byte sequence starts at Pos.
    function Is_2_Byte (S : String; Pos : Positive) return Boolean
    is (Byte (S, Pos) in 16#C2# .. 16#DF# and then Has_Byte (S, Pos, 1))
    with Pre => S'Last < Positive'Last and then Pos in S'Range;
 
+   --  Whether a three-byte sequence starts at Pos.
    function Is_3_Byte (S : String; Pos : Positive) return Boolean
    is ((Byte (S, Pos) = 16#E0#
         and then Has_Byte (S, Pos, 1, Low => 16#A0#)
@@ -49,6 +54,7 @@ package Synapse.Core.UTF8 with SPARK_Mode is
           and then Has_Byte (S, Pos, 2)))
    with Pre => S'Last < Positive'Last and then Pos in S'Range;
 
+   --  Whether a four-byte sequence starts at Pos.
    function Is_4_Byte (S : String; Pos : Positive) return Boolean
    is ((Byte (S, Pos) = 16#F0#
         and then Has_Byte (S, Pos, 1, Low => 16#90#)
@@ -148,9 +154,11 @@ package Synapse.Core.UTF8 with SPARK_Mode is
        and then Pos <= S'Last + 1,
      Post => Previous_Start'Result in Floor .. Pos - 1;
 
+   --  How many bytes CP takes in UTF-8.
    function Encoded_Length (CP : Scalar_Value) return Positive
    with Post => Encoded_Length'Result <= 4;
 
+   --  CP as UTF-8.
    function Encode (CP : Scalar_Value) return String
    with
      Post =>

@@ -10,6 +10,7 @@ package Synapse.Pipeline.Id_Claims is
    --  How many ids are drawn before the registry is given up on.
    Largest_Tries : constant := 10;
 
+   --  An id drawn for an execution, and whether it is registered.
    type Claim is record
       Id         : Ada.Strings.Unbounded.Unbounded_String;
 

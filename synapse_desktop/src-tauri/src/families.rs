@@ -6,6 +6,7 @@ use crate::agents::{
     reason_of, restore_note, set_note_status, vault_dir_of, Access, AgentChoice, AgentRunner,
     GenerateRequest, NoteSession, NoteSessionRun, OnLine,
 };
+use crate::brain::BrainFollower;
 use crate::cli::{cli_environment, refuse_cli, CliBytesRunner, CliRun, CliRunner};
 use crate::code_index::CodeIndexes;
 use crate::config::{config_file, default_work_dir, load_config, load_stored, merged, save_config};
@@ -76,6 +77,8 @@ pub struct Context {
     pub usage: Usage,
     /// The app links from the host's terminals, for the page that subscribed to them last.
     pub links: crate::terminal_links::LinkHub,
+    /// What happens in the brain, published on the `brain` topic.
+    pub brain: BrainFollower,
 }
 
 impl Context {
@@ -99,6 +102,7 @@ impl Context {
                 login_path.clone(),
             ),
             links: crate::terminal_links::LinkHub::default(),
+            brain: BrainFollower::system(environment.clone(), config_file(&environment)),
             login_path,
             runs: RunStarter::new("synapse-pipeline", environment.env.clone())
                 .with_login_environment(LoginEnvironment::shell(&environment)),
@@ -264,6 +268,14 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
         )
         .await
     });
+
+    handlers.on::<ChangesBranchesParams, BranchList, _, _>(
+        "changes.branches",
+        |params| async move {
+            let folder = absolute_folder(&params.folder)?;
+            crate::changes::branch_list(&folder).await
+        },
+    );
 
     handlers.on::<ChangesCommitParams, FolderChanges, _, _>(
         "changes.commit",
@@ -509,9 +521,11 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 terminal_folder: None,
                 home_cards: vec![],
                 home_layout: HomeLayout {
+                    wide: vec![],
                     left: vec![],
                     right: vec![],
                 },
+                home_columns: HomeColumns::LeftWider,
                 home_refresh_hours: 2,
                 app_font: None,
                 terminal_font: None,
@@ -519,6 +533,7 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 terminal_font_size: 15,
                 font_scale: 100,
                 notify_when_waiting: true,
+                brain_glow: true,
             };
             preview_draft(&params.draft, &config, &c.environment, &c.cli, nothing).await
         }
@@ -591,11 +606,13 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
 
 /// How a note session is reached for one request: the harness and model it is for, the environment
 /// the programs run in and the folders it may write in. It is refused when there is no vault to write
-/// in.
+/// in. With `only_note`, `synapse` lets the session write, rename or delete that note of the vault and
+/// no other.
 async fn note_session_of(
     context: &Context,
     config: &AppConfig,
     choice: RunChoice,
+    only_note: Option<&str>,
     stop: Option<oneshot::Receiver<()>>,
     on_line: Option<OnLine>,
     stream: bool,
@@ -617,7 +634,10 @@ async fn note_session_of(
         .map_err(HostError::unavailable)?;
     let vault = vault_dir_of(&settings.stdout)
         .ok_or_else(|| HostError::conflict("no vault is set up to write the note in"))?;
-    let env = crate::cli::cli_environment(&context.environment.env, config);
+    let mut env = crate::cli::cli_environment(&context.environment.env, config);
+    if let Some(path) = only_note {
+        env.insert("SYNAPSE_VAULT_ONLY_NOTE".to_string(), path.to_string());
+    }
     let home = &context.environment.home;
     let work = config.work_dir.clone().unwrap_or_else(|| {
         home.join(".cache/synapse/work")
@@ -684,7 +704,7 @@ async fn create_note(
     let harness = choice.harness;
     let on_line = line_publisher(handle);
     let streaming = on_line.is_some();
-    let session = note_session_of(context, config, choice, stop, on_line, streaming).await?;
+    let session = note_session_of(context, config, choice, None, stop, on_line, streaming).await?;
     // A task or design note belongs to a project, which a request names or the agent matches from the
     // ones there are.
     let projects = load_projects(&context.cli, config).await?.projects;
@@ -839,7 +859,8 @@ async fn run_agent(
             let harness = choice.harness;
             let on_line = line_publisher(handle);
             let streaming = on_line.is_some();
-            let session = note_session_of(c, config, choice, stop, on_line, streaming).await?;
+            let session =
+                note_session_of(c, config, choice, Some(path), stop, on_line, streaming).await?;
             let edit = edit_note(&c.cli, config, harness, session, path, prompt, stopped).await?;
             Ok(AgentRunAnswer::NoteEdit { edit })
         }

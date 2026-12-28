@@ -1,6 +1,14 @@
+// The pages of the settings.
+
 import { useCapabilities } from '../state/capabilities.ts'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { Harness, HomeCard, IntegrationState } from '../../shared/transport.ts'
+import type {
+  Harness,
+  HomeCard,
+  HomeColumns,
+  HomeLayout,
+  IntegrationState,
+} from '../../shared/transport.ts'
 import {
   loadSettings,
   settingsOf,
@@ -18,6 +26,7 @@ import {
 import { isAbsolutePath } from '../domain/vaults.ts'
 import { PencilIcon, TrashIcon } from '../components/icons.tsx'
 import { cardKind, cardSource } from '../domain/home-cards.ts'
+import { placeInSection, sectionOf, shownLayout } from '../domain/home-layout.ts'
 import {
   BUILT_IN_FONT,
   BUILT_IN_MONO,
@@ -618,9 +627,53 @@ function RefreshCard({ hours }: { hours: number }) {
   )
 }
 
-// The pipeline cards, each to change or remove, and a form for a new one. They are arranged on
-// Home. Every change saves the whole list.
-function HomeCards({ cards }: { cards: HomeCard[] }) {
+// How the width of Home is shared between its two columns. Saved as soon as it is changed.
+function ColumnsCard({ columns }: { columns: HomeColumns }) {
+  const { save } = useConfig()
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function change(next: HomeColumns) {
+    setSaving(true)
+    try {
+      await save({ homeColumns: next })
+      setFailure(null)
+    } catch (error) {
+      setFailure(`Not saved: ${String(error)}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="card" aria-label="Columns">
+      <h2 className="card-title">Columns</h2>
+      <p className="muted">
+        How the two columns of Home share the width. In a narrow window they stand one under the
+        other.
+      </p>
+      <label className="field">
+        <span className="muted small">Columns</span>
+        <select
+          aria-label="Columns"
+          value={columns}
+          disabled={saving}
+          onChange={(event) => void change(event.target.value as HomeColumns)}
+        >
+          <option value="equal">Equal</option>
+          <option value="left-wider">Left wider</option>
+          <option value="right-wider">Right wider</option>
+        </select>
+      </label>
+      {failure !== null && <p role="alert">{failure}</p>}
+    </section>
+  )
+}
+
+// The cards of Home, each to change or remove, and a form for a new one. They are arranged on
+// Home; the form only moves a card between the wide section and the columns. Every change saves
+// the whole list.
+function HomeCards({ cards, homeLayout }: { cards: HomeCard[]; homeLayout: HomeLayout }) {
   const { save } = useConfig()
   // The card in the form: its id, 'new' for a new one, or null when the form is closed.
   const [editing, setEditing] = useState<string | null>(null)
@@ -643,7 +696,8 @@ function HomeCards({ cards }: { cards: HomeCard[] }) {
         <p className="muted">
           Each card shows on Home the result of the last run of a pipeline, or the notes of a view
           or a report of the vault. A pipeline card's runs work in a folder the app keeps for the
-          card. Arrange the cards on Home by dragging a card's header.
+          card. Arrange the cards on Home by dragging a card's header, also into the full-width
+          section.
         </p>
         {cards.length === 0 && <p className="muted">There are no cards yet.</p>}
         <ul className="env-list">
@@ -694,13 +748,21 @@ function HomeCards({ cards }: { cards: HomeCard[] }) {
         <HomeCardForm
           key={editing}
           card={editedCard}
+          section={editedCard === null ? 'columns' : sectionOf(homeLayout, editedCard.id)}
           onCancel={() => setEditing(null)}
-          onSave={async (card) => {
+          onSave={async (card, section) => {
             const next =
               editedCard === null
                 ? [...cards, card]
                 : cards.map((c) => (c.id === card.id ? card : c))
-            await save({ homeCards: next })
+            const shown = shownLayout(
+              homeLayout,
+              next.map((c) => c.id),
+            )
+            const placed = section === null ? shown : placeInSection(shown, card.id, section)
+            await save(
+              placed === shown ? { homeCards: next } : { homeCards: next, homeLayout: placed },
+            )
             setEditing(null)
           }}
         />
@@ -718,7 +780,8 @@ function Home() {
   return (
     <>
       <RefreshCard key={state.config.homeRefreshHours} hours={state.config.homeRefreshHours} />
-      <HomeCards cards={state.config.homeCards} />
+      <ColumnsCard columns={state.config.homeColumns} />
+      <HomeCards cards={state.config.homeCards} homeLayout={state.config.homeLayout} />
     </>
   )
 }
@@ -775,6 +838,64 @@ function Graph() {
         />
       )}
     </WithSynapseSettings>
+  )
+}
+
+// Whether the icon in the rail glows when the brain is used. Saved as soon as it is changed.
+function BrainGlowCard({ on }: { on: boolean }) {
+  const { save } = useConfig()
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function change(next: boolean) {
+    setSaving(true)
+    try {
+      await save({ brainGlow: next })
+      setFailure(null)
+    } catch (error) {
+      setFailure(`Not saved: ${String(error)}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="card" aria-label="The icon of the brain">
+      <h2 className="card-title">The icon of the brain</h2>
+      <p className="muted">
+        The icon in the rail glows for about three seconds when something the brain holds comes up,
+        is used or stops a command, whatever page shows.
+      </p>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={saving}
+          onChange={(event) => void change(event.target.checked)}
+        />
+        <span>Let the icon glow when the brain is used</span>
+      </label>
+      {failure !== null && <p role="alert">{failure}</p>}
+    </section>
+  )
+}
+
+function Brain() {
+  const { state } = useConfig()
+  return (
+    <>
+      <WithSynapseSettings>
+        {(loaded, changed) => (
+          <SettingsForm
+            title="Brain"
+            settings={settingsOf(loaded.settings, 'brain')}
+            write={loaded.write}
+            onChanged={changed}
+          />
+        )}
+      </WithSynapseSettings>
+      {state.status === 'ready' && <BrainGlowCard on={state.config.brainGlow} />}
+    </>
   )
 }
 
@@ -890,7 +1011,7 @@ function IntegrationsPage({
           </p>
         )}
         {!ready && bundled.hook !== null && (
-          <p role="alert">Its skills, commands and hook templates were not found.</p>
+          <p role="alert">Its skills and hook templates were not found.</p>
         )}
       </section>
       {offer !== null && (
@@ -1023,6 +1144,7 @@ const TITLES: Record<SettingsSection, string> = {
   vault: 'Vault',
   conventions: 'Conventions',
   graph: 'Code graph',
+  brain: 'Brain',
   environment: 'Environment',
   integrations: 'Integrations',
   terminals: 'Terminals',
@@ -1054,6 +1176,7 @@ export function SettingsPage({
       {section === 'vault' && <Vault />}
       {section === 'conventions' && <Conventions />}
       {section === 'graph' && <Graph />}
+      {section === 'brain' && <Brain />}
       {section === 'environment' && <Environment />}
       {section === 'integrations' && <IntegrationsPage onRunCommand={onRunCommand} />}
       {section === 'terminals' && <Terminals />}

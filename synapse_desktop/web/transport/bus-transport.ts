@@ -1,9 +1,11 @@
 // The Transport the pages use, over a Bus: each method is one message, or a choice inside one.
 // The pages keep the interface they had; what changed is what is behind it.
 
+import { brainMessageSchema, type BrainMessage } from '../../shared/brain.ts'
 import { BusError, type Bus } from '../../shared/bus.ts'
 import type {
   ChangedFileBytes,
+  BranchList,
   CommitLog,
   FolderChanges,
   FolderPosition,
@@ -48,7 +50,7 @@ import type {
   WatchPlace,
   Workspaces,
 } from '../../shared/transport.ts'
-import { terminalHostStreamSchema } from '../../shared/terminal.ts'
+import { terminalHostStreamSchema, terminalInfoSchema } from '../../shared/terminal.ts'
 import { usageEventSchema, type UsageEvent } from '../../shared/usage.ts'
 import { ConversationPages } from './transcript-pages.ts'
 
@@ -62,6 +64,7 @@ export const TERMINAL_GONE =
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+// The Transport over the bus: each method, as `Transport` describes it, is a call to the host.
 export class BusTransport implements Transport {
   private readonly get: () => Bus
 
@@ -135,6 +138,10 @@ export class BusTransport implements Transport {
       ...(before === undefined ? {} : { before }),
       ...(query === undefined ? {} : { query }),
     })
+  }
+
+  listBranches(folder: string): Promise<BranchList> {
+    return this.bus.request('changes.branches', { folder })
   }
 
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges> {
@@ -353,11 +360,44 @@ export class BusTransport implements Transport {
     })
   }
 
+  // A message that does not parse is dropped.
+  watchBrain(onMessage: (message: BrainMessage) => void): Unsubscribe {
+    return this.bus.subscribe('brain', (data) => {
+      const parsed = brainMessageSchema.safeParse(data)
+      if (parsed.success) onMessage(parsed.data)
+    })
+  }
+
   // A link that is not text is dropped.
   watchLinks(onLink: (link: string) => void): Unsubscribe {
     return this.bus.subscribe('links', (data) => {
       if (typeof data === 'string') onLink(data)
     })
+  }
+
+  // A message that does not parse is dropped.
+  watchTerminals(onStarted: (session: TerminalInfo) => void): Unsubscribe {
+    const stop = this.bus.subscribe('terminals', (data) => {
+      const parsed = terminalInfoSchema.safeParse(data)
+      if (parsed.success) onStarted(parsed.data)
+    })
+    // A run announced while there was no connection is in the list of the next one.
+    let connected = false
+    const stopHello = this.bus.onHello(() => {
+      if (!connected) {
+        connected = true
+        return
+      }
+      this.listTerminals()
+        .then((sessions) => {
+          for (const session of sessions) if (session.kind === 'Pipeline') onStarted(session)
+        })
+        .catch(() => undefined)
+    })
+    return () => {
+      stop()
+      stopHello()
+    }
   }
 
   async listTerminals(): Promise<TerminalInfo[]> {

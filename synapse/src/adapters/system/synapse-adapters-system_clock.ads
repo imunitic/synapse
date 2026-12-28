@@ -4,8 +4,10 @@ with Synapse.Ports.Clock;
 
 package Synapse.Adapters.System_Clock is
 
+   --  A clock that reads the operating system's.
    type System_Clock is limited new Synapse.Ports.Clock.Clock with null record;
 
+   --  The current local time, as the port describes.
    overriding
    function Timestamp (C : System_Clock) return String;
 

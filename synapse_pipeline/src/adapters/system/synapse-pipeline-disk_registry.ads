@@ -27,6 +27,7 @@ with Synapse.Pipeline.Registry_Store;
 
 package Synapse.Pipeline.Disk_Registry is
 
+   --  The registry kept in files under a work directory.
    type Disk_Registry is limited new Registry_Store.Store with private;
 
    --  Keeps the registry in Work_Directory.
@@ -36,149 +37,185 @@ package Synapse.Pipeline.Disk_Registry is
    --  The directory of the execution Id, whether or not it exists.
    function Directory_Of (R : Disk_Registry; Id : String) return String;
 
+   --  Makes the directory of the execution Id.
    overriding
    function Create
      (R : in out Disk_Registry; Id : String)
       return Registry_Store.Create_Result;
 
+   --  Takes the lock on the execution Id.
    overriding
    function Hold
      (R : in out Disk_Registry; Id : String)
       return Registry_Store.Hold_Result;
 
+   --  Writes `execution.json`.
    overriding
    function Replace_Summary
      (R : in out Disk_Registry; Id, Content : String) return Boolean;
 
+   --  Adds a line to `events.jsonl`.
    overriding
    function Append_Event
      (R : in out Disk_Registry; Id, Line : String) return Boolean;
 
+   --  Writes the transcript Name.
    overriding
    function Write_Transcript
      (R : in out Disk_Registry; Id, Name, Content : String) return Boolean;
 
+   --  Adds to the transcript Name.
    overriding
    function Append_Transcript
      (R : in out Disk_Registry; Id, Name, Content : String) return Boolean;
 
+   --  Writes the patch Name.
    overriding
    function Write_Patch
      (R : in out Disk_Registry; Id, Name, Content : String) return Boolean;
 
+   --  Writes the output Name.
    overriding
    function Write_Output
      (R : in out Disk_Registry; Id, Name, Content : String) return Boolean;
 
+   --  Writes the description of the pipeline.
    overriding
    function Write_Description
      (R : in out Disk_Registry; Id, Content : String) return Boolean;
 
+   --  Writes the definition file Path.
    overriding
    function Write_Definition
      (R : in out Disk_Registry; Id, Path, Content : String) return Boolean;
 
+   --  Writes `name`, or removes it when Content is empty.
    overriding
    function Replace_Name
      (R : in out Disk_Registry; Id, Content : String) return Boolean;
 
+   --  Writes `waiting.json`.
    overriding
    function Replace_Waiting
      (R : in out Disk_Registry; Id, Content : String) return Boolean;
 
+   --  Removes `waiting.json`.
    overriding
    function Remove_Waiting
      (R : in out Disk_Registry; Id : String) return Boolean;
 
+   --  Writes `reply.json`.
    overriding
    function Replace_Reply
      (R : in out Disk_Registry; Id, Content : String) return Boolean;
 
+   --  Writes `reply.json` only when there is none.
    overriding
    function Create_Reply
      (R : in out Disk_Registry; Id, Content : String) return Boolean;
 
+   --  Removes `reply.json`.
    overriding
    function Remove_Reply
      (R : in out Disk_Registry; Id : String) return Boolean;
 
+   --  Writes `pause.json`.
    overriding
    function Replace_Pause
      (R : in out Disk_Registry; Id, Content : String) return Boolean;
 
+   --  Removes `pause.json`.
    overriding
    function Remove_Pause
      (R : in out Disk_Registry; Id : String) return Boolean;
 
+   --  Removes the directory of the execution Id.
    overriding
    function Remove (R : in out Disk_Registry; Id : String) return Boolean;
 
+   --  The ids of the executions that have a directory.
    overriding
    function Ids (R : Disk_Registry) return Synapse.Core.Text_Lists.Vector;
 
+   --  Who has the lock on the execution Id.
    overriding
    function Is_Held
      (R : Disk_Registry; Id : String) return Registry_Store.Holder;
 
+   --  Reads `execution.json`.
    overriding
    function Read_Summary
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
+   --  Reads `name`.
    overriding
    function Read_Name
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
+   --  Reads `waiting.json`.
    overriding
    function Read_Waiting
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
+   --  Reads `reply.json`.
    overriding
    function Read_Reply
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
+   --  Reads `pause.json`.
    overriding
    function Read_Pause
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
+   --  Reads `events.jsonl`.
    overriding
    function Read_Events
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
+   --  Reads the patch Name.
    overriding
    function Read_Patch
      (R : Disk_Registry; Id, Name : String)
       return Registry_Store.Maybe_Content;
 
+   --  Reads the output Name.
    overriding
    function Read_Output
      (R : Disk_Registry; Id, Name : String)
       return Registry_Store.Maybe_Content;
 
+   --  The names of the patches.
    overriding
    function Patch_Names
      (R : Disk_Registry; Id : String) return Synapse.Core.Text_Lists.Vector;
 
+   --  Reads the description of the pipeline.
    overriding
    function Read_Description
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
+   --  Reads the definition file Path.
    overriding
    function Read_Definition
      (R : Disk_Registry; Id, Path : String)
       return Registry_Store.Maybe_Content;
 
+   --  The path of the transcript Name.
    overriding
    function Transcript_Path
      (R : Disk_Registry; Id, Name : String) return String;
 
+   --  The path of the output Name.
    overriding
    function Output_Path
      (R : Disk_Registry; Id, Name : String) return String;
 
+   --  The names of the transcripts.
    overriding
    function Transcript_Names
      (R : Disk_Registry; Id : String) return Synapse.Core.Text_Lists.Vector;
 
+   --  When `execution.json` was last written.
    overriding
    function Last_Write
      (R : Disk_Registry; Id : String)

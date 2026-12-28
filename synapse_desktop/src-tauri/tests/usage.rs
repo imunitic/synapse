@@ -13,10 +13,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use support::{same, usage_event};
 use synapse_desktop_host::messages::Harness;
 use synapse_desktop_host::protocol::Topic;
+#[cfg(unix)]
+use synapse_desktop_host::status::LoginPath;
 use synapse_desktop_host::usage::{
     Provider, Spend, SpendPeriod, Usage, UsageEvent, UsageKind, UsageOptions, UsageReading,
     UsageState, UsageWindow,
 };
+#[cfg(unix)]
+use synapse_desktop_host::usage_claude::run_program;
 use synapse_desktop_host::usage_claude::{
     parse_claude_usage, read_claude_usage, reset_time, ClaudeUsageDeps, Pending, RunOutput,
 };
@@ -902,6 +906,50 @@ async fn until(done: impl Fn() -> bool) {
     panic!("timed out");
 }
 
+/// Reads all the providers at the same time, as `Usage` does, and gives the state of Claude's.
+#[cfg(unix)]
+async fn claude_state(options: &UsageOptions) -> UsageState {
+    let reads: Vec<_> = options
+        .providers
+        .iter()
+        .map(|provider| tokio::spawn(provider()))
+        .collect();
+    let mut states = vec![];
+    for read in reads {
+        states.push(read.await.unwrap().state);
+    }
+    states[0]
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn usage_finds_a_program_after_the_shell_was_silent_once_and_then_asks_no_more() {
+    let home = tempfile::tempdir().unwrap();
+    let tools = home.path().join("tools");
+    std::fs::create_dir(&tools).unwrap();
+    support::executable(&tools.join("claude"), "#!/bin/sh\necho no usage\n");
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, path) = (asked.clone(), tools.to_string_lossy().to_string());
+    let login = LoginPath::new(move || {
+        let answer = (count.fetch_add(1, Ordering::SeqCst) > 0).then(|| path.clone());
+        async move {
+            // The other providers wait for the answer meanwhile.
+            pause(100).await;
+            answer
+        }
+    });
+    let options = UsageOptions::system(
+        support::environment(home.path(), &[("PATH", "/nowhere")]),
+        home.path().join("config.json"),
+        login,
+    );
+    assert_eq!(claude_state(&options).await, UsageState::NotInstalled);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert_eq!(claude_state(&options).await, UsageState::Unavailable);
+    assert_eq!(claude_state(&options).await, UsageState::Unavailable);
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test]
 async fn usage_reads_nothing_while_no_client_is_subscribed() {
     let (provider, reads) = counted(vec![claude_ok(10.0)], Duration::ZERO);
@@ -1045,4 +1093,19 @@ async fn usage_does_not_read_on_a_nudge_within_the_quiet_time_after_a_read() {
     pause(30).await;
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     stop();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_reads_usage_runs_without_the_brain() {
+    let output = run_program(
+        "/bin/sh".into(),
+        vec!["-c".into(), "printf %s \"$SYNAPSE_BRAIN\"".into()],
+        std::env::temp_dir(),
+        "/usr/bin:/bin".into(),
+        Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
+    assert_eq!(output.stdout, "off");
 }

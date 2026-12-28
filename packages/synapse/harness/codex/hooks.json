@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "synapse-hook session-start"
+            "command": "synapse-hook session-start --harness codex"
           }
         ]
       }
@@ -15,7 +15,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "synapse-hook prompt-context"
+            "command": "synapse-hook prompt-context --harness codex"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "synapse-hook before-command --harness codex"
           }
         ]
       }
@@ -29,6 +40,15 @@
             "command": "synapse-hook staleness"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "synapse-hook after-command --harness codex"
+          }
+        ]
       }
     ],
     "Stop": [
@@ -36,7 +56,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "synapse-hook stop-nudge"
+            "command": "synapse-hook stop-nudge --harness codex"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "synapse-hook session-end --harness codex"
           }
         ]
       }

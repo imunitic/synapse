@@ -68,6 +68,7 @@ export function actionsOnFile(actions: readonly Action[], path: string): Action[
   return actions.filter((a) => a.target !== null && samePath(a.target, path))
 }
 
+// One thing the agent of a session did, as a row of the activity.
 export interface Action {
   kind: ActionKind
   // What was done, in a word or two: "Read", "Ran", "Edited".
@@ -79,11 +80,13 @@ export interface Action {
   status: 'ok' | 'failed' | 'pending'
 }
 
+// A file the session added, changed or removed.
 export interface FileChange {
   path: string
   change: 'add' | 'update' | 'delete'
 }
 
+// What the session used; null for a figure its harness does not report.
 export interface SessionStats {
   costUsd: number | null
   inputTokens: number | null
@@ -92,8 +95,10 @@ export interface SessionStats {
   durationMs: number | null
 }
 
+// The harness a transcript comes from, as far as its events tell.
 export type SessionHarness = 'Claude' | 'Codex' | 'Opencode' | 'unknown'
 
+// What a session's transcript says happened.
 export interface Activity {
   harness: SessionHarness
   actions: Action[]
@@ -224,6 +229,7 @@ function lines(text: string): Json[] {
   return found
 }
 
+// Tells which harness wrote these events from the shape of the first one it knows.
 export function harnessOf(events: readonly Json[]): SessionHarness {
   for (const event of events) {
     const type = str(event.type) ?? ''
@@ -657,6 +663,7 @@ export function readActivity(text: string): Activity {
   }
 }
 
+// One session of a step visit, as the run's record names it.
 export interface RecordedSession {
   attempt: number
   succeeded: boolean
@@ -958,6 +965,7 @@ function latestById(events: readonly Json[]): Json[] {
   return [...byId.values(), ...anonymous]
 }
 
+// A harness whose sessions the app can follow.
 export type FollowedHarness = 'Claude' | 'Codex' | 'Opencode'
 
 // The conversation of a harness's session, which is followed as it goes: the lines of the

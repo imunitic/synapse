@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Language.Terms;
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Choices;
@@ -410,6 +411,8 @@ package body Synapse.Pipeline.Resolution is
                Made.Guard :=
                  (if Guard.Kind = Syntax.Name_Value
                   then Outcomes.Test_For (To_String (Guard.Name))
+                  elsif Guard.Kind = Syntax.Pattern_Value
+                  then Synapse.Core.Language.Terms.To_JSON (Guard.Terms)
                   else Guard.Json);
             end;
          end if;

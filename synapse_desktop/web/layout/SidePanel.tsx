@@ -1,5 +1,9 @@
+// The side panel beside the rail.
+
 import { useEffect, useState, type Dispatch } from 'react'
+import { BrainPanel } from './BrainPanel.tsx'
 import { DefinitionsPanel } from './DefinitionsPanel.tsx'
+import { DocsPanel } from './DocsPanel.tsx'
 import { ExecutionsPanel } from './ExecutionsPanel.tsx'
 import { ResizeHandle } from './ResizeHandle.tsx'
 import { useResizableWidth } from './use-resizable-width.ts'
@@ -59,6 +63,7 @@ function remPx(): number {
   return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 }
 
+// Shows the panel of the chosen section, at a width the person sets.
 export function SidePanel({ state, dispatch }: { state: ShellState; dispatch: Dispatch<Action> }) {
   const windowWidth = useWindowWidth()
   const rem = remPx()
@@ -77,6 +82,8 @@ export function SidePanel({ state, dispatch }: { state: ShellState; dispatch: Di
         {state.section === 'definitions' && <DefinitionsPanel state={state} dispatch={dispatch} />}
         {state.section === 'executions' && <ExecutionsPanel state={state} dispatch={dispatch} />}
         {state.section === 'vault' && <VaultPanel state={state} dispatch={dispatch} />}
+        {state.section === 'brain' && <BrainPanel state={state} dispatch={dispatch} />}
+        {state.section === 'docs' && <DocsPanel state={state} dispatch={dispatch} />}
         {state.section === 'settings' && <SettingsPanel dispatch={dispatch} />}
       </div>
       <ResizeHandle

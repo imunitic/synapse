@@ -38,6 +38,7 @@ package Synapse.Core.Rank is
 
    Repo_Root_Module : constant String := "(repo root)";
 
+   --  The key of a path.
    function Key_Of (Path : String) return Key;
 
    --  Below this many characters a stem prefixes half the repository and is

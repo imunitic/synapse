@@ -5,6 +5,10 @@ use crate::dispatch::HostError;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Keeps the Synapse brain out of a harness that is only asked about itself, such as for its usage:
+/// to the brain it would be one more session, and the usage is read every few minutes.
+pub const NO_BRAIN: (&str, &str) = ("SYNAPSE_BRAIN", "off");
+
 /// The variables and the home folder the host and its programs run in.
 #[derive(Clone, Debug, Default)]
 pub struct Environment {
@@ -15,7 +19,10 @@ pub struct Environment {
 impl Environment {
     /// What the process has.
     pub fn from_process() -> Environment {
-        let env: BTreeMap<String, String> = std::env::vars().collect();
+        let mut env: BTreeMap<String, String> = std::env::vars().collect();
+        if cfg!(windows) {
+            spell_variables(&mut env);
+        }
         let home = env
             .get("HOME")
             .or_else(|| env.get("USERPROFILE"))
@@ -41,6 +48,20 @@ impl Environment {
     }
 }
 
+/// Windows takes the name of a variable in any case, and spells some its own way, such as `Path`
+/// and `ComSpec`. A map of them does not, so those the host reads are kept under one spelling.
+pub fn spell_variables(env: &mut BTreeMap<String, String>) {
+    for name in ["PATH", "COMSPEC"] {
+        let spelled = env
+            .keys()
+            .find(|key| key.as_str() != name && key.eq_ignore_ascii_case(name))
+            .cloned();
+        if let Some(value) = spelled.and_then(|key| env.remove(&key)) {
+            env.insert(name.into(), value);
+        }
+    }
+}
+
 const SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
 
 /// The directories of a PATH-like variable.
@@ -51,6 +72,7 @@ pub fn split_paths(value: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The folders as one `PATH` value, with the separator of the system.
 pub fn join_paths<S: AsRef<str>>(parts: &[S]) -> String {
     parts
         .iter()

@@ -1,5 +1,6 @@
 with Ada.Directories;
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.File_Bytes;
 
@@ -148,6 +149,82 @@ package body Synapse.Commands.Vault_Search.Tests is
          Remove (Dir);
          raise;
    end Search_Stdin_That_Is_Not_JSON_Fails;
+
+   procedure Search_Takes_Patterns_On_Stdin (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Refused (Rule, Want : String) is
+      begin
+         F.Console.Clear;
+         F.Console.Set_Stdin (Rule);
+         Assert (Run_Search (Env (F), Args) = 1, "code 1: " & Rule);
+         Assert
+           (F.Console.Out_Text = "" and then F.Console.Err_Text = Want & LF,
+            "want " & Want & ", got " & F.Console.Err_Text);
+      end Refused;
+   begin
+      Use_Vault (F, Dir);
+      Fill (Dir);
+      F.Console.Set_Stdin
+        (" " & HT & ASCII.CR & LF & "[ [:note, ""tags"", ""x""] ]" & LF);
+      Assert
+        (Run_Search (Env (F), Args ("--fields", "frontmatter.title")) = 0,
+         "success: " & F.Console.Err_Text);
+      Assert
+        (F.Console.Out_Text = "a.md" & HT & "A" & LF,
+         "the note with the tag: " & F.Console.Out_Text);
+
+      Refused
+        ("[" & LF & "  [:note ""tags"", ""x""]]",
+         "vault-search: 2:10: expected ',' or ']', found a string");
+      Refused
+        ("[" & LF & "  [:block, kind, ""x""]]",
+         "vault-search: 2:4: ':block' has no value yet; it has to stand in " &
+         "the last place of a pattern above");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Search_Takes_Patterns_On_Stdin;
+
+   procedure Search_Says_What_Takes_Too_Long (T : in out Test_Cases_Class) is
+      use Ada.Strings.Unbounded;
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      F    : aliased Fixture;
+      Slow : constant String :=
+        "[ [:note, blocks, :a], [:note, blocks, :b], [:b, kind, ""none""] ]";
+      Text : Unbounded_String;
+   begin
+      Use_Vault (F, Dir);
+      for I in 1 .. 2000 loop
+         Append (Text, "- item" & I'Image & LF);
+      end loop;
+      Put (Dir, "a.md", To_String (Text));
+      F.Console.Set_Stdin (Slow);
+      Assert (Run_Search (Env (F), Args) = 1, "code 1 for a rule");
+      Assert
+        (F.Console.Err_Text = "vault-search: the rule takes too long" & LF,
+         "the rule: " & F.Console.Err_Text);
+      F.Console.Clear;
+      F.Console.Set_Stdin
+        ("View Slow [Where => " & Slow & ", Fields => []];");
+      Assert
+        (Run_Search (Env (F), Args ("--view", "Slow", "--source", "-")) = 1,
+         "code 1 for a view");
+      Assert
+        (F.Console.Err_Text =
+         "vault-search: the view 'Slow' takes too long" & LF,
+         "the view: " & F.Console.Err_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Search_Says_What_Takes_Too_Long;
 
    procedure Search_Arguments_It_Does_Not_Know_Are_A_Usage_Error
      (T : in out Test_Cases_Class)
@@ -710,6 +787,17 @@ package body Synapse.Commands.Vault_Search.Tests is
          "the draft's rows, not the file's: " & F.Console.Out_Text);
       F.Console.Clear;
       F.Console.Set_Stdin
+        ("View Tagged_X [Where => [ [:note, ""tags"", ""y""] ]," &
+         " Fields => [""frontmatter.title""]];" & LF);
+      Assert
+        (Run_Search (Env (F), Args ("--view", "Tagged_X", "--source", "-")) =
+         0,
+         "a draft with patterns runs");
+      Assert
+        (F.Console.Out_Text = "a.md" & HT & "A" & LF,
+         "the rows its patterns fit: " & F.Console.Out_Text);
+      F.Console.Clear;
+      F.Console.Set_Stdin
         ("Report Overview {" & LF & "   Only [View => Tagged_X];" & LF & "}" &
          LF);
       Assert
@@ -882,6 +970,12 @@ package body Synapse.Commands.Vault_Search.Tests is
       Register_Routine
         (T, Search_Stdin_That_Is_Not_JSON_Fails'Access,
          "Search stdin that is not JSON fails");
+      Register_Routine
+        (T, Search_Takes_Patterns_On_Stdin'Access,
+         "Search takes patterns on stdin");
+      Register_Routine
+        (T, Search_Says_What_Takes_Too_Long'Access,
+         "Search says what takes too long");
       Register_Routine
         (T, Search_Arguments_It_Does_Not_Know_Are_A_Usage_Error'Access,
          "Search arguments it does not know are a usage error");

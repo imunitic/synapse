@@ -511,7 +511,18 @@ const stubScript = (claudeUsage: string): string =>
     `  printf '%s\\n' '{"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"hello-codex"}}' >> "$f"`,
     `  printf '%s\\n' '{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Added it."}]}}' >> "$f"`,
     'fi',
+    // Typed `agent <pipeline>`, it runs that pipeline interactively as an agent's shell command
+    // does, with no terminal on its input or output.
     'while IFS= read -r line; do',
+    '  case "$line" in "agent "*)',
+    '    out=$(synapse-pipeline run "${line#agent }" --interactive </dev/null 2>&1)',
+    '    echo "agent got $? $out"; continue ;;',
+    '  esac',
+    // Typed `finish` in a step's session, it ends the turn with a result, in the file the run reads.
+    '  if [ "$line" = finish ] && [ -n "$sid" ]; then',
+    '    d="$HOME/.claude/projects/$(pwd -P | sed "s/[^A-Za-z0-9]/-/g")"; mkdir -p "$d"',
+    String.raw`    printf '%s\n' '{"type":"assistant","message":{"id":"end","stop_reason":"end_turn","content":[{"type":"text","text":"{\"outcome\":\"Done\",\"summary\":\"answered\",\"data\":{}}"}]}}' >> "$d/$sid.jsonl"`,
+    '  fi',
     '  echo "typed: $line"',
     '  [ "$line" = quit ] && exit 7',
     'done',
@@ -523,7 +534,8 @@ const CLAUDE_USAGE = join(import.meta.dirname, '..', 'shared', 'examples', '_usa
 
 // What the stub harness does when it is asked to change a note: it adds a line that holds
 // the description to the note named in the prompt, or changes nothing, or also moves the
-// date of another note, as the description says.
+// date of another note, as the description says. TOUCHOTHER writes the other note without
+// the one-note restriction, as a file tool would; TOUCHRESTRICTED writes it under it.
 const EDIT_STUB =
   String.raw`#!/bin/sh
 prompt="$1"
@@ -541,10 +553,13 @@ tmp=$(mktemp)
 synapse vault-read "$path" > "$tmp"
 printf '\nStub edit: %s\n' "$desc" >> "$tmp"
 synapse vault-write "$path" < "$tmp"
+move_other() {
+  synapse vault-read "research/Other.md" | sed 's/^updated: .*/updated: 2099-01-01T00:00:00+00:00/' > "$tmp"
+  "$@" synapse vault-write "research/Other.md" < "$tmp"
+}
 case "$desc" in
-  *TOUCHOTHER*)
-    synapse vault-read "research/Other.md" | sed 's/^updated: .*/updated: 2099-01-01T00:00:00+00:00/' > "$tmp"
-    synapse vault-write "research/Other.md" < "$tmp" ;;
+  *TOUCHOTHER*) move_other env -u SYNAPSE_VAULT_ONLY_NOTE ;;
+  *TOUCHRESTRICTED*) move_other env ;;
 esac
 rm -f "$tmp"
 ev_end EDITED
@@ -573,7 +588,8 @@ whole=$PATH
 rest=""
 IFS=:
 for d in $PATH; do
-  [ "$d" = "$self" ] && continue
+  # Nor the app's wrapper in its terminals, which would lead back here.
+  { [ "$d" = "$self" ] || [ -e "$d/synapse-pipeline.json" ]; } && continue
   if [ -n "$rest" ]; then rest="$rest:$d"; else rest="$d"; fi
 done
 unset IFS

@@ -61,3 +61,62 @@ test('shows the Claude usage in the status bar and every window in its panel', a
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
 })
+
+test('says "No usage" once the harnesses are read and none has a figure, with the reasons', async ({
+  page,
+}) => {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let reached = () => {}
+  const read = new Promise<void>((resolve) => {
+    reached = resolve
+  })
+  // The host's own event is held until `release`, and says that Claude has no figure either.
+  await page.routeWebSocket('**/api/bus', (client) => {
+    const host = client.connectToServer()
+    host.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as {
+        kind: string
+        topic?: string
+        data?: { readings: { harness: string }[] }
+      }
+      if (message.kind !== 'event' || message.topic !== 'usage' || message.data === undefined) {
+        client.send(raw)
+        return
+      }
+      const readings = message.data.readings.map((reading) => ({
+        ...reading,
+        windows: [],
+        spend: null,
+        observedAt: null,
+        state: 'not-installed',
+        reason: `${reading.harness} was not found.`,
+      }))
+      reached()
+      void released.then(() => client.send(JSON.stringify({ ...message, data: { readings } })))
+    })
+  })
+  await page.goto('/')
+
+  const items = page.locator('.statusbar-usage').getByRole('button')
+  await read
+  await expect(page.locator('.statusbar')).toBeVisible()
+  await expect(items).toHaveCount(0)
+
+  release()
+  await expect(items).toHaveCount(1)
+  await expect(items).toHaveText('No usage')
+  await expect(items.locator('.usage-dot')).toHaveClass(/usage-dot-grey/)
+
+  await items.click()
+  const panel = page.getByRole('dialog', { name: 'Harness usage' })
+  for (const harness of ['Claude', 'Codex', 'Opencode']) {
+    await expect(panel.getByRole('region', { name: harness })).toContainText(
+      `${harness} was not found.`,
+    )
+  }
+  await items.click()
+  await expect(panel).toBeHidden()
+})

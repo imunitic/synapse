@@ -1,0 +1,30 @@
+{
+  "tool": "shell",
+  "codemode": false,
+  "sessionID": "ses_1",
+  "agent": "build",
+  "messageID": "msg_1",
+  "id": "id_1",
+  "input": {
+    "command": "echo hello-ok"
+  },
+  "status": "completed",
+  "result": {
+    "output": {
+      "exitCode": 0,
+      "wallTimeSeconds": 0.005,
+      "output": "hello-ok\n"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "hello-ok\n"
+      }
+    ],
+    "metadata": {
+      "status": "completed",
+      "truncated": false,
+      "exit": 0
+    }
+  }
+}

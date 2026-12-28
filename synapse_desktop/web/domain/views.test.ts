@@ -14,6 +14,7 @@ import {
   runView,
   searchRule,
   templateFor,
+  vaultErrorText,
   type ReportDefinition,
 } from './views.ts'
 
@@ -361,10 +362,20 @@ describe('idTakenInVault', () => {
   })
 })
 
+describe('vaultErrorText', () => {
+  it('a failure for want of a vault is said in plain words, and another stays as it is', () => {
+    expect(vaultErrorText('synapse-vault: no vault')).toBe('No vault is chosen.')
+    expect(vaultErrorText('synapse-vault: the view is broken')).toBe(
+      'synapse-vault: the view is broken',
+    )
+  })
+})
+
 describe('templateFor', () => {
   it('declares the id in a new view and a new report', () => {
     expect(templateFor('view', 'Open_Tasks')).toContain('View Open_Tasks [')
     expect(templateFor('view', 'Open_Tasks')).toContain('Fields      => ["frontmatter.title"]')
+    expect(templateFor('view', 'Open_Tasks')).toContain('=> [[:note, "status", "TODO"]],')
     expect(templateFor('report', 'Weekly')).toContain('Report Weekly [')
     expect(templateFor('report', 'Weekly')).toContain('[View => Recently_Updated')
   })

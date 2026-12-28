@@ -10,6 +10,7 @@ export const OPENCODE_VERSION_ARGS = ['--version']
 export const OPENCODE_STATS_ARGS = ['stats', '--days', '0', '--json']
 export const OPENCODE_USAGE_TIMEOUT_MS = 15_000
 
+// What reading OpenCode's usage runs and looks at.
 export interface OpencodeUsageDeps {
   findProgram: (name: string) => Promise<string | null>
   run: (

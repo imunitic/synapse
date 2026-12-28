@@ -40,6 +40,7 @@ package Synapse.Pipeline.Contexts is
       --  Which call of the agent is open in the run's session, if one is.
       procedure Set_Command (Item : Inspection.Running_Command);
 
+      --  A copy of the run as it is now.
       function Current return Inspection.Snapshot;
 
    private

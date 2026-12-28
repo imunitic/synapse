@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.Text_Lists;
 with Synapse.Core.JSON;
+with Synapse.Core.Language.Terms;
 with Synapse.Pipeline.Attributes;
 with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Data_Shapes;
@@ -164,6 +165,18 @@ package body Synapse.Pipeline.Validation is
       return None;
    end Sound_Choice;
 
+   --  Whether Given is a guard written as a rule: JsonLogic or patterns.
+   function Is_Rule (Given : Syntax.Value) return Boolean is
+     (Given.Kind = Syntax.JSON_Value
+      or else Given.Kind = Syntax.Pattern_Value);
+
+   --  The JSON of a guard that is a rule.
+   function Rule_JSON (Given : Syntax.Value) return Synapse.Core.JSON.Value is
+     (if Given.Kind = Syntax.Pattern_Value
+      then Synapse.Core.Language.Terms.To_JSON (Given.Terms)
+      else Given.Json)
+   with Pre => Is_Rule (Given);
+
    --  The outcome the guard of Item tests and where it is written, when the
    --  edge has a guard that does nothing but test the outcome.
    procedure Tested_Outcome
@@ -181,11 +194,11 @@ package body Synapse.Pipeline.Validation is
             if A.Item.Kind = Syntax.Name_Value then
                Found := True;
                Word := A.Item.Name;
-            elsif A.Item.Kind = Syntax.JSON_Value
-              and then Outcomes.Tested_Word (A.Item.Json).Found
+            elsif Is_Rule (A.Item)
+              and then Outcomes.Tested_Word (Rule_JSON (A.Item)).Found
             then
                Found := True;
-               Word := Outcomes.Tested_Word (A.Item.Json).Value;
+               Word := Outcomes.Tested_Word (Rule_JSON (A.Item)).Value;
             end if;
          end if;
       end loop;
@@ -611,10 +624,10 @@ package body Synapse.Pipeline.Validation is
                return;
             end if;
             for A of E.Attributes loop
-               if Name_Of (A.Name) = "When"
-                 and then A.Item.Kind = Syntax.JSON_Value
-               then
-                  for Field of Guards.Data_Fields_Read (A.Item.Json) loop
+               if Name_Of (A.Name) = "When" and then Is_Rule (A.Item) then
+                  for Field of
+                    Guards.Data_Fields_Read (Rule_JSON (A.Item))
+                  loop
                      if not Declared.Contains (Field) then
                         Add
                           (File,

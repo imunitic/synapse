@@ -35,6 +35,7 @@ async function inside(path: string, vault: string): Promise<string> {
   }
 }
 
+// Writes, or removes, a view or report of the vault.
 export async function writeView(
   vault: string,
   item: Params<'view.write'>,

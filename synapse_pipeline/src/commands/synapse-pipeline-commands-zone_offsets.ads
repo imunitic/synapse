@@ -4,6 +4,7 @@ with Synapse.Pipeline.Quota_Resets;
 
 package Synapse.Pipeline.Commands.Zone_Offsets is
 
+   --  The zones of this machine's zone directory, asked through `date`.
    type System_Zones
      (Files    :
         not null access Synapse.Pipeline.File_System.File_System'Class;

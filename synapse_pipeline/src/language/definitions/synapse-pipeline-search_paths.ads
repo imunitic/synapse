@@ -17,6 +17,7 @@ package Synapse.Pipeline.Search_Paths is
       Required : Boolean := False;
    end record;
 
+   --  Directories to look in, in order.
    package Root_Vectors is new Ada.Containers.Vectors (Positive, Root);
 
    --  The name of the variable that lists further definition directories,

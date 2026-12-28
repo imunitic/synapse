@@ -67,6 +67,37 @@ package body Synapse.Core.Wikilinks.Tests is
       Assert (Found ("[[[A]]") = "[A", "an extra bracket before");
    end Extract_Reads_Targets;
 
+   procedure Links_In_Code_Are_Left_Out (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      CR : constant Character := Character'Val (13);
+   begin
+      Assert (Found ("[[A]]" & LF & "```" & LF & "[[X]]" & LF & "```" & LF
+                     & "[[B]]") = "A|B", "a backtick fence");
+      Assert (Found ("~~~text" & LF & "[[X]]" & LF & LF & "[[Y]]" & LF
+                     & "~~~" & LF & "[[B]]") = "B",
+              "a tilde fence with a blank line");
+      Assert (Found ("- a" & LF & "  ```" & CR & LF & "  [[X]]" & CR & LF
+                     & "  ```" & CR & LF & "[[B]]") = "B",
+              "an indented fence with carriage returns");
+      Assert (Found ("[[A]]" & LF & "```" & LF & "[[X]]" & LF) = "A",
+              "an unclosed fence");
+      Assert (Found ("`[[X]]` and [[A]]") = "A", "one backtick");
+      Assert (Found ("``[[X]] ` [[Y]]`` and [[A]]") = "A", "two backticks");
+      Assert (Found ("`a" & LF & "[[X]]` and [[A]]") = "A",
+              "inline code over a line break");
+      Assert (Found ("a ` b [[A]]") = "A", "an unclosed backtick");
+      Assert (Found ("a `` b [[A]] ` c") = "A", "runs of another length");
+      Assert (Found ("a ` b" & LF & " " & CR & LF & "[[A]] ` c") = "A",
+              "a blank line ends inline code");
+      Assert (Found ("a ` b" & LF & "```" & LF & "`" & LF & "```" & LF
+                     & "[[A]] ` c") = "A", "a fence ends inline code");
+      Assert (Found ("[[The `code` note]]") = "The `code` note",
+              "inline code in a title");
+      Assert (Found ("[[A `]]` b]] [[B]]") = "A `]]` b|B",
+              "a closing pair in code closes nothing");
+      Assert (Found ("[[A `]]`") = "", "closed only in code");
+   end Links_In_Code_Are_Left_Out;
+
    procedure Targets_Normalize_To_Titles (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
@@ -136,6 +167,10 @@ package body Synapse.Core.Wikilinks.Tests is
       Rename ("", "Old Name", "New Name", "", "empty");
       Rename ("[[]]", "", "New", "[[]]", "an empty target never matches");
       Rename ("[[ Old Name ]]", "Old Name", "N", "[[N]]", "blanks");
+      Rename ("[[Old]] `[[Old]]` [[Old]]" & LF & "```" & LF & "[[Old]]" & LF
+              & "```" & LF & "[[Old]]", "Old", "New",
+              "[[New]] `[[Old]]` [[New]]" & LF & "```" & LF & "[[Old]]" & LF
+              & "```" & LF & "[[New]]", "code is left as it is");
    end Renaming_Rewrites_Matching_Links;
 
    procedure Unlink (Text, Old_T, Want, Name : String) is
@@ -168,6 +203,10 @@ package body Synapse.Core.Wikilinks.Tests is
               "path-qualified");
       Unlink ("[[Old Name|  spaced  ]]", "Old Name", "spaced",
               "the alias is trimmed");
+      Unlink ("[[Old]] `[[Old]]`" & LF & "~~~" & LF & "[[Old]]" & LF & "~~~"
+              & LF & "[[Old]]", "Old",
+              "Old `[[Old]]`" & LF & "~~~" & LF & "[[Old]]" & LF & "~~~"
+              & LF & "Old", "code is left as it is");
    end Unlinking_Leaves_Readable_Text;
 
    procedure Titles_Come_From_Paths (T : in out Test_Cases_Class) is
@@ -248,6 +287,8 @@ package body Synapse.Core.Wikilinks.Tests is
             when 8 => " ",
             when 9 => LF & "",
             when 10 => "[",
+            when 11 => "`",
+            when 12 => "```",
             when others => "]");
    begin
       for Round in 1 .. 4_000 loop
@@ -255,7 +296,7 @@ package body Synapse.Core.Wikilinks.Tests is
             Text : Unbounded_String;
          begin
             for K in 1 .. Next (14) loop
-               Append (Text, Piece (Next (12)));
+               Append (Text, Piece (Next (14)));
             end loop;
             declare
                Source  : constant String := To_String (Text);
@@ -286,6 +327,8 @@ package body Synapse.Core.Wikilinks.Tests is
    begin
       Register_Routine
         (T, Extract_Reads_Targets'Access, "Extract reads targets");
+      Register_Routine
+        (T, Links_In_Code_Are_Left_Out'Access, "Links in code are left out");
       Register_Routine
         (T, Targets_Normalize_To_Titles'Access,
          "Targets normalize to titles");

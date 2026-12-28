@@ -142,17 +142,29 @@ package body Synapse.Commands.Enumerate is
       end;
    end Without_User_Patterns;
 
-   procedure Tracked_Files
+   --  False for a deleted file, which git lists until the deletion is staged,
+   --  and for a directory: a submodule, or a repository inside this one.
+   function Is_File (Full : String) return Boolean is
+     (Ada.Directories.Exists (Full)
+      and then Ada.Directories.Kind (Full) = Ada.Directories.Ordinary_File);
+
+   procedure Files_Of
      (Env     :     Environment; Root : String; Paths : out Lists.Vector;
       Failure : out Listing_Failure)
    is
       Args   : Lists.Vector;
       Listed : Runner_Port.Result;
       Failed : Boolean;
+      --  A set, because git lists an unmerged file once for each side, and
+      --  the new files before all others.
+      Found  : Lists.Set;
    begin
       Paths.Clear;
       Failure := None;
       Args.Append (To_Unbounded_String ("ls-files"));
+      Args.Append (To_Unbounded_String ("--cached"));
+      Args.Append (To_Unbounded_String ("--others"));
+      Args.Append (To_Unbounded_String ("--exclude-standard"));
       Listed :=
         Env.Runner.Run
           ("git", Args,
@@ -174,19 +186,24 @@ package body Synapse.Commands.Enumerate is
          for I in Kept'First .. Kept'Last + 1 loop
             if I > Kept'Last or else Kept (I) = LF then
                if I > Start then
-                  Paths.Append (To_Unbounded_String (Kept (Start .. I - 1)));
+                  Found.Include (Kept (Start .. I - 1));
                end if;
                Start := I + 1;
             end if;
          end loop;
       end;
-   end Tracked_Files;
+      for Path of Found loop
+         if Is_File (Root & "/" & Path) then
+            Paths.Append (To_Unbounded_String (Path));
+         end if;
+      end loop;
+   end Files_Of;
 
    procedure Enumerate_Into
      (Env    :     Environment; Repo_Root, All_Path, Oversize_Path : String;
       Reason : out Unbounded_String)
    is
-      Tracked : Lists.Vector;
+      Files   : Lists.Vector;
       Failure : Listing_Failure;
       All_Out : Unbounded_String;
       Big_Out : Unbounded_String;
@@ -194,7 +211,7 @@ package body Synapse.Commands.Enumerate is
    begin
       --  Truncated first, so a rebuild keeps no finding of the last run.
       Support.Write_File (Oversize_Path, "");
-      Tracked_Files (Env, Repo_Root, Tracked, Failure);
+      Files_Of (Env, Repo_Root, Files, Failure);
       case Failure is
          when None =>
             Reason := Null_Unbounded_String;
@@ -207,7 +224,7 @@ package body Synapse.Commands.Enumerate is
             Reason := To_Unbounded_String ("grep failed");
             return;
       end case;
-      for Item of Tracked loop
+      for Item of Files loop
          declare
             Path : constant String := To_String (Item);
          begin

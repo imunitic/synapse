@@ -3,18 +3,22 @@
 // with its connection.
 
 import { watch as fsWatch, type FSWatcher } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { Cursor, Topic } from '../shared/protocol.ts'
 import { askRun, NotListening, socketPath } from './run-socket.ts'
 import { loadConfig } from './config-store.ts'
 import { existingDirs, definitionDirs } from './roots.ts'
 import { vaultDirOf } from './note-agent.ts'
 import type { Context } from './calls.ts'
+import type { Sessions } from './terminal-sessions.ts'
 
 type Push = (data: unknown, cursor?: Cursor) => void
 
+// What the topics are made from and how often they look.
 export interface TopicOptions {
   context: Context
+  // The terminals, for the ones the host starts by itself.
+  sessions?: Pick<Sessions, 'subscribeStarted'>
   // How long changes are gathered before the client is told.
   debounceMs?: number
   // How often the places are looked up again, since a work directory can be set or a vault chosen
@@ -32,6 +36,9 @@ function ignored(name: string | null): boolean {
 }
 
 async function placeDirs(place: string, context: Context): Promise<string[]> {
+  // Looked up without reading the config, so that a broken file is still watched for its repair. The
+  // folder is watched and not the file, since a save renames a new file over it.
+  if (place === 'config') return existingDirs([dirname(context.configFile)])
   const config = await loadConfig(context.configFile, context.environment)
   switch (place) {
     case 'work':
@@ -52,6 +59,13 @@ async function placeDirs(place: string, context: Context): Promise<string[]> {
   }
 }
 
+// Whether a change to this name is a change of the place. The config's folder holds other files.
+function concerns(place: string, name: string | null, context: Context): boolean {
+  if (place === 'config') return name === null || name === basename(context.configFile)
+  return !ignored(name)
+}
+
+// What a subscription to each topic starts.
 export function createTopics(options: TopicOptions) {
   const debounceMs = options.debounceMs ?? 250
   const relookMs = options.relookMs ?? 10_000
@@ -88,7 +102,7 @@ export function createTopics(options: TopicOptions) {
       for (const dir of dirs) {
         try {
           const watcher = watch(dir, { recursive: true }, (_event, name) => {
-            if (!ignored(name)) changed()
+            if (concerns(place, name, context)) changed()
           })
           watcher.on('error', () => undefined)
           watchers.push(watcher)
@@ -159,6 +173,10 @@ export function createTopics(options: TopicOptions) {
     if (topic === 'usage') return context.usage?.subscribe(push) ?? (() => undefined)
     if (topic === 'links')
       return context.links?.subscribe((link) => push(link)) ?? (() => undefined)
+    if (topic === 'terminals')
+      return options.sessions?.subscribeStarted((info) => push(info)) ?? (() => undefined)
+    if (topic === 'brain')
+      return context.brain?.subscribe((message) => push(message)) ?? (() => undefined)
     if (topic.startsWith('note-run.')) {
       return context.noteRuns.subscribe(topic.slice('note-run.'.length), after, push)
     }

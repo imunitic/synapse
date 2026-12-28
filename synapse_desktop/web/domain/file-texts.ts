@@ -13,6 +13,7 @@ export interface TextFiles {
   read: ImageFiles['read']
 }
 
+// A file and its text.
 export interface TextVersion {
   path: string
   text: string

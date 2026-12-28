@@ -12,6 +12,8 @@
 --  checked and nothing of a checkout, for a caller that is not in one.
 package Synapse.Commands.Doctor is
 
+   --  Runs `synapse doctor` with Args, the arguments after the subcommand
+   --  name.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
    --  The command without its arguments, for the checkout at Repo.

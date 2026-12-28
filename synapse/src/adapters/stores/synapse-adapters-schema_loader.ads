@@ -14,17 +14,22 @@ with Synapse.Ports.Variables;
 
 package Synapse.Adapters.Schema_Loader is
 
+   --  Where the content root and the configuration's variables come from.
    subtype Variables is Synapse.Ports.Variables.Variables'Class;
 
    use type Synapse.Core.Schema_Language.Kind;
 
+   --  A schema document, or the message saying why it did not load.
    package Load_Results is new Synapse.Core.Results
      (Core.JSON.Value, Ada.Strings.Unbounded.Unbounded_String);
 
+   --  What Load_Schema answers.
    subtype Load_Result is Load_Results.Result;
 
+   --  Whether a schema file is the vault's own or ships with the package.
    type Schema_Source is (From_Vault, From_Package);
 
+   --  Where Locate found a schema.
    type Location is record
       Found  : Boolean := False;
       Source : Schema_Source := From_Package;
@@ -74,6 +79,7 @@ package Synapse.Adapters.Schema_Loader is
        Synapse.Core.Schema_Language.Kind_Of (Override) =
        Synapse.Core.Schema_Language.Override_Kind;
 
+   --  Problems of schema files, in the order found.
    package Problem_Vectors is new Ada.Containers.Vectors
      (Positive, Synapse.Core.Language.Source_Errors.Source_Error,
       Synapse.Core.Language.Source_Errors."=");
@@ -95,12 +101,14 @@ package Synapse.Adapters.Schema_Loader is
    function Check_Files
      (V : Variables; Vault : String) return Problem_Vectors.Vector;
 
+   --  One schema List_Schemas found.
    type Listed_Schema is record
       Id, Path : Ada.Strings.Unbounded.Unbounded_String;
       Source   : Schema_Source := From_Package;
       Reserved : Boolean := False;  --  a vault file with a shipped id
    end record;
 
+   --  The schemas, in listing order.
    package Listed_Vectors is new Ada.Containers.Vectors
      (Positive, Listed_Schema);
 
@@ -111,6 +119,7 @@ package Synapse.Adapters.Schema_Loader is
    function List_Schemas
      (V : Variables; Vault : String) return Listed_Vectors.Vector;
 
+   --  A file's text, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
    --  The text of the configuration file Name (`synapse-tag-vocabulary.conf`),

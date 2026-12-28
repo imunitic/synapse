@@ -1,5 +1,7 @@
 with Ada.Containers.Vectors;
 
+with Synapse.Core.Patterns;
+
 package body Synapse.Core.Schema_Rules is
 
    use Ada.Strings.Unbounded;
@@ -246,6 +248,7 @@ package body Synapse.Core.Schema_Rules is
                end if;
             elsif Name /= "severity"
               and then Name /= "name"
+              and then Name /= "on"
               and then Name /= "when"
               and then Name /= "for_each"
               and then Name /= "where"
@@ -284,7 +287,7 @@ package body Synapse.Core.Schema_Rules is
          declare
             Shape : constant Entry_Shape := Shape_Of (Element (List, I));
          begin
-            if Shape.Is_Rule then
+            if Shape.Is_Rule and then not Has_Patterns (Shape) then
                declare
                   Converted : constant Rule_Result :=
                     To_Rule (Rule_Object (Shape));
@@ -332,7 +335,7 @@ package body Synapse.Core.Schema_Rules is
             declare
                Shape : constant Entry_Shape := Shape_Of (Element (Checks, I));
             begin
-               if Shape.Is_Rule then
+               if Shape.Is_Rule and then not Has_Patterns (Shape) then
                   declare
                      Converted : constant Rule_Result :=
                        To_Rule (Rule_Object (Shape));
@@ -357,9 +360,21 @@ package body Synapse.Core.Schema_Rules is
       is (References_Var_Prefix (Value, "body.blocks")
           or else References_Var_Prefix (Value, "body.sections"));
 
+      function Patterns_Read_Body (Rule : JSON.Value) return Boolean is
+         Read : constant Patterns.Rule_Results.Result :=
+           Patterns.From_JSON (Rule, Patterns.Note_Rule);
+      begin
+         return
+           Patterns.Rule_Results.Is_Success (Read)
+           and then Patterns.Reads_Body (Patterns.Rule_Results.Value (Read));
+      end Patterns_Read_Body;
+
       function Entry_Needs (Entry_Value : JSON.Value) return Boolean is
          Shape : constant Entry_Shape := Shape_Of (Entry_Value);
       begin
+         if Has_Patterns (Shape) then
+            return Patterns_Read_Body (Shape.Rule);
+         end if;
          if Shape.Is_Rule and then Reads_Blocks (Rule_Object (Shape)) then
             return True;
          end if;

@@ -14,7 +14,7 @@ import type { Sessions, Sink } from './terminal-sessions.ts'
 import { checkUpgrade, type Policy } from './guards.ts'
 
 // The one user this host serves, to whom a session belongs.
-const LOCAL_USER = 'local'
+export const LOCAL_USER = 'local'
 
 export const nodeCapabilities: Capabilities = {
   host: 'node',
@@ -80,6 +80,7 @@ function header(req: IncomingMessage, name: string): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
 
+// What a host needs to serve the bus to its clients.
 export interface BusDeps {
   policy: Policy
   context: Context
@@ -94,7 +95,7 @@ export interface BusDeps {
 // connect; a connection that passed is the page's own.
 export function attachBus(server: Server, deps: BusDeps): void {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 })
-  const subscribe = createTopics({ context: deps.context })
+  const subscribe = createTopics({ context: deps.context, sessions: deps.sessions })
   server.on('upgrade', (req, socket, head) => {
     if (req.url !== BUS_PATH) return
     const refusal = checkUpgrade(

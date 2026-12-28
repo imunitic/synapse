@@ -3,6 +3,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 
 with Synapse.Adapters.File_Bytes;
+with Synapse.Commands.Brain_Notice;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Vault_Support;
 with Synapse.Commands.Vault_Usage;
@@ -185,7 +186,7 @@ package body Synapse.Commands.Frontmatter is
       Stack : Support.Store_Resolve.Stack;
       Ok    : Boolean;
    begin
-      Support.Open (Env, Prog, Vault, Stack, Ok);
+      Support.Open (Env, Prog, Vault, Stack, Ok, For_Change => True);
       if not Ok then
          return 1;
       end if;
@@ -228,6 +229,7 @@ package body Synapse.Commands.Frontmatter is
                      To_String (Wrote.Body_Text) & LF);
                   return 1;
                end if;
+               Brain_Notice.Note_Changed (Env, Path);
                Say (Env, Path & ASCII.HT & Label & LF);
                return 0;
             end;

@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// The harness whose conversation is passed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceHarness {
     Claude,
@@ -44,6 +45,7 @@ pub struct TranscriptEvents {
     pub on_lines: Arc<dyn Fn(String, Vec<String>) + Send + Sync>,
 }
 
+/// The harness a registration names.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RegisteredHarness {
@@ -76,7 +78,9 @@ pub struct Registration {
 
 /// What a terminal session holds of the watcher: adding a run the host knows and not a file, and ending.
 pub trait TranscriptWatcher: Send + Sync {
+    /// Follows the conversation the registration names, under `id`.
     fn register(&self, id: &str, registration: Registration);
+    /// Stops following every conversation.
     fn stop(&self);
 }
 
@@ -85,6 +89,7 @@ type Exporting = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 /// How an OpenCode session is read: it is a program to run, not a file.
 pub type ExportSession = Arc<dyn Fn(Registration, String) -> Exporting + Send + Sync>;
 
+/// What following the conversations of one terminal takes.
 #[derive(Clone)]
 pub struct WatchOptions {
     /// The folder the registrations are written in.
@@ -99,6 +104,7 @@ pub struct WatchOptions {
 }
 
 impl WatchOptions {
+    /// Watches `dir` for registrations, looking every 300 ms.
     pub fn new(dir: PathBuf, home: PathBuf, events: TranscriptEvents) -> WatchOptions {
         WatchOptions {
             dir,

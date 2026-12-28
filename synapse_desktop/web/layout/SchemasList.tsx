@@ -1,6 +1,9 @@
+// The schemas as the vault panel lists them.
+
 import { useCallback, type Dispatch } from 'react'
 import { PlusIcon } from '../components/icons.tsx'
 import { isShipped, listSchemas, type ListedSchema } from '../domain/schemas.ts'
+import { vaultErrorText } from '../domain/views.ts'
 import { transport } from '../transport/index.ts'
 import { pageId, type Action, type ShellState } from '../state/state.ts'
 import { useLoad } from '../state/useLoad.ts'
@@ -67,7 +70,7 @@ export function SchemasList({
   if (schemas.status === 'failed') {
     return (
       <p className="panel-empty" role="alert">
-        {schemas.error.includes('no vault') ? 'No vault is chosen.' : schemas.error}
+        {vaultErrorText(schemas.error)}
       </p>
     )
   }

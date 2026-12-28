@@ -1,6 +1,7 @@
 with Ada.Exceptions;
 
 with Synapse.Core.JSON_Logic;
+with Synapse.Core.Patterns;
 
 package body Synapse.Pipeline.Guards is
 
@@ -8,6 +9,7 @@ package body Synapse.Pipeline.Guards is
    use type JSON.Kind;
 
    package Logic renames Synapse.Core.JSON_Logic;
+   package Patterns renames Synapse.Core.Patterns;
 
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
@@ -162,9 +164,40 @@ package body Synapse.Pipeline.Guards is
          end case;
       end Walk;
    begin
+      if JSON.Kind_Of (Guard) = JSON.JSON_Array then
+         declare
+            Read : constant Patterns.Rule_Results.Result :=
+              Patterns.From_JSON (Guard, Patterns.Result_Rule);
+         begin
+            return
+              (if Patterns.Rule_Results.Is_Success (Read)
+               then Patterns.Properties (Patterns.Rule_Results.Value (Read))
+               else Found);
+         end;
+      end if;
       Walk (Guard);
       return Found;
    end Data_Fields_Read;
+
+   --  Whether the patterns Guard holds fit Seen_Result.
+   function Patterns_Hold (Guard, Seen_Result : JSON.Value)
+      return Guard_Results.Result
+   is
+      Read : constant Patterns.Rule_Results.Result :=
+        Patterns.From_JSON (Guard, Patterns.Result_Rule);
+   begin
+      if not Patterns.Rule_Results.Is_Success (Read) then
+         return Guard_Results.Failure
+           ("the guard is no list of patterns: "
+            & Patterns.Rule_Results.Error (Read).Message);
+      end if;
+      return Guard_Results.Success
+        (Patterns.Fits (Patterns.Rule_Results.Value (Read), Seen_Result));
+   exception
+      when Patterns.Too_Long =>
+         return Guard_Results.Failure
+           (To_Unbounded_String ("the guard takes too long"));
+   end Patterns_Hold;
 
    function Holds
      (Guard : JSON.Value; Result : JSON.Value) return Guard_Results.Result
@@ -179,6 +212,9 @@ package body Synapse.Pipeline.Guards is
               then JSON.As_String (Seen (Result, "summary")) else ""),
            Data    => Seen (Result, "data"));
    begin
+      if JSON.Kind_Of (Guard) = JSON.JSON_Array then
+         return Patterns_Hold (Guard, Seen_Result);
+      end if;
       declare
          Answer : constant JSON.Value :=
            Logic.Evaluate (Guard, (Data => Seen_Result, others => <>));

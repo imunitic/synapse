@@ -12,7 +12,8 @@ package body Synapse.Adapters.Git_Store is
       Runner     : not null access Ports.Process_Runner.Runner'Class;
       Vault      : String;
       Push_Every : Natural := 0;
-      Spawner    : access Pusher_Spawner'Class := null) return Git_Store is
+      Spawner    : access Pusher_Spawner'Class := null;
+      Lock       : access constant Dir_Lock.Lock := null) return Git_Store is
    begin
       return
         (Port.Store with
@@ -20,7 +21,8 @@ package body Synapse.Adapters.Git_Store is
            Runner     => Runner,
            Vault      => To_Unbounded_String (Vault),
            Push_Every => Push_Every,
-           Spawner    => Spawner);
+           Spawner    => Spawner,
+           Lock       => Lock);
    end Create;
 
    overriding
@@ -70,7 +72,7 @@ package body Synapse.Adapters.Git_Store is
          return Result;
       end if;
       Git_Sync.Commit_Under_Lock
-        (S.Runner.all, To_String (S.Vault), Committed);
+        (S.Runner.all, To_String (S.Vault), Committed, S.Lock);
       if Committed then
          Push_When_Due (S);
       end if;

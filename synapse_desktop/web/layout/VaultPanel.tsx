@@ -1,3 +1,5 @@
+// The side panel of the vault.
+
 import { useCallback, useEffect, useRef, useState, type Dispatch } from 'react'
 import {
   buildTree,
@@ -11,6 +13,7 @@ import {
   type TreeSort,
 } from '../domain/notes.ts'
 import { readTreeSort, writeTreeSort } from '../domain/tree-sort.ts'
+import { vaultErrorText } from '../domain/views.ts'
 import { transport } from '../transport/index.ts'
 import {
   ArrowDownIcon,
@@ -19,8 +22,8 @@ import {
   FolderIcon,
   NoteIcon,
   PlusIcon,
-  RefreshIcon,
 } from '../components/icons.tsx'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import type { Action, ShellState } from '../state/state.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
@@ -197,7 +200,7 @@ function TreeSortBar({ sort, onSort }: { sort: TreeSort; onSort: (sort: TreeSort
 export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: Dispatch<Action> }) {
   const loadAll = useCallback(() => listNoteDetails(transport), [])
   // Read again when a note has been written.
-  const { state: notes, reload } = useLoad(loadAll, undefined, state.reloadToken)
+  const { state: notes, reload, reading } = useLoad(loadAll, undefined, state.reloadToken)
   useWatch('vault', reload)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const [sort, setSort] = useState<TreeSort>(() => readTreeSort(localStorage))
@@ -328,9 +331,7 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
       <div className="panel-header">
         <h2 className="panel-title">Vault</h2>
         <div className="row">
-          <button className="icon-button" aria-label="Refresh the notes" onClick={reload}>
-            <RefreshIcon />
-          </button>
+          <RefreshButton label="Refresh the notes" onRefresh={reload} busy={reading} />
           {showing === 'views' ? (
             <NewViewMenu dispatch={dispatch} />
           ) : showing === 'schemas' ? (
@@ -401,7 +402,7 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
                 {notes.status === 'loading' && <p className="panel-empty">Loading…</p>}
                 {notes.status === 'failed' && (
                   <p className="panel-empty" role="alert">
-                    {notes.error.includes('no vault') ? 'No vault is chosen.' : notes.error}
+                    {vaultErrorText(notes.error)}
                   </p>
                 )}
                 {tree !== null && notes.status === 'ready' && notes.data.length === 0 && (

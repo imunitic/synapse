@@ -66,6 +66,8 @@ test('a stopped run is restarted from its page with the same input, folder and n
     await sidePanel(page).getByRole('button', { name: 'Run Implement_With_Input' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('tab', { name: 'JSON' }).click()
+    // The editor is made anew with a sample once the fields are known, and loses the cursor.
+    await expect(dialog.getByLabel('Fields of the input')).toContainText('instructions')
     await setEditorText(page, JSON.stringify(input), dialog.locator('.cm-content'))
     await dialog.getByLabel('Name (optional)').fill('Fix the login')
     await dialog.getByLabel(/Folder its agents work in/).fill(folder)

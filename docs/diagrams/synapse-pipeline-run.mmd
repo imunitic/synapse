@@ -1,0 +1,31 @@
+---
+title: Synapse Pipeline — one run
+---
+flowchart TB
+    classDef program fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
+    classDef harness fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
+    classDef files fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
+    classDef part fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
+
+    DEFS[(".synapse files")]
+    RES["resolution<br/>one resolved pipeline"]
+    ENGINE["engine<br/>state → state"]
+    REC["Recording_Runner"]
+    QUOTA["Quota_Runner"]
+    RUNNER["process · interactive<br/>scripted runner"]
+    HARNESS["harness session"]
+    RECORDER["recorder"]
+    RUNS[("run record")]
+    SOCKET["socket"]
+
+    DEFS --> RES --> ENGINE
+    ENGINE -->|"one session"| REC --> QUOTA --> RUNNER --> HARNESS
+    REC -->|"events, patch"| RECORDER
+    ENGINE -->|"state"| RECORDER
+    RECORDER --> RUNS
+    RECORDER --> SOCKET
+
+    class RES,ENGINE program
+    class REC,QUOTA,RUNNER,RECORDER,SOCKET part
+    class HARNESS harness
+    class DEFS,RUNS files

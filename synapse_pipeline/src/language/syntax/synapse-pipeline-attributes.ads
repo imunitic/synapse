@@ -37,7 +37,10 @@ with Synapse.Pipeline.Syntax;
 --                                    pipeline declares, see Data_Shapes;
 --                                    every problem is one error
 --    Max_Steps        pipeline       an integer, from 1 to 10000
---    When             edge           a name or a JSON value
+--    When             edge           a name, a JSON value or a list of
+--                                    patterns about the result, see Guards;
+--                                    a problem with a pattern is at its own
+--                                    place
 --    Max_Iterations   edge           an integer, from 1 to 100
 --    While_Decreasing  edge          a name, of a data field of the step
 --    Max_Extensions   edge           an integer, from 1 to 100
@@ -45,15 +48,17 @@ with Synapse.Pipeline.Syntax;
 
 package Synapse.Pipeline.Attributes is
 
+   --  The kind of place an attribute is written in.
    type Context is
      (Step_Context, Edge_Context, System_Context, Agent_Context,
       Pipeline_Context, Prompt_Context);
 
+   --  An error or none.
    package Error_Options renames Source_Errors.Error_Options;
 
    --  What is wrong with Item as an attribute of a Where, or nothing. The
    --  error is at the attribute's name when the attribute does not belong
-   --  there, and at its value when the value is wrong.
+   --  there, and at its value, or the pattern in it, when that is wrong.
    function Check
      (Where : Context; Item : Syntax.Attribute) return Error_Options.Option;
 
