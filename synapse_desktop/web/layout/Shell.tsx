@@ -553,6 +553,7 @@ export function Shell() {
   const brainShown =
     (state.panelOpen && state.section === 'brain') ||
     active?.page.kind === 'brain-entry' ||
-    active?.page.kind === 'brain-map'
+    active?.page.kind === 'brain-map' ||
+    active?.page.kind === 'personality'
   return <BrainProvider listShown={brainShown}>{shell}</BrainProvider>
 }

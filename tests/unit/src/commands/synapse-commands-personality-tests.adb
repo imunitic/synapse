@@ -131,6 +131,9 @@ package body Synapse.Commands.Personality.Tests is
       Do_It (F, Notice (Trait_Words, "claude:"), 2);
       Do_It (F, Notice (Trait_Words, "s1"), 2);
       Do_It (F, Args ("show", "all"), 2);
+      Do_It (F, Args ("show", "--format"), 2);
+      Do_It (F, Args ("show", "--format", "xml"), 2);
+      Do_It (F, Args ("show", "--format", "json", "x"), 2);
       Do_It (F, Args ("log", "all"), 2);
       Do_It (F, Args ("reset", "2026-01-05"), 2);
       Do_It (F, Args ("reset", "--to"), 2);
@@ -150,6 +153,9 @@ package body Synapse.Commands.Personality.Tests is
             Refused
               (F, Args (To_String (Form)), "switched off (" & Setting & ")");
          end loop;
+         Refused
+           (F, Args ("show", "--format", "json"),
+            "switched off (" & Setting & ")");
          Do_It (F, Args ("--help"));
       end All_Refused;
    begin
@@ -293,9 +299,13 @@ package body Synapse.Commands.Personality.Tests is
       Do_It (F, Args ("show"));
       Assert
         (Has (F.Console.Out_Text, "No trait has formed yet.")
-         and then Has (F.Console.Out_Text, "not shown often enough yet: 1")
-         and then not Has (F.Console.Out_Text, Trait_Words),
-         "only how many are noted: " & F.Console.Out_Text);
+         and then
+           Has
+             (F.Console.Out_Text,
+              "Noted, but not shown often enough yet:" & LF & "- " &
+              Trait_Words & " [" & Id &
+              "] shown in 2 of 3 sessions, on 2 of 3 days" & LF),
+         "what is noted: " & F.Console.Out_Text);
       F.Clock.Now := +"2026-01-07T10:00:00Z";
       Do_It (F, Notice (Id, "opencode:s3"));
       Assert
@@ -348,6 +358,129 @@ package body Synapse.Commands.Personality.Tests is
          raise;
    end Show_And_Log;
 
+   procedure Show_Lists_Noted (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      F      : aliased Fixture;
+      Far    : constant String := "Ends a long day with a pun.";
+      Nearer : constant String := "Asks what a name used to be.";
+
+      function Line (Text, Progress : String) return String is
+        ("- " & Text & " [" & Synapse.Brain.Personalities.Id_For (Text) &
+         "] shown in " & Progress & LF);
+   begin
+      Set_Up (F, Dir);
+      Do_It (F, Args ("seed", Seed_Words));
+      Do_It (F, Notice (Trait_Words, "claude:s1"));
+      Do_It (F, Notice (Trait_Words, "claude:s2"));
+      Do_It (F, Notice (Trait_Words, "claude:s3"));
+      Do_It (F, Notice (Nearer, "claude:s1"));
+      F.Clock.Now := +"2026-01-06T10:00:00Z";
+      Do_It (F, Notice (Trait_Words, "codex:s4"));
+      Do_It (F, Notice (Nearer, "codex:s4"));
+
+      --  The one that showed last is still the farthest from entering.
+      F.Clock.Now := +"2026-01-07T10:00:00Z";
+      Do_It (F, Notice (Far, "claude:s5"));
+      Do_It (F, Args ("show"));
+      Assert
+        (F.Console.Out_Text =
+         "The seed of 2026-01-05, still a part of the personality:" & LF &
+         "  " & Seed_Words & LF & LF & "No trait has formed yet." & LF & LF &
+         "Noted, but not shown often enough yet:" & LF &
+         Line (Trait_Words, "3 of 3 sessions, on 2 of 3 days") &
+         Line (Nearer, "2 of 3 sessions, on 2 of 3 days") &
+         Line (Far, "1 of 3 sessions, on 1 of 3 days"),
+         "the closest first: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Show_Lists_Noted;
+
+   procedure Show_As_Json (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir   : constant Scratch := Make;
+      F     : aliased Fixture;
+      Other : constant String := "Ends a long day with a pun.";
+   begin
+      Set_Up (F, Dir);
+      Do_It (F, Args ("seed", Seed_Words));
+      F.Clock.Now := +"2026-01-05T12:00:00Z";
+      Do_It (F, Args ("reset"));
+      Let_In (F, Trait_Words, Day => 6);
+      F.Clock.Now := +"2026-01-09T10:00:00Z";
+      Do_It (F, Notice (Other, "claude:s4"));
+      Do_It (F, Args ("show", "--format", "json"));
+      Assert
+        (F.Console.Out_Text =
+         "{""format"":""synapse-personality/v1""," &
+         """limits"":{""places"":12,""sessions"":3,""days"":3}," &
+         """evict"":""oldest"",""next_to_go"":null," &
+         """seed"":{""id"":""" &
+         Synapse.Brain.Personalities.Id_For (Seed_Words) &
+         """,""text"":""" & Seed_Words & """,""state"":""in""," &
+         """entered"":""2026-01-05T10:00:00Z"",""sessions"":0,""days"":0," &
+         """last_shown"":""2026-01-05T12:00:00Z"",""sightings"":[]," &
+         """spans"":[{""from"":""2026-01-05T10:00:00Z"",""to"":null}]}," &
+         """traits"":[{""id"":""" &
+         Synapse.Brain.Personalities.Id_For (Trait_Words) &
+         """,""text"":""" & Trait_Words & """,""state"":""in""," &
+         """entered"":""2026-01-08T10:00:00Z"",""sessions"":3,""days"":3," &
+         """last_shown"":""2026-01-08T10:00:00Z"",""sightings"":[" &
+         "{""at"":""2026-01-06T10:00:00Z"",""harness"":""claude""," &
+         """session"":""s1""}," &
+         "{""at"":""2026-01-07T10:00:00Z"",""harness"":""codex""," &
+         """session"":""s2""}," &
+         "{""at"":""2026-01-08T10:00:00Z"",""harness"":""opencode""," &
+         """session"":""s3""}]," &
+         """spans"":[{""from"":""2026-01-08T10:00:00Z"",""to"":null}]}," &
+         "{""id"":""" & Synapse.Brain.Personalities.Id_For (Other) &
+         """,""text"":""" & Other & """,""state"":""on_the_way""," &
+         """entered"":"""",""sessions"":1,""days"":1," &
+         """last_shown"":""2026-01-09T10:00:00Z"",""sightings"":[" &
+         "{""at"":""2026-01-09T10:00:00Z"",""harness"":""claude""," &
+         """session"":""s4""}],""spans"":[]}]," &
+         """resets"":[{""at"":""2026-01-05T12:00:00Z"",""to"":null}]}" & LF,
+         "json: " & F.Console.Out_Text);
+      Do_It (F, Args ("show", "--format", "text"));
+      Assert (Has (F.Console.Out_Text, "The seed of 2026-01-05"), "text");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Show_As_Json;
+
+   procedure Show_As_Json_Without_One (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      Do_It (F, Args ("show", "--format", "json"));
+      Assert
+        (F.Console.Out_Text =
+         "{""format"":""synapse-personality/v1""," &
+         """limits"":{""places"":12,""sessions"":3,""days"":3}," &
+         """evict"":""oldest"",""next_to_go"":null," &
+         """seed"":null,""traits"":[],""resets"":[]}" & LF,
+         "nothing yet: " & F.Console.Out_Text);
+      Refused
+        (F, Args ("show", "--format", "text"), "`synapse personality seed`");
+
+      Ada.Directories.Create_Path
+        (Ada.Directories.Containing_Directory (Path_Of (F)));
+      Synapse.Adapters.File_Bytes.Write (Path_Of (F), "broken" & LF);
+      Refused (F, Args ("show", "--format", "json"), "cannot be read");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Show_As_Json_Without_One;
+
    procedure One_Goes_When_It_Is_Full (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
@@ -371,6 +504,23 @@ package body Synapse.Commands.Personality.Tests is
          "the seed is still named: " & F.Console.Out_Text);
       Do_It (F, Args ("log"));
       Assert (Has (F.Console.Out_Text, " left: " & Seed_Words & LF), "log");
+
+      --  The setting of the personality counts, not that of the brain.
+      F.Vars.Set ("SYNAPSE_BRAIN_EVICT", "random");
+      Do_It (F, Args ("show", "--format", "json"));
+      Assert
+        (Has
+           (F.Console.Out_Text,
+            """evict"":""oldest"",""next_to_go"":""" &
+            Synapse.Brain.Personalities.Id_For ("Trait number 1.") & """"),
+         "the one that goes next: " & F.Console.Out_Text);
+      Assert (Has (F.Console.Out_Text, """state"":""left"""), "the seed left");
+      F.Vars.Set ("SYNAPSE_PERSONALITY_EVICT", "random");
+      Do_It (F, Args ("show", "--format", "json"));
+      Assert
+        (Has
+           (F.Console.Out_Text, """evict"":""random"",""next_to_go"":null"),
+         "nobody knows which: " & F.Console.Out_Text);
       Remove (Dir);
    exception
       when others =>
@@ -442,6 +592,12 @@ package body Synapse.Commands.Personality.Tests is
          "Notice takes a text or an id, once for each session");
       Register_Routine
         (T, Show_And_Log'Access, "Show and log have what entered");
+      Register_Routine
+        (T, Show_Lists_Noted'Access, "Show lists what is noted");
+      Register_Routine (T, Show_As_Json'Access, "Show as JSON");
+      Register_Routine
+        (T, Show_As_Json_Without_One'Access,
+         "Show as JSON without a personality");
       Register_Routine
         (T, One_Goes_When_It_Is_Full'Access,
          "One goes when it is full, also the seed");

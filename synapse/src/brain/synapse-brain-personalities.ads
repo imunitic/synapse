@@ -106,6 +106,74 @@ package Synapse.Brain.Personalities is
    --  that does not fit what was there before it does nothing.
    function State_Of (Changes : Change_Vectors.Vector) return Personality;
 
+   --  An episode a trait showed in, and when.
+   type Showing is record
+      Shown   : Unbounded_String;
+      Episode : Unbounded_String;
+   end record;
+
+   --  A list of showings.
+   package Showing_Vectors is new Ada.Containers.Vectors (Positive, Showing);
+
+   --  A time in the personality. To is "" while it lasts.
+   type Span is record
+      From : Unbounded_String;
+      To   : Unbounded_String;
+   end record;
+
+   --  A list of spans.
+   package Span_Vectors is new Ada.Containers.Vectors (Positive, Span);
+
+   --  Where a trait is at the end: in the personality, a candidate, or
+   --  neither.
+   type Standing is (Is_In, On_The_Way, Gone);
+
+   --  What became of one trait over time.
+   type Course is record
+      --  As the last state that had it says. For the seed, Entered is when it
+      --  was planted.
+      What     : Trait;
+      Stands   : Standing := Gone;
+
+      --  Both the oldest first. The showings are also those from before a
+      --  reset, which count no more.
+      Showings : Showing_Vectors.Vector;
+      Spans    : Span_Vectors.Vector;
+   end record;
+
+   --  A list of courses.
+   package Course_Vectors is new Ada.Containers.Vectors (Positive, Course);
+
+   --  How the personality became what it is.
+   type History is record
+      Seed   : Course;
+
+      --  All others: those in the personality in the order of State_Of, the
+      --  candidates in the order of Closest_First, and those that left, the
+      --  last that left first. One that never entered and is no candidate
+      --  is not here.
+      Traits : Course_Vectors.Vector;
+
+      --  Each Reset that came when there was a personality.
+      Resets : Change_Vectors.Vector;
+   end record;
+
+   --  The history that Changes give, the oldest of them first. Empty when
+   --  they give no personality.
+   function History_Of (Changes : Change_Vectors.Vector) return History;
+
+   --  Candidates by how many episodes and days together they still need to
+   --  enter, the fewest first. On a tie it is the one that showed last, then
+   --  the one that is first in Candidates.
+   function Closest_First
+     (Candidates : Trait_Vectors.Vector) return Trait_Vectors.Vector;
+
+   --  The id of the one in P that goes when the next trait enters, or "" when
+   --  there is room or How does not tell it before.
+   function Next_To_Go
+     (P : Personality; How : Adapters.Brain_Settings.Eviction)
+      return Unbounded_String;
+
    --  Why Text cannot be a trait or a seed, or "".
    function Why_No_Trait (Text : String) return String is
      (Fragments.Why_Not (Text, Largest_Trait));

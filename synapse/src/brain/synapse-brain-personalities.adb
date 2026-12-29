@@ -221,6 +221,194 @@ package body Synapse.Brain.Personalities is
    function State_Of (Changes : Change_Vectors.Vector) return Personality is
      (State_After (Changes, Changes.Last_Index));
 
+   function Next_To_Go
+     (P : Personality; How : Adapters.Brain_Settings.Eviction)
+      return Unbounded_String is
+     (if How = Adapters.Brain_Settings.Oldest
+        and then P.Traits.Last_Index >= Most_Traits
+      then P.Traits (Longest_Unseen (P.Traits)).Id
+      else Null_Unbounded_String);
+
+   ---------------------------------------------------------------------------
+   --  The history
+   ---------------------------------------------------------------------------
+
+   function Closest_First
+     (Candidates : Trait_Vectors.Vector) return Trait_Vectors.Vector
+   is
+      --  How many episodes and days T still needs.
+      function Missing (T : Trait) return Natural is
+        (Integer'Max (0, Episodes_To_Enter - Natural (T.Episodes.Length))
+         + Integer'Max (0, Days_To_Enter - Natural (T.Days.Length)));
+
+      function Goes_Before (Left, Right : Trait) return Boolean is
+        (if Missing (Left) /= Missing (Right)
+         then Missing (Left) < Missing (Right)
+         else
+           Experiences.Instant (Left.Last_Shown)
+           > Experiences.Instant (Right.Last_Shown));
+
+      Result : Trait_Vectors.Vector;
+      Place  : Positive;
+   begin
+      --  Generic_Sorting does not keep the order of equal ones.
+      for T of Candidates loop
+         Place := Result.Last_Index + 1;
+         while Place > 1 and then Goes_Before (T, Result (Place - 1)) loop
+            Place := Place - 1;
+         end loop;
+         Result.Insert (Place, T);
+      end loop;
+      return Result;
+   end Closest_First;
+
+   function History_Of (Changes : Change_Vectors.Vector) return History is
+      State   : Personality;
+      Courses : Course_Vectors.Vector;
+      Result  : History;
+
+      --  The position of the course of Id, or 0.
+      function Course_At (Id : Unbounded_String) return Natural is
+      begin
+         for I in 1 .. Courses.Last_Index loop
+            if Courses (I).What.Id = Id then
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end Course_At;
+
+      --  Brings the course of T up to T. It begins when there is none.
+      procedure Keep (T : Trait) is
+         Place : constant Natural := Course_At (T.Id);
+      begin
+         if Place = 0 then
+            Courses.Append (Course'(What => T, others => <>));
+         else
+            Courses (Place).What := T;
+         end if;
+      end Keep;
+
+      function Is_Open (C : Course) return Boolean is
+        (not C.Spans.Is_Empty and then C.Spans.Last_Element.To = "");
+
+      --  Adds that a trait showed as C says, when State took it.
+      procedure Add_Showing (C : Change) is
+         Known : constant Trait_Vectors.Vector :=
+           Trait_Vectors."&" (State.Traits, State.Candidates);
+         Place : constant Natural := Position (Known, C.Id);
+      begin
+         if Place > 0 then
+            Keep (Known (Place));
+            Courses (Course_At (C.Id)).Showings.Append
+              (Showing'(Shown => C.Shown, Episode => C.Episode));
+         end if;
+      end Add_Showing;
+
+      --  Ends and begins spans at At_Time, so that those that are open are
+      --  those of the traits of State.
+      procedure Follow_State (At_Time : Unbounded_String) is
+      begin
+         for T of State.Traits loop
+            Keep (T);
+         end loop;
+         for T of State.Candidates loop
+            Keep (T);
+         end loop;
+         for C of Courses loop
+            if Position (State.Traits, C.What.Id) > 0 then
+               if not Is_Open (C) then
+                  C.Spans.Append (Span'(From => At_Time, others => <>));
+               end if;
+            elsif Is_Open (C) then
+               C.Spans (C.Spans.Last_Index).To := At_Time;
+            end if;
+         end loop;
+      end Follow_State;
+
+      --  Moves the course of Id from Courses to where it belongs in Result.
+      procedure Take (Id : Unbounded_String; Stands : Standing) is
+         Place : constant Natural := Course_At (Id);
+      begin
+         if Place > 0 then
+            Courses (Place).Stands := Stands;
+            Result.Traits.Append (Courses (Place));
+            Courses.Delete (Place);
+         end if;
+      end Take;
+
+      --  Moves the course of the seed from Courses to Result.
+      procedure Take_Seed is
+         Planted : Change;
+         Place   : Natural;
+      begin
+         for C of Changes loop
+            if C.Kind = Seeded and then C.Text = State.Seed then
+               Planted := C;
+            end if;
+         end loop;
+         Place := Course_At (Planted.Id);
+         Result.Seed := Courses (Place);
+         Courses.Delete (Place);
+         Result.Seed.What.Is_Seed := True;
+         Result.Seed.What.Entered := Planted.At_Time;
+         Result.Seed.Stands :=
+           (if Position (State.Traits, Planted.Id) > 0 then Is_In
+            elsif Position (State.Candidates, Planted.Id) > 0 then On_The_Way
+            else Gone);
+      end Take_Seed;
+
+      --  Moves the courses of those that left from Courses to Result.
+      procedure Take_Gone is
+         First : constant Positive := Result.Traits.Last_Index + 1;
+         Place : Positive;
+
+         function Left_At (C : Course) return Long_Long_Integer is
+           (Experiences.Instant (C.Spans.Last_Element.To));
+      begin
+         for C of Courses loop
+            if not C.Spans.Is_Empty then
+               Place := Result.Traits.Last_Index + 1;
+               while Place > First
+                 and then Left_At (C) > Left_At (Result.Traits (Place - 1))
+               loop
+                  Place := Place - 1;
+               end loop;
+               Result.Traits.Insert (Place, C);
+            end if;
+         end loop;
+      end Take_Gone;
+   begin
+      for I in 1 .. Changes.Last_Index loop
+         if Changes (I).Kind = Reset and then State.Seed /= "" then
+            Result.Resets.Append (Changes (I));
+         end if;
+         if Changes (I).Kind in Seeded | Reset then
+            State := State_After (Changes, I);
+         elsif State.Seed /= "" then
+            Apply (State, Changes (I));
+         end if;
+         if Changes (I).Kind = Noticed then
+            Add_Showing (Changes (I));
+         else
+            Follow_State (Changes (I).At_Time);
+         end if;
+      end loop;
+
+      if State.Seed = "" then
+         return (others => <>);
+      end if;
+      Take_Seed;
+      for T of State.Traits loop
+         Take (T.Id, Is_In);
+      end loop;
+      for T of Closest_First (State.Candidates) loop
+         Take (T.Id, On_The_Way);
+      end loop;
+      Take_Gone;
+      return Result;
+   end History_Of;
+
    ---------------------------------------------------------------------------
    --  Noticing
    ---------------------------------------------------------------------------
@@ -258,11 +446,12 @@ package body Synapse.Brain.Personalities is
             declare
                --  A copy, since Add changes the list it is in.
                Goes : constant Unbounded_String :=
-                 State.Traits
-                   (if How = Adapters.Brain_Settings.Oldest
-                    then Longest_Unseen (State.Traits)
-                    else Natural (Changes.Length) mod Most_Traits + 1)
-                   .Id;
+                 (if How = Adapters.Brain_Settings.Oldest
+                  then Next_To_Go (State, How)
+                  else
+                    State.Traits
+                      (Natural (Changes.Length) mod Most_Traits + 1)
+                      .Id);
             begin
                Add
                  ((Kind    => Left,
