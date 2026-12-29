@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BrainCanvas } from '../components/BrainCanvas.tsx'
 import { BrainDay } from '../components/BrainDay.tsx'
+import { BrainEntryIcon } from '../components/BrainEntryIcon.tsx'
 import { BrainLitCard } from '../components/BrainLitCard.tsx'
 import { BrainOff } from '../components/BrainOff.tsx'
 import { BrainSourceCard } from '../components/BrainSourceCard.tsx'
@@ -148,34 +149,47 @@ function LegendMark({
   )
 }
 
+// Keeps the place of an icon, so that all words of the legend stand below each other.
+function NoIcon() {
+  return <span className="brain-mark" aria-hidden="true" />
+}
+
 function Legend() {
   return (
     <section className="card" aria-label="What the light means">
       <h2 className="card-title">What the light means</h2>
       <ul className="brain-legend">
         <li>
-          <LegendMark kind="came-up" /> Came up
+          <LegendMark kind="came-up" />
+          <NoIcon /> Came up
         </li>
         <li>
-          <LegendMark kind="used" /> Used
+          <LegendMark kind="used" />
+          <NoIcon /> Used
         </li>
         <li>
-          <LegendMark kind="stopped" /> Stopped a command
+          <LegendMark kind="stopped" />
+          <NoIcon /> Stopped a command
         </li>
         <li>
-          <LegendMark kind="pinned" /> Pinned
+          <LegendMark kind="pinned" />
+          <BrainEntryIcon icon="pinned" /> Pinned
         </li>
         <li>
-          <LegendMark kind="round" /> Lesson
+          <LegendMark kind="round" />
+          <BrainEntryIcon icon="fragment" /> Lesson
         </li>
         <li>
-          <LegendMark kind="triangle" /> Intention
+          <LegendMark kind="triangle" />
+          <BrainEntryIcon icon="intention" /> Intention
         </li>
         <li>
-          <LegendMark kind="diamond" /> Experience
+          <LegendMark kind="diamond" />
+          <BrainEntryIcon icon="experience" /> Experience
         </li>
         <li>
-          <LegendMark kind="root" /> Session or note
+          <LegendMark kind="root" />
+          <NoIcon /> Session or note
         </li>
       </ul>
     </section>

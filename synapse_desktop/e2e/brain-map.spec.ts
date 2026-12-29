@@ -126,6 +126,36 @@ test('the button in the panel opens one tab with the map', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Brain', exact: true })).toHaveCount(1)
 })
 
+test('the legend shows the icons of the list next to the shapes', async ({ page }) => {
+  learn(DEPLOY, 'deploy script')
+  await openMap(page)
+  const legend = showingPage(page).getByRole('region', { name: 'What the light means' })
+  const lines = legend.getByRole('listitem')
+  await expect(lines).toHaveText([
+    'Came up',
+    'Used',
+    'Stopped a command',
+    'Pinned',
+    'Lesson',
+    'Intention',
+    'Experience',
+    'Session or note',
+  ])
+
+  const icons = {
+    Pinned: 'pinned',
+    Lesson: 'fragment',
+    Intention: 'intention',
+    Experience: 'experience',
+  }
+  for (const [word, icon] of Object.entries(icons)) {
+    const row = lines.filter({ hasText: word })
+    await expect(row.locator('.brain-legend-mark')).toHaveCount(1)
+    await expect(row.locator('.brain-mark')).toHaveAttribute('data-icon', icon)
+  }
+  await expect(legend.locator('[data-icon]')).toHaveCount(4)
+})
+
 test('a click on a line of the list marks the entry and opens no tab', async ({ page }) => {
   learn(DEPLOY, 'deploy script')
   await openMap(page)

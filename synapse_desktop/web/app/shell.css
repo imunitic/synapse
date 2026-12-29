@@ -5200,8 +5200,9 @@ a.attention-link:hover {
   }
 }
 
+/* The icon of an entry stands under the folder icon of its topic. */
 .brain-entry {
-  padding-left: 22px;
+  padding-left: 28px;
 }
 
 .brain-item .tree-name {
@@ -5226,6 +5227,7 @@ a.attention-link:hover {
 .brain-mark {
   flex: none;
   display: flex;
+  width: 15px;
 }
 
 /* The map: as wide as there is room, with the sides of `MAP`, and low enough that the day below it is
@@ -5369,6 +5371,10 @@ a.attention-link:hover {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.brain-legend .brain-mark {
+  color: var(--muted);
 }
 
 .brain-legend-mark {

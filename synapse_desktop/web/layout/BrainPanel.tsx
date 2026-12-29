@@ -1,11 +1,13 @@
 // The side panel of the brain.
 
 import { useEffect, useRef, useState, type Dispatch, type Ref } from 'react'
+import { BrainEntryIcon } from '../components/BrainEntryIcon.tsx'
 import { BrainOff } from '../components/BrainOff.tsx'
-import { ChevronIcon, MapIcon, SettingsIcon } from '../components/icons.tsx'
+import { ChevronIcon, FolderIcon, GlobeIcon, MapIcon, SettingsIcon } from '../components/icons.tsx'
 import {
   addressOf,
   entryAt,
+  iconOf,
   lineOf,
   readOpenTopics,
   tabTitleOf,
@@ -38,25 +40,6 @@ function markLabelOf(entry: BrainEntry): string {
   return entry.pinned ? 'Pinned fragment' : 'Fragment'
 }
 
-function MarkShape({ type }: { type: BrainEntry['type'] }) {
-  if (type === 'experience') return <path d="M7 3l4 4-4 4-4-4z" />
-  if (type === 'intention') return <path d="M7 3l4 7.5H3z" />
-  return <circle cx="7" cy="7" r="3" />
-}
-
-// Round for a fragment, a triangle for an intention, a diamond for an experience, and a ring around
-// a pinned one.
-function Mark({ entry }: { entry: BrainEntry }) {
-  return (
-    <span className="brain-mark" role="img" aria-label={markLabelOf(entry)}>
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
-        <MarkShape type={entry.type} />
-        {entry.pinned && <circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" />}
-      </svg>
-    </span>
-  )
-}
-
 function Stopped({ glow }: { glow: GlowKind | undefined }) {
   return glow === 'stopped' ? <span className="brain-stopped">stopped a command</span> : null
 }
@@ -84,7 +67,7 @@ function EntryLine({
       aria-current={active ? 'true' : undefined}
       onClick={onOpen}
     >
-      <Mark entry={entry} />
+      <BrainEntryIcon icon={iconOf(entry)} label={markLabelOf(entry)} />
       <span className="tree-name">{line}</span>
       <Stopped glow={glow} />
     </button>
@@ -204,6 +187,7 @@ export function BrainPanel({ state, dispatch }: { state: ShellState; dispatch: D
                     onClick={() => toggle(topic.topic)}
                   >
                     <ChevronIcon open={unfolded} />
+                    {topic.topic === '' ? <GlobeIcon /> : <FolderIcon open={unfolded} />}
                     <span className="tree-name">{topic.label}</span>
                     <Stopped glow={glow} />
                     <span className="brain-count">{topic.entries.length}</span>

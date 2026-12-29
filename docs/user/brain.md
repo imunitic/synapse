@@ -12,13 +12,13 @@ While the list shows, the line that was used glows too. One that stopped a comma
 
 ## Browse and search the list
 
-The side panel lists what the brain holds by topic, with the largest topic first. Click a topic to open or shut it; the app remembers which ones are open. What has no topic is under "everywhere".
+The side panel lists what the brain holds by topic, with the largest topic first. Click a topic to open or shut it; the app remembers which ones are open. What has no topic is under "everywhere". A topic has a folder in front of its name, and "everywhere" has a globe.
 
 Three kinds of entries are in the list:
 
-- A fragment, with a round mark, is one piece of knowledge. A ring around the mark means that it is pinned.
-- An [intention](../cli/synapse-brain.md#intentions), with a triangle, is something still to be done. Its line shows what it is about.
-- An experience, with a diamond, is what happened in a session. Its line shows what it is about. "Where it stands" says how far the work on the topic is; its tab always shows what was written last.
+- A fragment, with a light bulb, is one piece of knowledge. A pinned fragment has a pin instead.
+- An [intention](../cli/synapse-brain.md#intentions), with a circle and a check mark in it, is something still to be done. Its line shows what it is about.
+- An experience, with a clock and an arrow back, is what happened in a session. Its line shows what it is about. "Where it stands", with a flag, says how far the work on the topic is; its tab always shows what was written last.
 
 In a topic, "Where it stands" comes first, then the pinned fragments, then the other fragments with the last used first, then the intentions with the one made last first, and then the other experiences with the newest first.
 
@@ -55,6 +55,8 @@ Entries keep their places as far as they can, so you can learn where things are.
 Click a session or a note to see everything that was learned there: the map marks its entries, and the card beside the map lists them. Choose one in the card to mark it. For a note, "Open the note" opens it.
 
 ### What the light means
+
+The card "What the light means" shows the icons of the list next to the shapes of the map.
 
 An entry that comes up glows with its thread, and what it is linked to glows faintly. One that is used or new also flashes, and one that stopped a command glows red. An intention that is done moves down into the experience it became, or fades when it left none. The glow fades within an hour, so the map also shows what was in use lately.
 
