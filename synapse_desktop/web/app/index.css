@@ -66,8 +66,11 @@
   --brain-5: #2dd4bf;
   --brain-6: #f472b6;
   --brain-7: #a1a1aa;
-  --brain-light: #fde68a;
-  --brain-flash: #fffbeb;
+  --brain-root: var(--text);
+  --brain-flash: #ffffff;
+  /* The ring around what has light, and how strong the points without light are. */
+  --brain-ring: #fef3c7;
+  --brain-unlit: 0.75;
   --font: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: dark;
@@ -135,8 +138,9 @@
   --brain-5: #0f766e;
   --brain-6: #be185d;
   --brain-7: #52525b;
-  --brain-light: #d97706;
-  --brain-flash: #f59e0b;
+  --brain-root: #71717a;
+  --brain-ring: var(--main);
+  --brain-unlit: 0.45;
   color-scheme: light;
 }
 

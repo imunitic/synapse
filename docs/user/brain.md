@@ -56,7 +56,7 @@ Click a session or a note to see everything that was learned there: the map mark
 
 ### What the light means
 
-An entry that comes up glows with its thread, and what it is linked to glows faintly. One that is used or new also flashes, and one that stopped a command glows red. An intention that is done moves down into the experience it became, or fades when it left none. The glow fades within an hour, so the map also shows what was in use lately.
+An entry that comes up glows with its thread, and what it is linked to glows faintly. The light has the colour of the topic, and what has no light is paler. One that is used or new also flashes, and one that stopped a command glows red. An intention that is done moves down into the experience it became, or fades when it left none. The glow fades within an hour, so the map also shows what was in use lately.
 
 A search in the brain sends a light down through the layers. The column of a topic lights up among the experiences when "Where it stands" is written. While the brain sleeps, the map is dim for a few seconds and the light rises, because sleep makes lessons out of what happened. If your system asks for less motion, no light moves, pulses or flashes.
 
