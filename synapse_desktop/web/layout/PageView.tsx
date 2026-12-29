@@ -16,6 +16,7 @@ import { HomePage } from '../pages/HomePage.tsx'
 import { NewNotePage } from '../pages/NewNotePage.tsx'
 import { NotePage } from '../pages/NotePage.tsx'
 import { RunStartingPage } from '../pages/RunStartingPage.tsx'
+import { PersonalityPage } from '../pages/PersonalityPage.tsx'
 import { PipelinePage } from '../pages/PipelinePage.tsx'
 import { NewSchemaPage, SchemaPage } from '../pages/SchemaPage.tsx'
 import { NewViewPage, ViewPage } from '../pages/ViewPage.tsx'
@@ -260,6 +261,8 @@ export function PageView({
       return <DocsPage path={page.path} heading={page.heading} onOpen={onOpen} />
     case 'brain-map':
       return <BrainMapPage marked={brainMarked} onMark={onMarkBrainEntry} onOpen={onOpen} />
+    case 'personality':
+      return <PersonalityPage onOpen={onOpen} />
     // The terminals are kept by the shell, which does not unmount them.
     case 'terminals':
       return null

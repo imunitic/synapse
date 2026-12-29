@@ -92,6 +92,42 @@ export const NoteIcon = () => (
   </Icon>
 )
 
+// A globe: what holds everywhere.
+export const GlobeIcon = () => (
+  <Icon size={15}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+  </Icon>
+)
+
+// A flag: where a topic stands.
+export const FlagIcon = () => (
+  <Icon size={15}>
+    <path d="M5 21V4h13l-3 4.5 3 4.5H5" />
+  </Icon>
+)
+
+// A light bulb: something that was learned.
+export const BulbIcon = () => (
+  <Icon size={15}>
+    <path d="M9 15.5a6 6 0 1 1 6 0V18H9zM10 21h4" />
+  </Icon>
+)
+
+// A pin: something that is pinned.
+export const PinIcon = () => (
+  <Icon size={15}>
+    <path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v7" />
+  </Icon>
+)
+
+// A clock with an arrow back: something that happened.
+export const HistoryIcon = () => (
+  <Icon size={15}>
+    <path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5M12 8v4l3 2" />
+  </Icon>
+)
+
 // A book: the vault.
 export const VaultIcon = () => (
   <Icon>
@@ -112,6 +148,14 @@ export const BrainIcon = () => (
 export const MapIcon = () => (
   <Icon>
     <path d="M9 5l-5 2v12l5-2 6 2 5-2V5l-5 2zM9 5v12M15 7v12" />
+  </Icon>
+)
+
+// A face: the personality of the brain.
+export const PersonalityIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M9 9.5v1M15 9.5v1M8.5 14a4.2 4.2 0 0 0 7 0" />
   </Icon>
 )
 
@@ -229,8 +273,8 @@ export const CloseIcon = () => (
 )
 
 // A check in a circle: outlined for what can be marked, filled for what is.
-export const CheckCircleIcon = () => (
-  <Icon size={16}>
+export const CheckCircleIcon = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
     <circle cx="12" cy="12" r="9" />
     <path d="M8 12.5l2.7 2.7L16 9.5" />
   </Icon>
