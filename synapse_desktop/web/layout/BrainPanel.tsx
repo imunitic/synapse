@@ -3,7 +3,14 @@
 import { useEffect, useRef, useState, type Dispatch, type Ref } from 'react'
 import { BrainEntryIcon } from '../components/BrainEntryIcon.tsx'
 import { BrainOff } from '../components/BrainOff.tsx'
-import { ChevronIcon, FolderIcon, GlobeIcon, MapIcon, SettingsIcon } from '../components/icons.tsx'
+import {
+  ChevronIcon,
+  FolderIcon,
+  GlobeIcon,
+  MapIcon,
+  PersonalityIcon,
+  SettingsIcon,
+} from '../components/icons.tsx'
 import {
   addressOf,
   entryAt,
@@ -132,6 +139,14 @@ export function BrainPanel({ state, dispatch }: { state: ShellState; dispatch: D
             onClick={() => dispatch({ type: 'openPage', page: { kind: 'brain-map' } })}
           >
             <MapIcon />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Open the personality"
+            title="Open the personality"
+            onClick={() => dispatch({ type: 'openPage', page: { kind: 'personality' } })}
+          >
+            <PersonalityIcon />
           </button>
           <button
             className="icon-button"

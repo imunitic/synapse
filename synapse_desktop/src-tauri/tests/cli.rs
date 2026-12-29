@@ -529,6 +529,32 @@ fn the_five_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
 }
 
 #[test]
+fn personality_may_be_shown_as_json_and_nothing_else_of_it() {
+    let form = ["personality", "show", "--format", "json"];
+    allowed(Synapse, &form);
+    let others: [&[&str]; 10] = [
+        &["personality"],
+        &["personality", "show"],
+        &["personality", "show", "--format", "text"],
+        &["personality", "show", "--format", "json", "x"],
+        &["personality", "seed", "x"],
+        &["personality", "seed"],
+        &["personality", "notice", "x", "--session", "claude:s1"],
+        &["personality", "log"],
+        &["personality", "reset"],
+        &["personality", "--help"],
+    ];
+    for other in others {
+        refuses(
+            Synapse,
+            other,
+            "personality takes only show with --format json",
+        );
+    }
+    refuses(SynapsePipeline, &form, "not allowed");
+}
+
+#[test]
 fn the_four_schema_forms_the_app_needs_are_allowed_each_with_json_and_nothing_else() {
     let refusal = "schema takes list, show <id>, check - or new <kind>, each with --json";
     for list in [

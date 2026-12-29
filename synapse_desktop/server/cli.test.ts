@@ -264,6 +264,28 @@ describe('refuseCli', () => {
     )
   })
 
+  it('allows personality to be shown as JSON, and nothing else of it', () => {
+    const form = ['personality', 'show', '--format', 'json']
+    expect(refuseCli('synapse', form)).toBeNull()
+    for (const rest of [
+      [],
+      ['show'],
+      ['show', '--format', 'text'],
+      ['show', '--format', 'json', 'x'],
+      ['seed', 'x'],
+      ['seed'],
+      ['notice', 'x', '--session', 'claude:s1'],
+      ['log'],
+      ['reset'],
+      ['--help'],
+    ]) {
+      expect(refuseCli('synapse', ['personality', ...rest]), rest.join(' ')).toBe(
+        'personality takes only show with --format json',
+      )
+    }
+    expect(refuseCli('synapse-pipeline', form)).toMatch(/not allowed/)
+  })
+
   it('allows the four schema forms the app needs, each with --json, and nothing else', () => {
     const refusal = 'schema takes list, show <id>, check - or new <kind>, each with --json'
     for (const args of [

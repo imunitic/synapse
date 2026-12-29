@@ -33,7 +33,8 @@ export function BrainProvider({
   listShown,
   children,
 }: {
-  // Whether the panel of the brain or the tab of an entry or of the map shows.
+  // Whether the panel of the brain or the tab of an entry, of the map or of the personality
+  // shows.
   listShown: boolean
   children: ReactNode
 }) {

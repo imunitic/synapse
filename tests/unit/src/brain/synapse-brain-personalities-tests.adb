@@ -436,6 +436,251 @@ package body Synapse.Brain.Personalities.Tests is
    end Nothing_Without_A_Seed;
 
    ---------------------------------------------------------------------------
+   --  The history
+   ---------------------------------------------------------------------------
+
+   --  A time in the personality, from noon to noon. It lasts when To is 0.
+   function Days (From : Positive; To : Natural := 0) return Span is
+     (From => +Noon (From),
+      To   => (if To = 0 then Null_Unbounded_String else +Noon (To)));
+
+   procedure Check_Spans
+     (C : Course; Expected : Span_Vectors.Vector; What : String)
+   is
+      use type Span_Vectors.Vector;
+   begin
+      Assert (C.Spans = Expected, "the spans of " & What);
+   end Check_Spans;
+
+   --  The place of the course of Text in H, which has to be there.
+   function Place_Of (H : History; Text : String) return Positive is
+   begin
+      for I in 1 .. H.Traits.Last_Index loop
+         if H.Traits (I).What.Text = Text then
+            return I;
+         end if;
+      end loop;
+      Assert (False, "has a course: " & Text);
+      return 1;
+   end Place_Of;
+
+   function Has_Course (H : History; Text : String) return Boolean is
+     (for some C of H.Traits => C.What.Text = Text);
+
+   procedure History_Of_A_Seed (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      H : constant History := History_Of (Seeded_Only);
+   begin
+      Assert (H.Seed.What.Text = Seed_Text, "its text");
+      Assert (H.Seed.What.Is_Seed, "is the seed");
+      Assert (H.Seed.What.Entered = Noon (1), "when it was planted");
+      Assert (H.Seed.Stands = Is_In, "is in");
+      Assert (H.Seed.Showings.Is_Empty, "has not shown");
+      Check_Spans (H.Seed, [Days (1)], "the seed");
+      Assert (H.Traits.Is_Empty, "no traits");
+      Assert (H.Resets.Is_Empty, "no resets");
+   end History_Of_A_Seed;
+
+   procedure History_Of_A_Trait (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Showing_Vectors.Vector;
+      Changes : Change_Vectors.Vector := Seeded_Only;
+      H       : History;
+   begin
+      Let_Enter (Changes, A_Trait, 2);
+      See (Changes, A_Trait, 6, 4);
+      H := History_Of (Changes);
+      Assert (H.Traits.Last_Index = 1, "one trait beside the seed");
+      Assert (H.Traits (1).Stands = Is_In, "is in");
+      Assert (H.Traits (1).What = State_Of (Changes).Traits (1), "as it is");
+      Assert
+        (H.Traits (1).Showings
+         = [(+Noon (2), Episode (1)),
+            (+Noon (3), Episode (2)),
+            (+Noon (4), Episode (3)),
+            (+Noon (6), Episode (4))],
+         "its showings, before and after it entered");
+      Check_Spans (H.Traits (1), [Days (4)], "the trait");
+   end History_Of_A_Trait;
+
+   procedure History_Of_One_That_Comes_Back (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changes : Change_Vectors.Vector := Full;
+      Added   : Change_Vectors.Vector;
+      H       : History;
+   begin
+      Added := Seen (Changes, "", 14, 9, Id => Id_For (Seed_Text));
+      Assert (Added.Last_Index = 1, "the seed is noticed");
+      Let_Enter (Changes, A_Trait, 15);
+      H := History_Of (Changes);
+      Assert (H.Traits.Last_Index = Most_Traits, "one more than are in");
+      Assert (H.Traits (Most_Traits).What.Text = "Trait 1", "it is last");
+      Assert (H.Traits (Most_Traits).Stands = Gone, "it left");
+      Check_Spans (H.Traits (Most_Traits), [Days (3, 17)], "one that left");
+
+      Let_Enter (Changes, "Trait 1", 20);
+      H := History_Of (Changes);
+      Assert (H.Traits (1).What.Text = "Trait 1", "it is the newest");
+      Assert (H.Traits (1).Stands = Is_In, "it is in again");
+      Assert (H.Traits (1).What.Entered = Noon (22), "since it came back");
+      Assert (H.Traits (1).Showings.Last_Index = 6, "all its showings");
+      Check_Spans
+        (H.Traits (1), [Days (3, 17), Days (22)], "one that came back");
+   end History_Of_One_That_Comes_Back;
+
+   procedure History_When_The_Seed_Goes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changes : Change_Vectors.Vector := Full;
+      H       : History;
+   begin
+      Let_Enter (Changes, A_Trait, 20);
+      H := History_Of (Changes);
+      Assert (H.Seed.What.Text = Seed_Text, "it is kept");
+      Assert (H.Seed.Stands = Gone, "it left");
+      Check_Spans (H.Seed, [Days (1, 22)], "the seed");
+      Assert (not Has_Course (H, Seed_Text), "it is not among the traits");
+
+      See (Changes, Seed_Text, 23, 9);
+      H := History_Of (Changes);
+      Assert (H.Seed.Stands = On_The_Way, "it is noticed again");
+      Assert (H.Seed.What.Is_Seed, "and is still the seed");
+      Assert (H.Seed.What.Entered = Noon (1), "planted on the first day");
+      Assert (not Has_Course (H, Seed_Text), "nor is it now");
+   end History_When_The_Seed_Goes;
+
+   procedure History_With_A_Reset_To_The_Seed (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changes : Change_Vectors.Vector := Seeded_Only;
+      H       : History;
+   begin
+      Let_Enter (Changes, A_Trait, 2);
+      Reset_It (Changes, 6, "");
+      H := History_Of (Changes);
+      Check_Spans (H.Seed, [Days (1)], "the seed goes on");
+      Assert (H.Seed.What.Entered = Noon (1), "when it was planted");
+      Assert (H.Traits.Last_Index = 1, "one trait");
+      Assert (H.Traits (1).Stands = Gone, "it is gone");
+      Check_Spans (H.Traits (1), [Days (4, 6)], "the trait ends");
+      Assert (H.Resets.Last_Index = 1, "one reset");
+      Assert (H.Resets (1) = Changes.Last_Element, "as it was written");
+   end History_With_A_Reset_To_The_Seed;
+
+   procedure History_With_A_Reset_To_A_Date (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changes : Change_Vectors.Vector := Seeded_Only;
+      H       : History;
+   begin
+      Let_Enter (Changes, A_Trait, 2);
+      Reset_It (Changes, 6, "");
+      See (Changes, A_Trait, 7, 4);
+      Reset_It (Changes, 8, "2026-12-05");
+      H := History_Of (Changes);
+      Assert (H.Traits (1).Stands = Is_In, "it is back");
+      Assert (H.Traits (1).What.Entered = Noon (4), "since it first entered");
+      Assert
+        (H.Traits (1).What.Episodes.Last_Index = 3, "with its old episodes");
+      Assert
+        (H.Traits (1).Showings.Last_Index = 4,
+         "the one between the resets is still a showing");
+      Check_Spans (H.Traits (1), [Days (4, 6), Days (8)], "the trait");
+      Check_Spans (H.Seed, [Days (1)], "the seed goes on");
+      Assert (H.Resets.Last_Index = 2, "two resets");
+   end History_With_A_Reset_To_A_Date;
+
+   procedure History_Without_Lost_Candidates (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changes : Change_Vectors.Vector := Seeded_Only;
+   begin
+      See (Changes, A_Trait, 2, 1);
+      Assert (Has_Course (History_Of (Changes), A_Trait), "on its way");
+      Reset_It (Changes, 3, "");
+      Assert (History_Of (Changes).Traits.Is_Empty, "dropped by a reset");
+
+      See (Changes, "Candidate 0", 4, 1);
+      for I in 1 .. Most_Candidates loop
+         See (Changes, "Candidate" & I'Image, 5, 1);
+      end loop;
+      Assert
+        (not Has_Course (History_Of (Changes), "Candidate 0"), "pushed out");
+      Assert
+        (History_Of (Changes).Traits.Last_Index = Most_Candidates,
+         "the others are there");
+   end History_Without_Lost_Candidates;
+
+   procedure History_In_Order (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changes : Change_Vectors.Vector := Seeded_Only;
+      H       : History;
+
+      procedure Check (Place : Positive; Text : String; Stands : Standing) is
+      begin
+         Assert (Place_Of (H, Text) = Place, Text & " is at" & Place'Image);
+         Assert (H.Traits (Place).Stands = Stands, "where it is: " & Text);
+      end Check;
+   begin
+      Let_Enter (Changes, "Left first", 2);
+      Reset_It (Changes, 5, "");
+      Let_Enter (Changes, "Left last", 6);
+      Reset_It (Changes, 9, "");
+      Let_Enter (Changes, "In first", 10);
+      Let_Enter (Changes, "In last", 11);
+
+      --  Two episodes on two days, two on one day, and three with only one.
+      See (Changes, "Closest", 14, 1);
+      See (Changes, "Closest", 15, 2);
+      See (Changes, "Next", 14, 1);
+      See (Changes, "Next", 14, 2);
+      See (Changes, "Shown early", 14, 1);
+      See (Changes, "Shown late", 16, 1);
+      See (Changes, "Noted later", 14, 1);
+
+      H := History_Of (Changes);
+      Assert (H.Traits.Last_Index = 9, "nine courses");
+      Check (1, "In last", Is_In);
+      Check (2, "In first", Is_In);
+      Check (3, "Closest", On_The_Way);
+      Check (4, "Next", On_The_Way);
+      Check (5, "Shown late", On_The_Way);
+      Check (6, "Noted later", On_The_Way);
+      Check (7, "Shown early", On_The_Way);
+      Check (8, "Left last", Gone);
+      Check (9, "Left first", Gone);
+   end History_In_Order;
+
+   procedure History_And_Next_To_Go (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      State : Personality := State_Of (Full);
+   begin
+      Assert
+        (Next_To_Go (State, Adapters.Brain_Settings.Oldest)
+         = Id_For (Seed_Text),
+         "the seed has not shown for the longest");
+      Assert
+        (Next_To_Go (State, Adapters.Brain_Settings.Random) = "",
+         "random does not tell");
+      State.Traits.Delete_First;
+      Assert
+        (Next_To_Go (State, Adapters.Brain_Settings.Oldest) = "",
+         "there is room");
+   end History_And_Next_To_Go;
+
+   procedure History_Of_Nothing (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changes : Change_Vectors.Vector;
+   begin
+      Assert (History_Of (Changes) = (others => <>), "no changes");
+      Reset_It (Changes, 1, "");
+      Assert (History_Of (Changes) = (others => <>), "only a reset");
+
+      Changes := Seeded_Only;
+      Let_Enter (Changes, A_Trait, 2);
+      Reset_It (Changes, 6, "2026-11-30");
+      Assert
+        (History_Of (Changes) = (others => <>),
+         "after a reset to a day without one");
+   end History_Of_Nothing;
+
+   ---------------------------------------------------------------------------
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -487,6 +732,36 @@ package body Synapse.Brain.Personalities.Tests is
          "A secret, an empty and a long text are refused");
       Register_Routine
         (T, Nothing_Without_A_Seed'Access, "Nothing happens without a seed");
+      Register_Routine
+        (T, History_Of_A_Seed'Access,
+         "History: a seed alone");
+      Register_Routine
+        (T, History_Of_A_Trait'Access,
+         "History: a trait that enters");
+      Register_Routine
+        (T, History_Of_One_That_Comes_Back'Access,
+         "History: one that leaves and enters again");
+      Register_Routine
+        (T, History_When_The_Seed_Goes'Access,
+         "History: the seed leaves");
+      Register_Routine
+        (T, History_With_A_Reset_To_The_Seed'Access,
+         "History: a reset to the seed");
+      Register_Routine
+        (T, History_With_A_Reset_To_A_Date'Access,
+         "History: a reset to a date");
+      Register_Routine
+        (T, History_Without_Lost_Candidates'Access,
+         "History: a candidate that is lost has no course");
+      Register_Routine
+        (T, History_In_Order'Access,
+         "History: the order of the traits");
+      Register_Routine
+        (T, History_And_Next_To_Go'Access,
+         "History: the one that goes next");
+      Register_Routine
+        (T, History_Of_Nothing'Access,
+         "History: no personality");
    end Register_Tests;
 
 end Synapse.Brain.Personalities.Tests;

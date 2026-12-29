@@ -320,7 +320,7 @@ usage: synapse personality seed "<prompt>"
        synapse personality seed --file <path>
        synapse personality seed                 (the prompt on standard input)
        synapse personality notice "<trait>" --session <harness>:<id>
-       synapse personality show
+       synapse personality show [--format json|text]
        synapse personality log
        synapse personality reset [--to <date>]
 
@@ -331,7 +331,9 @@ usage: synapse personality seed "<prompt>"
          200 bytes on how it shows, or with the id of a trait that is there or
          noted, and prints its id. A trait enters when it has shown in three
          sessions on three days. The harness is claude, codex or opencode
-  show   the seed and the traits, the newest first
+  show   the seed and the traits, the newest first, then those that are noted,
+         the closest to entering first. json also has the traits that left, every
+         session a trait showed in and every reset
   log    what changed, when and from which sessions, the oldest first
   reset  goes back to the seed, or to how it was at the end of a day, such as
          2026-01-31. Nothing is deleted from the log

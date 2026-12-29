@@ -37,6 +37,7 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "callers",
             "config",
             "index",
+            "personality",
             "projects",
             "schema",
             "vault-check",
@@ -421,6 +422,16 @@ fn refuse_brain(args: &[String]) -> Option<String> {
     }
 }
 
+/// `personality show --format json` and nothing else of `synapse personality`: the app only looks.
+fn refuse_personality(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if words == ["personality", "show", "--format", "json"] {
+        None
+    } else {
+        Some("personality takes only show with --format json".to_string())
+    }
+}
+
 /// The reason the call is refused, or none when it may run.
 pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     let Some(subcommand) = args.first() else {
@@ -449,6 +460,7 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     }
     match subcommand.as_str() {
         "brain" => refuse_brain(args),
+        "personality" => refuse_personality(args),
         "projects" => refuse_projects(args),
         "schema" => refuse_schema(args),
         "index" | "callers" => refuse_index(args),

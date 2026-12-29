@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { resetSettings, worldAt, type World } from './world.ts'
@@ -68,6 +68,28 @@ export function resetWorldSettings(): void {
 // Takes away all that the brain of the world holds.
 export function emptyBrain(): void {
   rmSync(join(world().work, 'brain'), { recursive: true, force: true })
+}
+
+// Where the personality of the world is kept.
+export function personalityFile(): string {
+  return join(world().work, 'brain', 'personality.jsonl')
+}
+
+// A line of the personality, as `synapse personality` writes it. What is left out is empty.
+export interface PersonalityChange {
+  kind: 'seeded' | 'noticed' | 'entered' | 'left' | 'reset'
+  at: string
+  id?: string
+  text?: string
+  episode?: string
+  shown?: string
+  to?: string
+}
+
+// Adds changes to the personality of the world.
+export function writePersonality(changes: readonly PersonalityChange[]): void {
+  mkdirSync(join(world().work, 'brain'), { recursive: true })
+  appendFileSync(personalityFile(), changes.map((change) => `${JSON.stringify(change)}\n`).join(''))
 }
 
 function runOnBrain(program: 'synapse' | 'synapse-hook', args: string[], input: string): string {
