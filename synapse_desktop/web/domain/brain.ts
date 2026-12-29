@@ -242,6 +242,16 @@ export function isStand(entry: BrainEntry): boolean {
   return entry.type === 'experience' && entry.kind === 'stand'
 }
 
+// The icon that says what an entry is.
+export type BrainIconName = 'stand' | 'experience' | 'intention' | 'pinned' | 'fragment'
+
+// Which icon the entry has.
+export function iconOf(entry: BrainEntry): BrainIconName {
+  if (isStand(entry)) return 'stand'
+  if (entry.type !== 'fragment') return entry.type
+  return entry.pinned ? 'pinned' : 'fragment'
+}
+
 function rankOf(entry: BrainEntry): number {
   if (isStand(entry)) return 0
   if (entry.pinned) return 1

@@ -1080,6 +1080,10 @@ test('a question goes into the prompt of the agent, which the person sends', asy
       .click()
     await sidebar(page).getByLabel('Folder to look at').fill(other)
     await page.keyboard.press('Enter')
+    // Before the new folder shows, the key would go to the search of the old one.
+    await expect(
+      sidebar(page).getByRole('button', { name: `Folder: ${other}. Change it` }),
+    ).toBeVisible()
     await searchBox(page).press('Escape')
     await row(page, 'lib').hover()
     await ask('lib').click()
