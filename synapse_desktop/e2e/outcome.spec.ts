@@ -29,8 +29,10 @@ async function openReport(
   await openSection(page, 'Executions')
   await sidePanel(page).locator(`.list-row[data-execution="${id}"] .list-item`).click()
   await expect(page.getByRole('heading', { level: 1, name: id })).toBeVisible()
-  // The graph above the outcomes takes its place before anything in them is measured.
+  // The graph and the definitions above the outcomes take their place before anything in them is
+  // measured. The definitions show nothing while they load.
   await expect(page.getByText('Loading the graph…')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Definitions it ran' })).toBeVisible()
   return page.getByLabel('Outcomes').locator('.trace > div').first()
 }
 
