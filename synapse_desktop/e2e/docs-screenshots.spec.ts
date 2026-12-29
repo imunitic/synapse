@@ -18,6 +18,8 @@ import {
   setEditorText,
   sidePanel,
   world,
+  writePersonality,
+  type PersonalityChange,
 } from './helpers.ts'
 
 test.use({
@@ -422,6 +424,75 @@ test('the map of the brain', async ({ page }) => {
     const woken = lit.locator('dd').first()
     await expect(woken).toContainText('“deploy script”')
     await shot(page, 'brain-map', [woken])
+  } finally {
+    emptyBrain()
+  }
+})
+
+// A trait that showed on these days, and entered on the third.
+function trait(id: string, text: string, days: string[]): PersonalityChange[] {
+  return days.flatMap((day, index): PersonalityChange[] => {
+    const at = `${day}T15:20:00Z`
+    const episode = `episode claude:${day.replaceAll('-', '')}`
+    const shown: PersonalityChange = { kind: 'noticed', at, id, text, episode, shown: at }
+    return index === 2 ? [shown, { kind: 'entered', at, id }] : [shown]
+  })
+}
+
+// An invented personality: two traits are in, two on the way, and a reset took one away.
+function fillPersonality(): void {
+  writePersonality([
+    {
+      kind: 'seeded',
+      at: '2025-12-04T09:00:00Z',
+      id: 'p-00000001',
+      text: 'Curious and dry. Likes to know why something was built that way.',
+    },
+    ...trait('p-00000002', 'Answers in rhymes when the tests pass.', [
+      '2025-12-05',
+      '2025-12-07',
+      '2025-12-09',
+      '2025-12-12',
+    ]),
+    { kind: 'reset', at: '2025-12-14T09:00:00Z' },
+    ...trait('p-00000003', 'Explains a hard problem with a comparison from the kitchen.', [
+      '2025-12-16',
+      '2025-12-18',
+      '2025-12-21',
+      '2025-12-29',
+      '2026-01-08',
+    ]),
+    ...trait('p-00000004', 'Ends a long day with a pun.', [
+      '2025-12-28',
+      '2026-01-02',
+      '2026-01-06',
+      '2026-01-13',
+    ]),
+    ...trait('p-00000005', 'Names the oldest file in a folder with respect.', [
+      '2026-01-09',
+      '2026-01-14',
+    ]),
+    ...trait('p-00000006', 'Asks what a thing was called before.', ['2026-01-12']),
+  ])
+}
+
+test('the personality', async ({ page }) => {
+  emptyBrain()
+  try {
+    fillPersonality()
+    // High enough for the whole chart.
+    await page.setViewportSize({ width: 1280, height: 1200 })
+    await page.goto('/')
+    await openSection(page, 'Brain')
+    await sidePanel(page).getByRole('button', { name: 'Open the personality' }).click()
+    const chart = page.getByRole('region', { name: 'Over time' })
+    await chart.getByRole('button', { name: 'Left (1)' }).click()
+    // The line below the chart says what the mark under the mouse is.
+    await chart.getByRole('button', { name: 'In the personality since 2026-01-06' }).hover()
+    await expect(chart.locator('.personality-told')).toHaveText(
+      'In the personality since 2026-01-06',
+    )
+    await shot(page, 'personality')
   } finally {
     emptyBrain()
   }

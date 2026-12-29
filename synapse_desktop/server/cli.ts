@@ -24,6 +24,7 @@ const ALLOWED_SUBCOMMANDS: Record<CliBinary, readonly string[]> = {
     'callers',
     'config',
     'index',
+    'personality',
     'projects',
     'schema',
     'vault-check',
@@ -282,6 +283,14 @@ function refuseBrain(args: readonly string[]): string | null {
     : 'brain takes only list with --format json, log with --since <time> and --format json, or pin, unpin or forget with an id'
 }
 
+// `personality show --format json` and nothing else of `synapse personality`: the app only looks.
+function refusePersonality(args: readonly string[]): string | null {
+  const [, action, flag, format] = args
+  return args.length === 4 && action === 'show' && flag === '--format' && format === 'json'
+    ? null
+    : 'personality takes only show with --format json'
+}
+
 // The reason the call is refused, or null when it may run.
 export function refuseCli(binary: CliBinary, args: readonly string[]): string | null {
   const [subcommand] = args
@@ -299,6 +308,7 @@ export function refuseCli(binary: CliBinary, args: readonly string[]): string | 
     return importing ? refuseImport(args) : null
   }
   if (subcommand === 'brain') return refuseBrain(args)
+  if (subcommand === 'personality') return refusePersonality(args)
   if (subcommand === 'projects') return refuseProjects(args)
   if (subcommand === 'schema') return refuseSchema(args)
   if (subcommand === 'index' || subcommand === 'callers') return refuseIndex(args)

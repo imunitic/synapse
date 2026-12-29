@@ -115,6 +115,14 @@ export const MapIcon = () => (
   </Icon>
 )
 
+// A face: the personality of the brain.
+export const PersonalityIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M9 9.5v1M15 9.5v1M8.5 14a4.2 4.2 0 0 0 7 0" />
+  </Icon>
+)
+
 // A house: the Home page.
 export const HomeIcon = () => (
   <Icon>
