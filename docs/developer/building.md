@@ -167,6 +167,11 @@ The tests run on a temporary configuration folder with a few definitions, a `syn
 run with a transcript and a folder that looks like a vault. Runs are scripted, so no agent is started and
 nothing costs anything. The ports of `npm run dev` have to be free.
 
+CI splits the suite of each host into three shards. Each shard is a job with a world of its own, and a
+failed job uploads its report as `playwright-report-<host>-<shard>`. In `synapse_desktop/`,
+`npm run e2e -- --host node --shard=2/3` runs one shard locally. A shard has only some of the spec files,
+so a test must make the state it needs and not rely on what another spec file left.
+
 `just docs-screenshots` takes the screenshots of the user pages into `docs/user/img/`. A normal test run
 takes them into a temporary folder, so it fails when a screen or control the pages show is gone. Take
 them again before a release, so that the pages show the app as it ships.
