@@ -5385,8 +5385,13 @@ a.attention-link:hover {
 }
 
 .brain-legend-glow {
-  fill: var(--brain-light);
+  fill: var(--brain-0);
   opacity: 0.35;
+}
+
+.brain-legend-glow + circle {
+  stroke: var(--brain-ring);
+  stroke-width: 2;
 }
 
 .brain-legend-mark[data-kind='used'] .brain-legend-glow {
@@ -5402,7 +5407,7 @@ a.attention-link:hover {
 }
 
 .brain-legend-mark[data-kind='root'] {
-  fill: var(--text);
+  fill: var(--brain-root);
 }
 
 .brain-legend-ring {

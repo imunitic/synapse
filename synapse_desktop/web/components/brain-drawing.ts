@@ -26,9 +26,16 @@ export interface MapColours {
   outline: string
   ground: string
   text: string
-  // The next three have six digits, because their glow ends in the same colour without any of it.
-  glow: string
+  // The sessions and notes.
+  root: string
   flash: string
+  wave: string
+  // Around a point with light.
+  ring: string
+  // How strong a point without light is, from 0 to 1.
+  unlit: number
+  // It and those of the regions have six digits, because their glow ends in the same colour without
+  // any of it.
   stopped: string
   mark: string
   // The size in pixels of the page.
@@ -53,8 +60,11 @@ export function coloursOf(element: Element): MapColours {
     outline: colour('--line'),
     ground: colour('--main'),
     text: colour('--text'),
-    glow: colour('--brain-light'),
+    root: colour('--brain-root'),
     flash: colour('--brain-flash'),
+    wave: colour('--glow'),
+    ring: colour('--brain-ring'),
+    unlit: parseFloat(colour('--brain-unlit')),
     stopped: colour('--glow-stopped'),
     mark: colour('--accent-text'),
     font: { family: style.fontFamily, size: parseFloat(style.fontSize) },
@@ -286,17 +296,18 @@ export function drawStill(
       line(ctx, from, to)
     }
 
-    ctx.globalAlpha = 1
     for (const point of layout.points) {
+      ctx.globalAlpha = colours.unlit
       shape(ctx, point, point.r, point.entry.type)
       ctx.fillStyle = regionColours.get(point.region) ?? colours.outline
       ctx.fill()
+      ctx.globalAlpha = 1
       if (point.entry.pinned) drawPin(ctx, point, colours)
     }
     for (const root of layout.roots) {
       ctx.globalAlpha = 0.85
       rootShape(ctx, root)
-      ctx.fillStyle = colours.text
+      ctx.fillStyle = colours.root
       ctx.fill()
     }
     for (const kind of ['session', 'note'] as const) {
@@ -395,22 +406,24 @@ function drawLitThreads(
   colours: MapColours,
   view: View,
 ): void {
-  const strongest = new Map<Root, number>()
+  const regionColours = coloursByRegion(layout, colours)
+  const strongest = new Map<Root, { glow: number; colour: string }>()
   for (const [address, { glow, flash, stopped }] of scene.points) {
     const from = points.get(address)
     const to = roots.get(layout.threads.get(address) ?? '')
     if (from === undefined || to === undefined) continue
-    ctx.strokeStyle = stopped ? colours.stopped : colours.glow
+    const colour = regionColours.get(from.region) ?? colours.outline
+    ctx.strokeStyle = stopped ? colours.stopped : colour
     ctx.globalAlpha = 0.8 * glow
     ctx.lineWidth = 1.5 + 1.5 * flash
     thread(ctx, from, to)
-    strongest.set(to, Math.max(strongest.get(to) ?? 0, glow))
+    if (glow >= (strongest.get(to)?.glow ?? 0)) strongest.set(to, { glow, colour })
   }
-  for (const [root, glow] of strongest) {
-    drawGlow(ctx, root, root.r + 14, colours.glow, 0.7 * glow)
+  for (const [root, { glow, colour }] of strongest) {
+    drawGlow(ctx, root, root.r + 14, colour, 0.7 * glow)
     rootShape(ctx, root)
     ctx.globalAlpha = 1
-    ctx.fillStyle = colours.text
+    ctx.fillStyle = colours.root
     ctx.fill()
     const alike = layout.roots.filter(({ source }) => source.kind === root.source.kind)
     if (alike.length > MAX_NAMED_ROOTS && glow > 0.3) {
@@ -504,22 +517,36 @@ export function drawLight(
   const experiences = layout.layers.find(({ key }) => key === 'experiences')
 
   const drawLinks = () => {
-    ctx.strokeStyle = colours.glow
     ctx.lineWidth = 1.5
     for (const { a, b } of layout.links) {
       const [from, to] = [points.get(a), points.get(b)]
       const [one, other] = [scene.points.get(a), scene.points.get(b)]
       // What is linked to a glowing point has light too, so a link with a dark end has none.
       if (!from || !to || !one || !other) continue
+      ctx.strokeStyle = regionColours.get(from.region) ?? colours.outline
       ctx.globalAlpha = 0.6 * Math.max(one.glow, other.glow)
       line(ctx, from, to)
     }
   }
 
-  const drawLit = (spot: Place, r: number, { glow, flash, stopped }: PointLight) => {
-    const colour = stopped ? colours.stopped : colours.glow
+  const drawLit = (spot: Place, r: number, { glow, flash, stopped }: PointLight, own: string) => {
+    const colour = stopped ? colours.stopped : own
     drawGlow(ctx, spot, r + 6 + 14 * glow, colour, 0.8 * glow)
-    if (flash > 0) drawGlow(ctx, spot, r + 20 + 30 * (1 - flash), colours.flash, flash)
+    if (flash === 0) return
+    drawGlow(ctx, spot, r + 20 + 30 * (1 - flash), colour, flash)
+  }
+
+  // The point itself in its own colour: larger, stronger and with a ring around it.
+  const drawRinged = (point: MapPoint, { glow, stopped }: PointLight, own: string) => {
+    const r = point.r * (1 + 0.25 * glow)
+    shape(ctx, point, r + 2.2, point.entry.type)
+    ctx.globalAlpha = glow
+    ctx.fillStyle = colours.ring
+    ctx.fill()
+    shape(ctx, point, r, point.entry.type)
+    ctx.globalAlpha = Math.max(colours.unlit, glow)
+    ctx.fillStyle = stopped ? colours.stopped : own
+    ctx.fill()
   }
 
   onMap(ctx, view, () => {
@@ -537,16 +564,17 @@ export function drawLight(
       const region = layout.regions.find((held) => held.key === key)
       if (region === undefined || experiences === undefined) continue
       plate(ctx, experiences, region)
-      ctx.fillStyle = colours.glow
+      const colour = colourOf(region, colours)
+      ctx.fillStyle = colour
       ctx.globalAlpha = 0.3 * strength
       ctx.fill()
-      ctx.strokeStyle = colours.glow
+      ctx.strokeStyle = colour
       ctx.lineWidth = 3
       ctx.globalAlpha = strength
       ctx.stroke()
     }
 
-    if (scene.wave !== null) drawSweep(ctx, layout.layers, colours.glow, scene.wave)
+    if (scene.wave !== null) drawSweep(ctx, layout.layers, colours.wave, scene.wave)
 
     drawLitThreads(ctx, layout, points, roots, scene, colours, view)
 
@@ -555,14 +583,9 @@ export function drawLight(
     for (const [address, light] of scene.points) {
       const point = points.get(address)
       if (point === undefined) continue
-      drawLit(point, point.r, light)
-      shape(ctx, point, point.r, point.entry.type)
-      ctx.globalAlpha = 1
-      ctx.fillStyle = regionColours.get(point.region) ?? colours.outline
-      ctx.fill()
-      ctx.globalAlpha = light.glow
-      ctx.fillStyle = light.stopped ? colours.stopped : colours.glow
-      ctx.fill()
+      const own = regionColours.get(point.region) ?? colours.outline
+      drawLit(point, point.r, light, own)
+      drawRinged(point, light, own)
       ctx.globalAlpha = light.flash
       ctx.fillStyle = colours.flash
       ctx.fill()
@@ -573,7 +596,7 @@ export function drawLight(
     for (const subject of scene.gone) {
       const spot = extra.placeOf(subject)
       const light = scene.points.get(subject.address)
-      if (light !== undefined) drawLit(spot, GONE_RADIUS, light)
+      if (light !== undefined) drawLit(spot, GONE_RADIUS, light, colourOfTopic(subject.topic))
       shape(ctx, spot, GONE_RADIUS, typeOfAddress(subject.address))
       ctx.globalAlpha = 1
       ctx.strokeStyle = colours.text
