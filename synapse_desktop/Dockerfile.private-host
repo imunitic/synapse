@@ -123,6 +123,9 @@ ENV SYNAPSE_RELEASE=${SYNAPSE_RELEASE}
 
 ENV NODE_ENV=production
 ENV SYNAPSE_DESKTOP_HOST_MODE=local
+# The shell of the terminals. Nothing sets SHELL in a container, and the host then takes /bin/sh, which
+# has no line editing or history and does not read private-host/shell-wrappers.sh as bash does.
+ENV SHELL=/bin/bash
 # Global npm installs and harness self-updates go to the user's home volume.
 ENV NPM_CONFIG_PREFIX=/home/node/.local
 ENV PATH=/opt/synapse-pinned:/home/node/.local/bin:/opt/synapse/bin:$PATH

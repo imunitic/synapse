@@ -269,8 +269,9 @@ jobs:
             ln -s "$(command -v synapse-wrap)" /tmp/shims/claude
             echo "{\"env\":{},\"args\":[],\"tracking\":null}" > /tmp/shims/claude.json
             export SYNAPSE_SHIM_DIR=/tmp/shims
-            test "$(bash -lc "type -t claude")" = function
-            test "$(bash -lc claude)" = "reached the harness"
+            test "$SHELL" = /bin/bash
+            test "$("$SHELL" -lc "type -t claude")" = function
+            test "$("$SHELL" -lc claude)" = "reached the harness"
           '
 
       - name: Verify harnesses are seeded into an empty home without network
