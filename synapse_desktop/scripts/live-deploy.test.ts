@@ -34,9 +34,13 @@ const file = process.env.FAKE_DOCKER_STATE
 const s = JSON.parse(fs.readFileSync(file, 'utf8'))
 const args = process.argv.slice(2)
 s.log.push(args.join(' '))
+// The answer is printed only once the state is saved: the script goes on as soon as it has read a
+// line, and its next call must not find a file that is half written.
+let answer = ''
+const out = (text) => { answer += text + '\n' }
 const save = () => fs.writeFileSync(file, JSON.stringify(s, null, 1))
-const out = (text) => process.stdout.write(text + '\n')
-const fail = (code = 1) => { save(); process.exit(code) }
+const finish = () => { save(); if (answer) fs.writeSync(1, answer) }
+const fail = (code = 1) => { finish(); process.exit(code) }
 const tag = process.env.SYNAPSE_RELEASE || 'dev'
 const services = ['gateway', 'backend_a', 'backend_b']
 const limits = {
@@ -149,7 +153,7 @@ else if (cmd === 'inspect') {
 } else if (cmd === 'ps') {
   for (const c of s.containers) out(c.id + ' ' + c.service + ' ' + c.state + ' ' + (c.project || ''))
 } else fail(3)
-save()
+finish()
 `
 
 const FAKE_CURL = `#!/usr/bin/env bash
