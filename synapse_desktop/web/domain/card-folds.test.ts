@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readCardOpen, writeCardOpen } from './card-folds.ts'
+import { homeCardKey, homeCardTitle, readCardOpen, writeCardOpen } from './card-folds.ts'
 
 describe('which cards are open', () => {
   function storage() {
@@ -69,5 +69,18 @@ describe('which cards are open', () => {
 
   it('does not throw where the storage cannot be written', () => {
     expect(() => writeCardOpen(broken, 'trace', true, false)).not.toThrow()
+  })
+})
+
+describe('a Home card', () => {
+  it('is kept by its id, apart from the cards of the other pages', () => {
+    expect(homeCardKey('trace')).toBe('home:trace')
+  })
+
+  it('says how many rows it holds only while it is folded', () => {
+    expect(homeCardTitle('In progress', false, 4)).toBe('In progress · 4')
+    expect(homeCardTitle('In progress', false, 0)).toBe('In progress · 0')
+    expect(homeCardTitle('In progress', true, 4)).toBe('In progress')
+    expect(homeCardTitle('Counts', false, null)).toBe('Counts')
   })
 })

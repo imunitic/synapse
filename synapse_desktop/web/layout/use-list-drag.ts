@@ -6,8 +6,21 @@ import { insertionInList, type HomeList } from '../domain/home-layout.ts'
 // How far the pointer moves before a press on a card becomes a drag, so that a click stays a click.
 const DRAG_THRESHOLD_PX = 4
 
-// A press on one of these is a click and never starts a drag; the card's handle is the exception.
-const CLICKABLE = 'a, input, select, button:not(.home-card-handle)'
+// A press on one of these is a click and never starts a drag; the card's handle and its title, which
+// folds it, are the exceptions.
+const CLICKABLE = 'a, input, select, button:not(.home-card-handle, .card-fold)'
+
+// Lets the click pass that the browser may send after a drag, so that a card dragged by its title
+// does not fold too.
+function ignoreClickOfDrag() {
+  const ignore = (click: MouseEvent) => {
+    click.preventDefault()
+    click.stopPropagation()
+  }
+  window.addEventListener('click', ignore, { capture: true, once: true })
+  // It comes right after the button is let go, or not at all.
+  setTimeout(() => window.removeEventListener('click', ignore, { capture: true }), 0)
+}
 
 // The lists in the order they stand in the document.
 const LISTS: readonly HomeList[] = ['wide', 'left', 'right']
@@ -116,6 +129,7 @@ export function useListDrag({
       setDrop(null)
     }
     function up(released: globalThis.PointerEvent) {
+      if (active) ignoreClickOfDrag()
       if (active) point = locate(released.clientX, released.clientY)
       stop(true)
     }
@@ -123,7 +137,10 @@ export function useListDrag({
       stop(false)
     }
     function key(typed: KeyboardEvent) {
-      if (typed.key === 'Escape') stop(false)
+      if (typed.key !== 'Escape') return
+      // The button is still down, and its click comes once it is let go.
+      if (active) window.addEventListener('pointerup', ignoreClickOfDrag, { once: true })
+      stop(false)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
