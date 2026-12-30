@@ -1,9 +1,9 @@
-// Which cards of the execution page are open, kept for each card in the browser. A card a person
+// Which cards of the execution page and of Home are open, kept for each card in the browser. A card a person
 // never folded or unfolded, or one whose choice cannot be read, has its default.
 
 const cardKey = (card: string) => `card-open:${card}`
 
-// Whether a Home card is open: as the person left it, else as is usual for the card.
+// Whether a card is open: as the person left it, else as is usual for the card.
 export function readCardOpen(
   storage: Pick<Storage, 'getItem'>,
   card: string,
@@ -32,4 +32,15 @@ export function writeCardOpen(
   } catch {
     // The choice is only a convenience.
   }
+}
+
+// Under which name the choice for a card a person added to Home is kept: a card that is moved or
+// renamed keeps its id.
+export function homeCardKey(id: string): string {
+  return `home:${id}`
+}
+
+// The title of a Home card. Folded it also says how many rows the card holds, when it is a list.
+export function homeCardTitle(title: string, open: boolean, rows: number | null): string {
+  return open || rows === null ? title : `${title} · ${rows}`
 }

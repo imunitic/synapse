@@ -24,6 +24,7 @@ import {
   readCardRuns,
   startCardRun,
   readFinalResult,
+  rowCount,
   viewFields,
   isViewCard,
   readViewCard,
@@ -896,5 +897,18 @@ describe('what a running card shows', () => {
       files: {},
     })
     expect((await readCardRuns(transport, card('c1'))).work).toBeNull()
+  })
+})
+
+describe('how many rows a card has', () => {
+  it('counts those of all groups, and only in a list', () => {
+    const groups = [
+      { heading: 'Mine', rows: [{ title: 'a' }, { title: 'b' }] },
+      { heading: null, rows: [{ title: 'c' }] },
+    ]
+    expect(rowCount({ layout: 'list', groups })).toBe(3)
+    expect(rowCount({ layout: 'list', groups: [] })).toBe(0)
+    expect(rowCount({ layout: 'tiles', tiles: [] })).toBeNull()
+    expect(rowCount({ layout: 'text', markdown: 'Hi.' })).toBeNull()
   })
 })

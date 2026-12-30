@@ -12,18 +12,23 @@ import {
   misfitsText,
   readReportCard,
   readViewCard,
+  rowCount,
   viewPathField,
 } from '../domain/home-cards.ts'
+import { homeCardKey, homeCardTitle } from '../domain/card-folds.ts'
 import { vaultErrorText } from '../domain/views.ts'
 import type { Page } from '../state/state.ts'
+import { useCardOpen } from '../state/useCardOpen.ts'
 import { useWatch } from '../state/useWatch.ts'
 import { transport } from '../transport/index.ts'
+import { FoldTitle } from './FoldTitle.tsx'
 import { ResultBody } from './PipelineResultCard.tsx'
 import { RefreshButton } from './RefreshButton.tsx'
 
 type Read = Awaited<ReturnType<typeof readViewCard>> | { status: 'loading' }
 
-// A Home card of a view or a report of the vault, read again when the vault changes.
+// A Home card of a view or a report of the vault, read again when the vault changes, also while it is
+// folded.
 export function VaultResultCard({
   card,
   onOpen,
@@ -35,6 +40,7 @@ export function VaultResultCard({
   handle?: ReactNode
 }) {
   const [read, setRead] = useState<Read>({ status: 'loading' })
+  const [open, toggle] = useCardOpen(homeCardKey(card.id), true)
   const [version, setVersion] = useState(0)
   // The version last answered.
   const [answered, setAnswered] = useState(0)
@@ -58,16 +64,24 @@ export function VaultResultCard({
   const shown = read.status === 'ready' ? layOut(card.view, read.result, viewPathField) : null
   // The app has its own words for a missing vault: a state to set up, not an error.
   const noVault = read.status === 'failed' && vaultErrorText(read.error) !== read.error
+  const rows = shown === null ? null : rowCount(shown.laidOut)
   const settings: Page = { kind: 'settings', section: 'home' }
   return (
     <section className="card home-result" aria-label={card.title}>
       <div className="card-head">
         {handle}
-        <h2 className="card-title">{card.title}</h2>
+        <FoldTitle open={open} onToggle={toggle}>
+          {homeCardTitle(card.title, open, rows)}
+        </FoldTitle>
+        {!open && (read.status === 'missing' || (read.status === 'failed' && !noVault)) && (
+          <span className="small home-result-failed">
+            {read.status === 'missing' ? 'Not defined' : 'Failed'}
+          </span>
+        )}
         <RefreshButton label="Refresh" onRefresh={reread} busy={answered !== version} />
       </div>
-      {read.status === 'loading' && <p className="muted small">Reading the {kind}.</p>}
-      {read.status === 'missing' && (
+      {open && read.status === 'loading' && <p className="muted small">Reading the {kind}.</p>}
+      {open && read.status === 'missing' && (
         <>
           <p className="muted small">
             The {kind} <code>{cardSource(card)}</code> is no longer defined.
@@ -79,16 +93,16 @@ export function VaultResultCard({
           </div>
         </>
       )}
-      {noVault && <p className="muted small">{vaultErrorText(read.error)}</p>}
-      {read.status === 'failed' && !noVault && (
+      {open && noVault && <p className="muted small">{vaultErrorText(read.error)}</p>}
+      {open && read.status === 'failed' && !noVault && (
         <p className="small home-result-failed" role="alert">
           The {kind} could not be read: {read.error}
         </p>
       )}
-      {shown !== null && (
+      {open && shown !== null && (
         <ResultBody laidOut={shown.laidOut} onOpenNote={(path) => onOpen({ kind: 'note', path })} />
       )}
-      {shown !== null && shown.misfits.length > 0 && (
+      {open && shown !== null && shown.misfits.length > 0 && (
         <p className="muted small">{misfitsText(shown.misfits)}</p>
       )}
     </section>

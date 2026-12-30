@@ -7,12 +7,16 @@ import {
   isStale,
   layOut,
   misfitsText,
+  rowCount,
   type LaidOut,
   type ListRow,
 } from '../domain/home-cards.ts'
+import { homeCardKey, homeCardTitle } from '../domain/card-folds.ts'
 import { timeAgo } from '../domain/format.ts'
+import { useCardOpen } from '../state/useCardOpen.ts'
 import type { HomeCardView } from '../state/useHomeCards.ts'
 import type { Page } from '../state/state.ts'
+import { FoldTitle } from './FoldTitle.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { RefreshButton } from './RefreshButton.tsx'
 import { WebLink } from './WebLink.tsx'
@@ -20,7 +24,8 @@ import { useState, type ReactNode } from 'react'
 import { transport } from '../transport/index.ts'
 import { WorkingLine } from './WorkingLine.tsx'
 
-// A Home card of a pipeline: the last result, and whether a run is going or failed.
+// A Home card of a pipeline: the last result, and whether a run is going or failed. Folded, its header
+// says what would be missed.
 export function PipelineResultCard({
   view,
   refreshHours,
@@ -40,10 +45,14 @@ export function PipelineResultCard({
   const { card, runs, result, work, missing, startError } = view
   const pipeline = isPipelineCard(card) ? card.pipeline : ''
   const [stopping, setStopping] = useState<string | null>(null)
+  const [open, toggle] = useCardOpen(homeCardKey(card.id), true)
   const failed = runs.failedSince
   const running = runs.running !== null
   const ended = runs.lastCompleted?.ended ?? null
   const shown = result === null ? null : layOut(card.view, result)
+  const rows = shown === null ? null : rowCount(shown.laidOut)
+  const stale = !missing && ended !== null && isStale(ended, refreshHours, now)
+  const wrong = missing || failed !== null || startError !== null
   const settings: Page = { kind: 'settings', section: 'home' }
   // The run is recorded in the card's own records folder, which its page reads.
   const openRun = (id: string) =>
@@ -54,7 +63,13 @@ export function PipelineResultCard({
     <section className="card home-result" aria-label={card.title}>
       <div className="card-head">
         {handle}
-        <h2 className="card-title">{card.title}</h2>
+        <FoldTitle open={open} onToggle={toggle}>
+          {homeCardTitle(card.title, open, rows)}
+        </FoldTitle>
+        {!open && stale && <span className="home-result-stale">Stale</span>}
+        {!open && wrong && (
+          <span className="small home-result-failed">{missing ? 'Not defined' : 'Failed'}</span>
+        )}
         {!missing && (
           <div className="row">
             {running && <span className="small muted">Running</span>}
@@ -67,7 +82,7 @@ export function PipelineResultCard({
           </div>
         )}
       </div>
-      {missing && (
+      {open && missing && (
         <>
           <p className="muted small">
             The pipeline <code>{pipeline}</code> is no longer defined.
@@ -82,13 +97,13 @@ export function PipelineResultCard({
           </div>
         </>
       )}
-      {!missing && ended !== null && (
+      {open && !missing && ended !== null && (
         <p className="muted small home-result-age">
           {timeAgo(ended, now)}
-          {isStale(ended, refreshHours, now) && <span className="home-result-stale">Stale</span>}
+          {stale && <span className="home-result-stale">Stale</span>}
         </p>
       )}
-      {!missing && runs.running !== null && work !== null && (
+      {open && !missing && runs.running !== null && work !== null && (
         <WorkingLine
           harness={work.harness}
           startedAt={startedAt(runs.running.started)}
@@ -103,17 +118,17 @@ export function PipelineResultCard({
           }}
         />
       )}
-      {!missing && runs.lastCompleted === null && !running && (
+      {open && !missing && runs.lastCompleted === null && !running && (
         <p className="muted small">It has not run yet. Refresh it to run the pipeline.</p>
       )}
-      {!missing && runs.lastCompleted === null && running && (
+      {open && !missing && runs.lastCompleted === null && running && (
         <p className="muted small">The first run is going.</p>
       )}
-      {shown !== null && <ResultBody laidOut={shown.laidOut} />}
-      {shown !== null && shown.misfits.length > 0 && (
+      {open && shown !== null && <ResultBody laidOut={shown.laidOut} />}
+      {open && shown !== null && shown.misfits.length > 0 && (
         <p className="muted small">{misfitsText(shown.misfits)}</p>
       )}
-      {failed !== null && (
+      {open && failed !== null && (
         <p className="small home-result-failed" role="alert">
           The last refresh failed.{' '}
           <button className="link" onClick={() => openRun(failed.id)}>
@@ -121,7 +136,7 @@ export function PipelineResultCard({
           </button>
         </p>
       )}
-      {!missing && startError !== null && (
+      {open && !missing && startError !== null && (
         <p className="small home-result-failed" role="alert">
           The run could not start: {startError}
         </p>
