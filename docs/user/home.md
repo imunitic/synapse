@@ -20,6 +20,12 @@ Setup check, Needs attention and Running now always stay at the top and cannot b
 
 The app keeps the arrangement in its settings, so it stays after a restart. When you remove every card, Home says so, with a link to the settings page where you add one.
 
+## Fold a card
+
+Click the title of a card, or the arrow in front of it, to fold the card to one line. Click again to open it. A folded card still says how many rows it has, and whether its result is stale, its run is going or something went wrong. Its refresh button stays, and it is refreshed as before.
+
+The app remembers for each card whether it is folded, also after a restart and when you move or rename the card. This is kept on this computer and not in the settings. Setup check and Needs attention cannot be folded.
+
 ## Fix what is not set up
 
 The Setup check card at the top lists what `synapse doctor` found that is not right on this machine: a harness without Synapse, missing hooks, no vault chosen. Each finding has a label: "Needs doing" for something that stops Synapse from working, and "Worth a look" for a warning.

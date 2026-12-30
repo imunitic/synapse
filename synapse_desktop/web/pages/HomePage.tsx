@@ -21,11 +21,14 @@ import { sessionRows } from '../domain/home.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from '../state/config.tsx'
 import { ItemRow } from '../components/AttentionRows.tsx'
+import { FoldTitle } from '../components/FoldTitle.tsx'
 import { RefreshButton } from '../components/RefreshButton.tsx'
 import { SetupCheckCard } from '../components/SetupCheckCard.tsx'
 import { PipelineResultCard } from '../components/PipelineResultCard.tsx'
 import { VaultResultCard } from '../components/VaultResultCard.tsx'
+import { homeCardTitle } from '../domain/card-folds.ts'
 import { isPipelineCard } from '../domain/home-cards.ts'
+import { useCardOpen } from '../state/useCardOpen.ts'
 import { useHomeCards } from '../state/useHomeCards.ts'
 import type { Page, TerminalKind, TerminalSession } from '../state/state.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
@@ -104,43 +107,48 @@ function RunningNow({
   onOpen: (page: Page) => void
   onSelectTerminal: (id: string) => void
 }) {
+  const [open, toggle] = useCardOpen('home-running-now', true)
   const running = runs.status === 'ready' ? runs.data.filter((r) => r.status === 'running') : []
   const rows = sessionRows(terminals, running)
   if (running.length === 0 && rows.length === 0) return null
   return (
     <section className="card" aria-label="Running now">
-      <h2 className="card-title">Running now</h2>
-      <ul className="attention-list">
-        {running.map((run) => (
-          <li key={run.id}>
-            <button
-              className="attention-item attention-link run-row"
-              onClick={() => onOpen({ kind: 'execution', id: run.id })}
-            >
-              <span className="attention-label">
-                {run.pipeline ?? 'A pipeline'}
-                {run.currentStep !== null && (
-                  <span className="muted small"> · step {run.currentStep}</span>
-                )}
-              </span>
-              <StatusBadge status="running" />
-            </button>
-          </li>
-        ))}
-        {rows.map((row) => (
-          <li key={row.id}>
-            <button
-              className="attention-item attention-link"
-              onClick={() => (row.kind === 'run' ? onOpen(row.page) : onSelectTerminal(row.id))}
-            >
-              <span className="attention-label">
-                {row.label}
-                <span className="muted small"> · {row.kind === 'run' ? 'run' : 'terminal'}</span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <FoldTitle open={open} onToggle={toggle}>
+        {homeCardTitle('Running now', open, running.length + rows.length)}
+      </FoldTitle>
+      {open && (
+        <ul className="attention-list">
+          {running.map((run) => (
+            <li key={run.id}>
+              <button
+                className="attention-item attention-link run-row"
+                onClick={() => onOpen({ kind: 'execution', id: run.id })}
+              >
+                <span className="attention-label">
+                  {run.pipeline ?? 'A pipeline'}
+                  {run.currentStep !== null && (
+                    <span className="muted small"> · step {run.currentStep}</span>
+                  )}
+                </span>
+                <StatusBadge status="running" />
+              </button>
+            </li>
+          ))}
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button
+                className="attention-item attention-link"
+                onClick={() => (row.kind === 'run' ? onOpen(row.page) : onSelectTerminal(row.id))}
+              >
+                <span className="attention-label">
+                  {row.label}
+                  <span className="muted small"> · {row.kind === 'run' ? 'run' : 'terminal'}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }

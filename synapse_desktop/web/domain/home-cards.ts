@@ -388,6 +388,12 @@ export type LaidOut =
   | { layout: 'tiles'; tiles: LaidOutTile[] }
   | { layout: 'text'; markdown: string }
 
+// How many rows a laid-out list has, null for a result that is no list.
+export function rowCount(laidOut: LaidOut): number | null {
+  if (laidOut.layout !== 'list') return null
+  return laidOut.groups.reduce((count, { rows }) => count + rows.length, 0)
+}
+
 // A field of the result that does not hold what a setting of the card needs, named by the label
 // the card's form gives the setting.
 export interface Misfit {

@@ -319,3 +319,52 @@ test('a stored layout that names the cards that are gone shows the others in pla
     right: [REVIEW, READY, DISCUSSING, QUESTIONS],
   })
 })
+
+test('a card folds with a click on its title, and stays folded after a reload and a move', async ({
+  page,
+}) => {
+  mkdirSync(join(vault(), 'tasks', 'p'), { recursive: true })
+  writeFileSync(join(vault(), 'Index.md'), '# Index\n')
+  writeFileSync(
+    join(vault(), 'tasks', 'p', 'Work.md'),
+    `---\nschema: vault-task-note/v1\ntitle: Work\ntask_id: p-2\nstatus: REVIEW\n---\n# Work\n\n- [ ] one\n`,
+  )
+  writeFileSync(world().conf, `${readFileSync(world().conf, 'utf8')}SYNAPSE_VAULT_DIR=${vault()}\n`)
+  await page.goto('/')
+  const card = page.getByRole('region', { name: REVIEW, exact: true })
+  const title = card.getByRole('button', { name: /^Awaiting review/ })
+  await expect(title).toHaveAttribute('aria-expanded', 'true')
+  await expect(card.getByRole('button', { name: /^Work/ })).toBeVisible()
+
+  await title.click()
+  await expect(title).toHaveAttribute('aria-expanded', 'false')
+  await expect(title).toHaveText(`${REVIEW} · 1`)
+  await expect(card.getByRole('button', { name: /^Work/ })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Refresh' })).toBeVisible()
+
+  // Dragged by its title, the card moves and does not unfold.
+  await dragTitleIntoWide(page, REVIEW)
+  await page.mouse.up()
+  await expect(wide(page).getByRole('region', { name: REVIEW, exact: true })).toBeVisible()
+  await expect(title).toHaveAttribute('aria-expanded', 'false')
+
+  // A drag given up with Escape does not fold the card it began on.
+  const ready = page.getByRole('region', { name: READY, exact: true })
+  const from = await ready.getByRole('button', { name: /^Ready, not yet compiled/ }).boundingBox()
+  if (from === null) throw new Error('the card is not drawn')
+  await page.mouse.move(from.x + 40, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y + from.height / 2 + 6, { steps: 3 })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(ready.getByRole('button', { name: /^Ready, not yet compiled/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
+
+  await page.goto('/')
+  await expect(title).toHaveAttribute('aria-expanded', 'false')
+  await title.press('Enter')
+  await expect(title).toHaveAttribute('aria-expanded', 'true')
+  await expect(card.getByRole('button', { name: /^Work/ })).toBeVisible()
+})

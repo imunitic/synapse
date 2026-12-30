@@ -2325,7 +2325,8 @@ button.activity-file:hover {
   flex: none;
   width: 20px;
   height: 20px;
-  margin-left: -4px;
+  /* In the padding of the card, so that the title begins where the text below it does. */
+  margin: 0 -2px 0 -22px;
   cursor: grab;
   opacity: 0;
 }
