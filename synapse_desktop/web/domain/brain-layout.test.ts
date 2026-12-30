@@ -4,6 +4,7 @@ import {
   layoutOf,
   MAP,
   onPlate,
+  partnersOf,
   placeOfGone,
   PLATE,
   regionNamedAt,
@@ -252,6 +253,18 @@ describe('layoutOf', () => {
       { a: 'f-1', b: 'f-2' },
       { a: 'f-1', b: 'stand:orchard' },
     ])
+  })
+
+  it('finds what is linked with an entry, whichever of the two holds the link', () => {
+    const { links } = layout([
+      entry('f-1', { links: ['f-2'] }),
+      entry('f-2'),
+      entry('f-3', { links: ['f-1'] }),
+      entry('f-4', { links: ['f-2'] }),
+    ])
+    expect(partnersOf(links, 'f-1')).toEqual(['f-2', 'f-3'])
+    expect(partnersOf(links, 'f-4')).toEqual(['f-2'])
+    expect(partnersOf(links, 'f-9')).toEqual([])
   })
 
   it('keeps 1,100 entries from 200 sessions in their columns, and is quick', () => {

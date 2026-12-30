@@ -43,16 +43,60 @@ function Gone({ topic, lit }: { topic: string | null; lit: Happening | null }) {
   )
 }
 
+// The entries linked with the one on the card. The one under the pointer or with the focus is
+// pointed at on the map.
+function Linked({
+  linked,
+  onMark,
+  onPoint,
+}: {
+  linked: readonly BrainEntry[]
+  onMark: (address: string) => void
+  onPoint: (address: string | null) => void
+}) {
+  return (
+    <section aria-label="Linked to">
+      <h3 className="form-section">Linked to {linked.length}</h3>
+      <ul className="brain-from brain-linked">
+        {linked.map((entry) => {
+          const address = addressOf(entry)
+          return (
+            <li key={address}>
+              <button
+                className="link brain-line"
+                // Not on enter: a new list under a pointer that rests has been pointed at by nobody.
+                onMouseMove={() => onPoint(address)}
+                onMouseLeave={() => onPoint(null)}
+                onFocus={() => onPoint(address)}
+                onBlur={() => onPoint(null)}
+                onClick={() => onMark(address)}
+              >
+                {isStand(entry) ? tabTitleOf(entry) : lineOf(entry)}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 function Held({
   entry,
+  linked,
   woken,
+  onMark,
+  onPoint,
   onOpen,
   onBusy,
   onChanged,
   onForgotten,
 }: {
   entry: BrainEntry
+  linked: readonly BrainEntry[]
   woken: string
+  onMark: (address: string) => void
+  onPoint: (address: string | null) => void
   onOpen: (page: Page) => void
   onBusy: (busy: boolean) => void
   onChanged: () => void
@@ -74,6 +118,7 @@ function Held({
           <EntrySource entry={entry} onOpen={onOpen} />
         </dd>
       </dl>
+      {linked.length > 0 && <Linked linked={linked} onMark={onMark} onPoint={onPoint} />}
       <EntryCues cues={entry.cues} />
       <EntryActions entry={entry} onBusy={onBusy} onChanged={onChanged} onForgotten={onForgotten} />
     </>
@@ -85,10 +130,13 @@ export function BrainLitCard({
   marked,
   loading,
   entry,
+  linked,
   topic,
   lit,
   past,
   now,
+  onMark,
+  onPoint,
   onOpen,
   onBusy,
   onChanged,
@@ -99,6 +147,8 @@ export function BrainLitCard({
   loading: boolean
   // Undefined when the brain does not hold it, or when nothing was lit.
   entry: BrainEntry | undefined
+  // What is linked with it.
+  linked: readonly BrainEntry[]
   // Of what is not held, null when it is not known.
   topic: string | null
   // What lit it last up to the shown time.
@@ -106,6 +156,9 @@ export function BrainLitCard({
   // A time of the day is shown, and not now.
   past: boolean
   now: number
+  onMark: (address: string) => void
+  // Points at the link to one of these on the map, or no longer at one.
+  onPoint: (address: string | null) => void
   onOpen: (page: Page) => void
   onBusy: (busy: boolean) => void
   onChanged: () => void
@@ -120,6 +173,9 @@ export function BrainLitCard({
           // What was asked or went wrong for one entry is not for the next.
           key={addressOf(entry)}
           entry={entry}
+          linked={linked}
+          onMark={onMark}
+          onPoint={onPoint}
           woken={past ? pastText : wokenText(entry, new Date(now))}
           onOpen={onOpen}
           onBusy={onBusy}

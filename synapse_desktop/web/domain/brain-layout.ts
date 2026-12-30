@@ -345,6 +345,11 @@ function linksOf(entries: readonly BrainEntry[]): MapLink[] {
   )
 }
 
+// The addresses of what is linked with this one, whichever of the two holds the link.
+export function partnersOf(links: readonly MapLink[], address: string): string[] {
+  return links.flatMap(({ a, b }) => (a === address ? [b] : b === address ? [a] : []))
+}
+
 // Works out the map of these entries, with each topic in the place `places` gives it.
 export function layoutOf(entries: readonly BrainEntry[], places: Places): BrainLayout {
   const byRegion = new Map<RegionKey, BrainEntry[]>()

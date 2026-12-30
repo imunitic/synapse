@@ -2,7 +2,8 @@
 --
 --    personality seed ...       begins one from the text of a person
 --    personality notice ...     a trait showed in a session
---    personality show           what there is, in plain language
+--    personality show ...       what there is, in plain language, or with
+--                               its history as JSON
 --    personality log            what changed, when and from which sessions
 --    personality reset ...      back to the seed or to an earlier state
 --

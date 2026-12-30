@@ -1202,7 +1202,7 @@ a:focus-visible,
 .page.full .markdown,
 .page.full
   :is(.card, .alert, .page-head, .vault-section-head)
-  p:not(.attention-banner, .terminal-note),
+  p:not(.attention-banner, .terminal-note, .personality-told),
 .page.full .card :is(.prompt-text, .prompt-added-text) {
   max-width: 90ch;
 }
@@ -5254,8 +5254,9 @@ a.attention-link:hover {
   }
 }
 
+/* The icon of an entry stands under the folder icon of its topic. */
 .brain-entry {
-  padding-left: 22px;
+  padding-left: 28px;
 }
 
 .brain-item .tree-name {
@@ -5280,6 +5281,7 @@ a.attention-link:hover {
 .brain-mark {
   flex: none;
   display: flex;
+  width: 15px;
 }
 
 /* The map: as wide as there is room, with the sides of `MAP`, and low enough that the day below it is
@@ -5425,6 +5427,10 @@ a.attention-link:hover {
   gap: 8px;
 }
 
+.brain-legend .brain-mark {
+  color: var(--muted);
+}
+
 .brain-legend-mark {
   flex: none;
   width: 1.5rem;
@@ -5433,8 +5439,13 @@ a.attention-link:hover {
 }
 
 .brain-legend-glow {
-  fill: var(--brain-light);
+  fill: var(--brain-0);
   opacity: 0.35;
+}
+
+.brain-legend-glow + circle {
+  stroke: var(--brain-ring);
+  stroke-width: 2;
 }
 
 .brain-legend-mark[data-kind='used'] .brain-legend-glow {
@@ -5450,7 +5461,7 @@ a.attention-link:hover {
 }
 
 .brain-legend-mark[data-kind='root'] {
-  fill: var(--text);
+  fill: var(--brain-root);
 }
 
 .brain-legend-ring {
@@ -5466,8 +5477,185 @@ a.attention-link:hover {
   overflow-wrap: anywhere;
 }
 
+/* Some entries have many links; what is below them on the card stays in reach. */
+.brain-linked {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
 .brain-line {
   margin: 0;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+/* The tab of the personality: the seed and the traits, each with a line below its text. */
+.personality p {
+  margin: 0;
+}
+
+.personality-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.personality-next {
+  font-weight: 600;
+}
+
+/* The chart of the personality. The tracks and the lines behind them begin at the same place, right
+   of the names; in a narrow page the names are above. */
+.personality-chart {
+  --names: clamp(14rem, 30cqi, 32rem);
+  position: relative;
+  container-type: inline-size;
+}
+
+.personality-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 6px;
+}
+
+.personality-row {
+  display: grid;
+  grid-template-columns: var(--names) minmax(0, 1fr);
+  align-items: center;
+}
+
+/* The names lie over the lines, which cross them in a narrow page. */
+.personality-row-name,
+.personality-left {
+  position: relative;
+  justify-self: start;
+  align-self: start;
+  background: var(--card);
+}
+
+.personality-row-name {
+  overflow-wrap: anywhere;
+}
+
+/* The space at both ends is for the half of a dot that lies over the edge. */
+.personality-track {
+  position: relative;
+  margin: 0 8px;
+}
+
+.personality-lines {
+  position: absolute;
+  inset: 0 8px 0 calc(var(--names) + 8px);
+}
+
+.personality-lines span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.personality-tick-line {
+  border-left: 1px solid var(--border);
+}
+
+.personality-reset-line {
+  border-left: 2px dashed var(--caution);
+}
+
+.personality-mark {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+  /* A mark that gets the focus is not under the line that says what it is. */
+  scroll-margin: 5rem 0;
+}
+
+.personality-mark:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  z-index: 2;
+}
+
+.personality-mark[data-kind='bar'] {
+  top: calc(50% - 5px);
+  height: 10px;
+  min-width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.personality-row[data-kind='seed'] .personality-mark[data-kind='bar'] {
+  background: var(--brain-3);
+}
+
+.personality-mark[data-kind='dot'] {
+  z-index: 1;
+  top: calc(50% - 7px);
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border: 2px solid var(--card);
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.personality-mark[data-kind='reset'] {
+  height: 1.25rem;
+  padding: 0 2px;
+  background: var(--card);
+  color: var(--caution);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+.personality-days {
+  position: relative;
+  height: 1.25rem;
+  margin: 0 8px 0 calc(var(--names) + 8px);
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
+
+.personality-days span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+/* At the bottom edge of the page while the chart goes on below it, over the padding of the page. */
+.personality .personality-told {
+  position: sticky;
+  bottom: -24px;
+  z-index: 3;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 36rem) {
+  .personality-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .personality-lines {
+    left: 8px;
+  }
+
+  .personality-days {
+    margin-left: 8px;
+  }
+
+  /* Five days have no room beside each other. */
+  .personality-days span:nth-child(even) {
+    display: none;
+  }
 }

@@ -177,6 +177,8 @@ export type Page =
   | { kind: 'brain-entry'; id: string; title: string }
   // The map of the brain.
   | { kind: 'brain-map' }
+  // The personality of the brain, and how it came to be.
+  | { kind: 'personality' }
   // The documentation, at the page with this repository path; none for its first page. A heading
   // is the id of the one the page is shown from.
   | { kind: 'docs'; path?: string; heading?: string }
@@ -428,6 +430,8 @@ export function pageId(page: Page): string {
       return `brain-entry:${page.id}`
     case 'brain-map':
       return 'brain-map'
+    case 'personality':
+      return 'personality'
     case 'docs':
       return 'docs'
     case 'terminals':
@@ -470,6 +474,8 @@ export function pageTitle(page: Page): string {
       return page.title
     case 'brain-map':
       return 'Brain'
+    case 'personality':
+      return 'Personality'
     case 'docs':
       return 'Documentation'
     case 'terminals':
@@ -493,9 +499,9 @@ export function tabTitle(
 }
 
 // The section of the rail a page belongs to, when it belongs to one: the notes are in the vault,
-// the map of the brain and an entry of it are in the brain, the runs are executions, a definition is
-// a definition of its kind. The pages of the rail's own buttons, above its divider, belong to no
-// section.
+// the map of the brain, an entry of it and the personality are in the brain, the runs are
+// executions, a definition is a definition of its kind. The pages of the rail's own buttons, above
+// its divider, belong to no section.
 export function sectionOf(page: Page): { section: RailSection; kind?: DefinitionKind } | null {
   switch (page.kind) {
     case 'note':
@@ -508,6 +514,7 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
       return { section: 'vault' }
     case 'brain-entry':
     case 'brain-map':
+    case 'personality':
       return { section: 'brain' }
     case 'docs':
       return { section: 'docs' }

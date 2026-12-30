@@ -126,6 +126,36 @@ test('the button in the panel opens one tab with the map', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Brain', exact: true })).toHaveCount(1)
 })
 
+test('the legend shows the icons of the list next to the shapes', async ({ page }) => {
+  learn(DEPLOY, 'deploy script')
+  await openMap(page)
+  const legend = showingPage(page).getByRole('region', { name: 'What the light means' })
+  const lines = legend.getByRole('listitem')
+  await expect(lines).toHaveText([
+    'Came up',
+    'Used',
+    'Stopped a command',
+    'Pinned',
+    'Lesson',
+    'Intention',
+    'Experience',
+    'Session or note',
+  ])
+
+  const icons = {
+    Pinned: 'pinned',
+    Lesson: 'fragment',
+    Intention: 'intention',
+    Experience: 'experience',
+  }
+  for (const [word, icon] of Object.entries(icons)) {
+    const row = lines.filter({ hasText: word })
+    await expect(row.locator('.brain-legend-mark')).toHaveCount(1)
+    await expect(row.locator('.brain-mark')).toHaveAttribute('data-icon', icon)
+  }
+  await expect(legend.locator('[data-icon]')).toHaveCount(4)
+})
+
 test('a click on a line of the list marks the entry and opens no tab', async ({ page }) => {
   learn(DEPLOY, 'deploy script')
   await openMap(page)
@@ -153,6 +183,39 @@ test('a click on a point marks its line, in a closed topic too', async ({ page }
   await clickMap(page, { x: 5, y: 5 })
   await expect(card(page, 'Lit last')).toBeVisible()
   await expect(line(page, 'Where it stands')).not.toHaveAttribute('aria-current', /.*/)
+})
+
+test('a marked entry lists what it is linked to, and leads there', async ({ page }) => {
+  const deploy = learn(DEPLOY, 'deploy script')
+  const labels = learn(LABELS, 'label printer')
+  learn('Book the train early.', 'train ticket', 'travel')
+  // The light sleep links two that were used together in several sessions.
+  appendFileSync(
+    join(world().work, 'brain', 'record.jsonl'),
+    `${JSON.stringify({
+      kind: 'linked',
+      at: '2026-01-14T12:00:00+00:00',
+      topic: 'shop',
+      target: deploy,
+      other: labels,
+    })}\n`,
+  )
+  await openMap(page)
+  await topicButton(page, 'shop').click()
+  await line(page, DEPLOY).click()
+  const linked = card(page, 'Marked').getByRole('region', { name: 'Linked to' })
+  await expect(linked.getByRole('button')).toHaveText([LABELS])
+  await linked.getByRole('button').hover()
+
+  // Only the first holds the link, and it leads back too.
+  await linked.getByRole('button').click()
+  await expect(line(page, LABELS)).toHaveAttribute('aria-current', 'true')
+  await expect(linked.getByRole('button')).toHaveText([DEPLOY])
+
+  await topicButton(page, 'travel').click()
+  await line(page, 'Book the train early.').click()
+  await expect(card(page, 'Marked')).toContainText('Book the train early.')
+  await expect(linked).toHaveCount(0)
 })
 
 test('a click on a session shows what comes from it, and leads to each entry', async ({ page }) => {

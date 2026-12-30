@@ -18,6 +18,7 @@ import {
   regionNamedAt,
   viewOf,
   type BrainLayout,
+  type MapLink,
   type Region,
 } from '../domain/brain-layout.ts'
 import { nextDrawIn, sceneAt, type Known, type Look, type Subject } from '../domain/brain-light.ts'
@@ -101,6 +102,7 @@ export function BrainCanvas({
   clock,
   playing,
   marked,
+  pointed,
   onMark,
 }: {
   layout: BrainLayout
@@ -111,6 +113,8 @@ export function BrainCanvas({
   clock: () => Omit<Look, 'calm'>
   playing: boolean
   marked: string | null
+  // The link the card beside the map points at, from the entry on the card.
+  pointed: MapLink | null
   onMark: (address: string | null) => void
 }): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -159,7 +163,7 @@ export function BrainCanvas({
       ctx.drawImage(drawn.canvas, 0, 0)
       ctx.scale(ratio, ratio)
       const view = viewOf(size.width, size.height)
-      drawLight(ctx, layout, scene, colours, view, { marked, hovered, named, placeOf })
+      drawLight(ctx, layout, scene, colours, view, { marked, hovered, pointed, named, placeOf })
       const label = mapLabel(layout, scene)
       if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label)
 
@@ -181,6 +185,7 @@ export function BrainCanvas({
     playing,
     marked,
     hovered,
+    pointed,
     named,
     size,
     // Which `coloursOf` reads from the page.

@@ -3,12 +3,20 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BrainCanvas } from '../components/BrainCanvas.tsx'
 import { BrainDay } from '../components/BrainDay.tsx'
+import { BrainEntryIcon } from '../components/BrainEntryIcon.tsx'
 import { BrainLitCard } from '../components/BrainLitCard.tsx'
 import { BrainOff } from '../components/BrainOff.tsx'
 import { BrainSourceCard } from '../components/BrainSourceCard.tsx'
 import { pause, play, settle, speedOf, stillAt, timeOf, type Clock } from '../domain/brain-clock.ts'
 import { boundsOf, dayOfTime, MINUTE_MS, rangeOf, type Happening } from '../domain/brain-day.ts'
-import { isRootAddress, layoutOf, withTitles, type BrainLayout } from '../domain/brain-layout.ts'
+import {
+  isRootAddress,
+  layoutOf,
+  partnersOf,
+  withTitles,
+  type BrainLayout,
+  type MapLink,
+} from '../domain/brain-layout.ts'
 import { finderOf, lastLit, type Known } from '../domain/brain-light.ts'
 import { assignPlaces, readPlaces, writePlaces, type Places } from '../domain/brain-regions.ts'
 import { countsText, happeningText } from '../domain/brain-words.ts'
@@ -148,34 +156,47 @@ function LegendMark({
   )
 }
 
+// Keeps the place of an icon, so that all words of the legend stand below each other.
+function NoIcon() {
+  return <span className="brain-mark" aria-hidden="true" />
+}
+
 function Legend() {
   return (
     <section className="card" aria-label="What the light means">
       <h2 className="card-title">What the light means</h2>
       <ul className="brain-legend">
         <li>
-          <LegendMark kind="came-up" /> Came up
+          <LegendMark kind="came-up" />
+          <NoIcon /> Came up
         </li>
         <li>
-          <LegendMark kind="used" /> Used
+          <LegendMark kind="used" />
+          <NoIcon /> Used
         </li>
         <li>
-          <LegendMark kind="stopped" /> Stopped a command
+          <LegendMark kind="stopped" />
+          <NoIcon /> Stopped a command
         </li>
         <li>
-          <LegendMark kind="pinned" /> Pinned
+          <LegendMark kind="pinned" />
+          <BrainEntryIcon icon="pinned" /> Pinned
         </li>
         <li>
-          <LegendMark kind="round" /> Lesson
+          <LegendMark kind="round" />
+          <BrainEntryIcon icon="fragment" /> Lesson
         </li>
         <li>
-          <LegendMark kind="triangle" /> Intention
+          <LegendMark kind="triangle" />
+          <BrainEntryIcon icon="intention" /> Intention
         </li>
         <li>
-          <LegendMark kind="diamond" /> Experience
+          <LegendMark kind="diamond" />
+          <BrainEntryIcon icon="experience" /> Experience
         </li>
         <li>
-          <LegendMark kind="root" /> Session or note
+          <LegendMark kind="root" />
+          <NoIcon /> Session or note
         </li>
       </ul>
     </section>
@@ -272,6 +293,17 @@ function BrainMap({
   const isForgotten = forgotten?.address === address && forgotten?.entries === entries
   const entry = address === null || isForgotten ? undefined : entryAt(entries, address)
 
+  const linked = useMemo(
+    () =>
+      address === null
+        ? []
+        : partnersOf(layout.links, address).flatMap((one) => entryAt(entries, one) ?? []),
+    [layout, entries, address],
+  )
+  const [pointedAt, setPointedAt] = useState<MapLink | null>(null)
+  // Another entry may have come onto the card under the pointer.
+  const pointed = pointedAt?.a === address ? pointedAt : null
+
   // The same array while no more has happened, since the texts are looked up in everything held.
   const inOrder = useMemo(() => happenings.toSorted((a, b) => a.at - b.at), [happenings])
   const count = inOrder.filter(({ at }) => at <= time).length
@@ -305,6 +337,7 @@ function BrainMap({
             clock={look}
             playing={clock.mode === 'playing'}
             marked={root === undefined ? markedEntry : marked}
+            pointed={pointed}
             onMark={onMark}
           />
           <BrainDay
@@ -344,10 +377,19 @@ function BrainMap({
             marked={markedEntry !== null}
             loading={state.status === 'loading'}
             entry={entry}
+            linked={linked}
             topic={litSubject?.topic ?? ofKept.at(-1)?.event.topic ?? null}
             lit={lit}
             past={!isLive}
             now={now}
+            onMark={onMark}
+            onPoint={(to) =>
+              setPointedAt((before) => {
+                if (to === null || address === null) return null
+                const isSame = before?.a === address && before.b === to
+                return isSame ? before : { a: address, b: to }
+              })
+            }
             onOpen={onOpen}
             onBusy={hold}
             onChanged={reload}

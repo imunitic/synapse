@@ -221,6 +221,23 @@ describe('the map of the brain', () => {
   })
 })
 
+describe('the personality', () => {
+  it('is one page of the section Brain, opened once', () => {
+    const page = { kind: 'personality' } as const
+    expect(pageId(page)).toBe('personality')
+    expect(pageTitle(page)).toBe('Personality')
+    expect(sectionOf(page)).toEqual({ section: 'brain' })
+    expect(sidebarOf(page)).toBeNull()
+    const opened = run([
+      { type: 'openPage', page },
+      { type: 'openPage', page: settings },
+      { type: 'openPage', page },
+    ])
+    expect(opened.tabs.map((t) => t.id)).toEqual(['personality', 'settings:general'])
+    expect(opened).toMatchObject({ activeId: 'personality', section: 'brain' })
+  })
+})
+
 describe('the new note page', () => {
   it('is one tab, with its own id and title, that opening again does not repeat', () => {
     const page = { kind: 'new-note' } as const

@@ -421,12 +421,28 @@ There are five commands:
 synapse personality seed "<prompt>"     begin one, also with --file <path> or from standard input
 synapse personality notice "<trait>" --session <harness>:<id>
                                         say that a trait showed in this session
-synapse personality show                the seed and the traits
+synapse personality show [--format json|text]
+                                        the seed, the traits and what is noted
 synapse personality log                 what changed, when and from which sessions
 synapse personality reset [--to <date>] go back to the seed, or to the end of a day
 ```
 
 `notice` is for the agents; the stop hook gives them the whole command. The report of the deep sleep says which traits entered and left in that run, and `synapse personality log` says it for all of them. A reset deletes nothing: the log keeps what was there before, and `--to` can bring it back.
+
+`show` also lists the traits that are only noted, the closest to entering first, with how far each one is, such as "shown in 2 of 3 sessions, on 1 of 3 days".
+
+`show --format json` is for programs. It prints one object on one line, in the format `synapse-personality/v1`:
+
+| Member | What it holds |
+|---|---|
+| `limits` | How many `places` there are, and in how many `sessions` and on how many `days` a trait has to show to enter |
+| `evict`, `next_to_go` | Which one goes when it is full, `oldest` or `random`, and the id of the one that goes next. The id is `null` when there is still room or a random one goes |
+| `seed`, `traits` | The seed, and the traits: first those that are in, then those on the way, then those that left |
+| `resets` | Each reset: when it was (`at`), and the day it went back to (`to`), or `null` for the seed |
+
+The seed and each trait have a `state`, which is `in`, `on_the_way` or `left`. `sightings` are the sessions it showed in. `spans` are the times it was in the personality, and `to` of a span is `null` while it lasts. `sessions` and `days` are the counts that matter now, so after a reset they can be lower than the number of sightings. Without a personality, `seed` is `null`, the lists are empty and the exit code is 0.
+
+Synapse Desktop shows the same in a tab, with a chart: [See the personality](../user/brain.md#see-the-personality).
 
 ## Switching parts off
 

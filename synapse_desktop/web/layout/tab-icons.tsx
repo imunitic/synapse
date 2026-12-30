@@ -29,6 +29,7 @@ export const TAB_ICONS: Record<Page['kind'], ComponentType> = {
   'new-schema': VaultIcon,
   'brain-entry': BrainIcon,
   'brain-map': BrainIcon,
+  personality: BrainIcon,
   docs: DocsIcon,
   settings: SettingsIcon,
 }

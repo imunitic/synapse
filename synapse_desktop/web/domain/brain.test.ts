@@ -4,6 +4,7 @@ import {
   addressOf,
   entryAt,
   forgetEntry,
+  iconOf,
   lineOf,
   pinEntry,
   readBrain,
@@ -265,6 +266,14 @@ describe('an entry', () => {
     expect(lineOf(entry('f-1', { text: 'Water first.' }))).toBe('Water first.')
     expect(lineOf(experience('e-1', { matter: 'Kiln trial' }))).toBe('Kiln trial')
     expect(lineOf(experience('e-2', { kind: 'stand', matter: '' }))).toBe('Where it stands')
+  })
+
+  it('has an icon of its own kind', () => {
+    expect(iconOf(experience('e-1', { kind: 'stand', matter: '' }))).toBe('stand')
+    expect(iconOf(experience('e-2'))).toBe('experience')
+    expect(iconOf(entry('i-1', { type: 'intention' }))).toBe('intention')
+    expect(iconOf(entry('f-1', { pinned: true }))).toBe('pinned')
+    expect(iconOf(entry('f-2'))).toBe('fragment')
   })
 
   it('comes from a note, a session or nowhere', () => {

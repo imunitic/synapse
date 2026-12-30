@@ -112,6 +112,47 @@ test('the list is by topic, the largest first, and each topic has its order', as
   await expect(line(page, 'Experience price labels')).toBeVisible()
 })
 
+test('each line has the icon of what it is', async ({ page }) => {
+  learn('The plain lesson.', 'plain lesson')
+  brain(['pin', learn('The pinned lesson.', 'pinned lesson')])
+  brain(
+    [
+      ...['remember', '--open', '--matter', 'order netting', '--until', '2999-04-30'],
+      ...['--session', 'claude:s1', '--topic', 'shop'],
+    ],
+    'Order bird netting.',
+  )
+  remember('Counted twice.', 'stock count')
+  brain(['remember', '--stand', '--session', 'claude:s1', '--topic', 'shop'], 'It opens in May.')
+  brain(
+    ['learn', '--cue', 'zsh star', '--general', '--session', 'claude:s1'],
+    'Quote a pattern with a star.',
+  )
+  await openTopic(page, 'shop')
+
+  const marks = held(page).locator('.brain-entry .brain-mark')
+  await expect(marks).toHaveCount(5)
+  const icons = await marks.evaluateAll((all) => all.map((mark) => mark.getAttribute('data-icon')))
+  expect(icons).toEqual(['stand', 'pinned', 'fragment', 'intention', 'experience'])
+  await expect(line(page, 'Experience Where it stands')).toBeVisible()
+
+  // The globe is the only one of the two that has a circle.
+  const shop = topicButton(page, 'shop')
+  const everywhere = topicButton(page, 'everywhere')
+  await expect(everywhere.locator('svg circle')).toHaveCount(1)
+  await expect(shop.locator('svg circle')).toHaveCount(0)
+
+  const colorOf = (icon: Locator) => icon.evaluate((element) => getComputedStyle(element).color)
+  const folder = shop.locator('svg').nth(1)
+  const entryIcon = marks.first().locator('svg')
+  const folderColor = await colorOf(folder)
+  expect(await colorOf(everywhere.locator('svg').nth(1))).toBe(folderColor)
+  expect(await colorOf(entryIcon)).not.toBe(folderColor)
+
+  const leftOf = (icon: Locator) => icon.evaluate((element) => element.getBoundingClientRect().left)
+  expect(Math.abs((await leftOf(entryIcon)) - (await leftOf(folder)))).toBeLessThanOrEqual(1)
+})
+
 test('a search opens the topics that match and leaves the kept choice', async ({ page }) => {
   learn(DEPLOY, 'deploy script')
   learn('Water in the evening.', 'dry plants', 'garden')

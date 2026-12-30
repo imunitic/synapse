@@ -309,13 +309,16 @@ jobs:
 
   # The desktop app in a browser: the pages and the server on the programs the
   # acceptance job built, with the scripted runner, so that no agent is started
-  # and nothing costs anything. Once against each host of the app.
+  # and nothing costs anything. Once against each host of the app, each time
+  # split into three shards. A shard is a job with a world and a host of its own,
+  # and runs whole spec files, one after another.
   desktop-e2e:
     needs: acceptance
     strategy:
       fail-fast: false
       matrix:
         host: [node, rust]
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
 
     steps:
@@ -356,13 +359,13 @@ jobs:
 
       - name: End-to-end tests
         working-directory: synapse_desktop
-        run: npm run e2e -- --host ${{ matrix.host }}
+        run: npm run e2e -- --host ${{ matrix.host }} --shard=${{ matrix.shard }}/3
 
       - name: Report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.host }}
+          name: playwright-report-${{ matrix.host }}-${{ matrix.shard }}
           path: |
             synapse_desktop/playwright-report
             synapse_desktop/test-results
