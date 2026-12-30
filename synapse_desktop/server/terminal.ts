@@ -76,7 +76,11 @@ export const spawnPty: SpawnPty = (file, args, options) => {
       pty.write(data)
     },
     resize: (cols, rows) => {
-      pty.resize(cols, rows)
+      try {
+        pty.resize(cols, rows)
+      } catch {
+        // It has ended already, and its exit is not known yet.
+      }
     },
     kill: () => {
       pty.kill()
