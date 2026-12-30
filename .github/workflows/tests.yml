@@ -1,6 +1,7 @@
 name: tests
 
-# Every push and pull request. Needs no secrets: git is stubbed by
+# Every push to main and every pull request. A tag is set on a commit that main
+# has tested, so it runs only the release workflow. Needs no secrets: git is stubbed by
 # tests/acceptance/fixtures/fake-bin/git, and tree-sitter with its grammar
 # cloning by the program `synapse-fake`, so nothing here touches a network
 # (beyond fetching the toolchain and the pinned test data), a real vault or a
@@ -8,29 +9,61 @@ name: tests
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 # A newer push to a pull request cancels the run of the older one, so runs of
 # superseded commits do not hold runners (above all macOS ones, of which GitHub
-# allows few at once). Runs on main and on tags are never cancelled.
+# allows few at once). Runs on main are never cancelled.
 concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # What the `macos` job has to check: everything on main, and in a pull request
+  # only the code that changed. A job often waits long for a macOS runner, or
+  # gets none and is cancelled. Linux and Windows always run every test, so
+  # macOS is left out only when nothing changed that can behave differently
+  # there.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ada: ${{ steps.changed.outputs.ada }}
+      rust: ${{ steps.changed.outputs.rust }}
+
+    steps:
+      # A pull request is checked out as its merge into main, whose first parent
+      # is main.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: What changed
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" != pull_request ]]; then
+            printf 'ada=true\nrust=true\n' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          changed() {
+            if grep -qE "$1" <<<"$files"; then echo true; else echo false; fi
+          }
+          both='^justfile$|^\.github/workflows/tests\.yml$'
+          ada=$(changed "$both|^(synapse|synapse_cli|synapse_pipeline|testdata|tests/unit|tools|ucd)/")
+          rust=$(changed "$both|^synapse_desktop/(src-tauri/|rust-toolchain\.toml$)")
+          printf 'ada=%s\nrust=%s\n' "$ada" "$rust" | tee -a "$GITHUB_OUTPUT"
+
   # Builds the programs, runs the AUnit suite with contracts checked at run
-  # time and proves the SPARK units, on the platforms that have a release, then
-  # checks the generated Unicode tables are current. Windows joins the matrix
-  # when its port passes the suite.
+  # time and proves the SPARK units, then checks the generated Unicode tables are
+  # current. The `macos` job does the same on macOS.
   unit:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15, not macos-latest: the macOS 26 image's SDK lists an architecture
-        # that the linker of the GNAT toolchain rejects.
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -68,6 +101,60 @@ jobs:
 
       - name: Generated Unicode tables are current
         run: just gen-check
+
+  # The checks of `desktop-host` and of `unit` on macOS, in one job, so that a
+  # pull request waits for one runner at most.
+  macos:
+    needs: changes
+    if: needs.changes.outputs.ada == 'true' || needs.changes.outputs.rust == 'true'
+    # macos-15, not macos-latest: in October 2026 the image of macOS 26 came with
+    # the SDK of macOS 27, which the linker of GNAT 16.1 could not read.
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: extractions/setup-just@v4
+
+      - name: Rust toolchain
+        if: needs.changes.outputs.rust == 'true'
+        # The version is in synapse_desktop/rust-toolchain.toml.
+        working-directory: synapse_desktop
+        run: rustup toolchain install --no-self-update
+
+      - uses: actions/cache@v4
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            synapse_desktop/src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('synapse_desktop/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Rust host checks
+        if: needs.changes.outputs.rust == 'true'
+        run: just desktop-host-check
+
+      # A failed Rust check does not hide what the Ada code does: getting another
+      # runner takes long.
+      - uses: alire-project/setup-alire@v6
+        if: ${{ !cancelled() && needs.changes.outputs.ada == 'true' }}
+
+      - uses: actions/cache@v4
+        if: ${{ !cancelled() && needs.changes.outputs.ada == 'true' }}
+        with:
+          path: |
+            synapse/obj
+            synapse_cli/obj
+            synapse_pipeline/obj
+            tests/unit/obj
+            tests/acceptance/obj
+          key: obj-${{ runner.os }}-unit-${{ github.sha }}
+          restore-keys: obj-${{ runner.os }}-unit-
+
+      - name: Ada build, tests, proofs and generated tables
+        if: ${{ !cancelled() && needs.changes.outputs.ada == 'true' }}
+        run: just build test prove gen-check
 
   # The subprocess suite and the doc checks, against the built programs. Linux
   # only: the two shells disagree in ways that pass silently on one of them
@@ -148,9 +235,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A pull request leaves macOS out: GitHub allows an account few macOS
-        # runners at once, `unit` already runs on macOS for every pull
-        # request, and main and every tag package on macOS too.
+        # A pull request leaves macOS out, since a macOS runner is hard to get:
+        # the `macos` job runs the tests there, and main packages on macOS too.
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "macos-15", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
 
@@ -198,13 +284,13 @@ jobs:
       - name: Desktop app checks
         run: just desktop-check
 
-  # The Rust host of the desktop app: format, lint and its tests, on the platforms
-  # the app is built for. It always runs, like `desktop`.
+  # The Rust host of the desktop app: format, lint and its tests. It always runs,
+  # like `desktop`. The `macos` job does the same on macOS.
   desktop-host:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
 
     steps:

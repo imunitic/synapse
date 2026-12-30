@@ -71,6 +71,10 @@ A filter of `test-one` or `acceptance-one` matches the start of a test's full na
 because routine names contain spaces. A filter that matches no test fails. Without an argument, the
 runners read the filter from `SYNAPSE_TEST_FILTER`.
 
+On a pull request, CI runs one macOS job, and only when the change touches the Ada code, the Rust host,
+the `justfile` or the test workflow, because GitHub has too few macOS machines. The Linux and Windows jobs
+always run. On `main` everything runs, also on macOS, so look at that run after a merge.
+
 The AUnit suite is in `tests/unit`, and the acceptance suite in `tests/acceptance`, a crate of its own.
 The acceptance suite runs against a home folder, a repository and a vault made for each test, so it
 touches neither your configuration nor your vault.
