@@ -11,6 +11,7 @@ import { terminalHandlers, terminalStream } from './terminal-bus.ts'
 import { createSessions, DETACHED_TTL_MS, type Sessions, type Sink } from './terminal-sessions.ts'
 import {
   defaultPlan,
+  spawnPty,
   type EndSignal,
   type Pty,
   type SpawnPty,
@@ -858,6 +859,19 @@ describe('shutting down', () => {
     expect(ptys[0]?.signals).toEqual([])
     expect(ptys[0]?.killed).toBe(false)
     expect(sessions.list('local')).toEqual([])
+  })
+})
+
+describe('a program in a real pseudo terminal', () => {
+  it('can be resized after it ended, which does nothing', async () => {
+    const pty = spawnPty(process.execPath, ['--version'], {
+      cwd: tmpdir(),
+      env: { ...process.env, TERM: 'xterm-256color' } as Record<string, string>,
+      cols: 80,
+      rows: 24,
+    })
+    await new Promise<void>((ended) => pty.onExit(() => ended()))
+    expect(() => pty.resize(100, 30)).not.toThrow()
   })
 })
 
