@@ -21,7 +21,7 @@ const SCRIPT = resolve(import.meta.dirname, 'live-deploy.sh')
 const DESKTOP = resolve(import.meta.dirname, '..')
 // The Synapse version the image pins; the fake images report it, as real ones built from it would.
 const SYNAPSE_VERSION =
-  /@imunitic\/synapse@([0-9][0-9.]*)/.exec(
+  /^ARG SYNAPSE_VERSION=([0-9][0-9.]*)/m.exec(
     readFileSync(join(DESKTOP, 'Dockerfile.private-host'), 'utf8'),
   )?.[1] ?? 'missing'
 const SECRET = 'live-token-must-never-appear-0123456789'

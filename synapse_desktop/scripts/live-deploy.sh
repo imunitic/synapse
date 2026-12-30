@@ -271,8 +271,10 @@ other_containers() {
 
 # ---------------------------------------------------------------- expectations
 
+# Releases up to Synapse 0.56.0 named the version in the npm line; a rollback still reads those.
 expected_synapse_version() {
-  sed -n 's/.*@imunitic\/synapse@\([0-9][0-9.]*\).*/\1/p' "$REPO/$DOCKERFILE_HOST" | head -n1
+  sed -n -e 's/^ARG SYNAPSE_VERSION=\([0-9][0-9.]*\).*/\1/p' \
+    -e 's/.*@imunitic\/synapse@\([0-9][0-9.]*\).*/\1/p' "$REPO/$DOCKERFILE_HOST" | head -n1
 }
 
 # Reads mem_limit, pids_limit and init of one service from the Compose file.

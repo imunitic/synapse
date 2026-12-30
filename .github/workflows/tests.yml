@@ -232,6 +232,21 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # The branch only: on main, a release is tagged after the commit that would have to name it.
+      - name: Check that the image has the newest Synapse release merged into the branch
+        if: (github.head_ref || github.ref_name) == 'feature/pwa-remote-host-foundation'
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          merged=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$COMMIT")
+          pinned=$(sed -n 's/^ARG SYNAPSE_VERSION=//p' synapse_desktop/Dockerfile.private-host)
+          echo "merged release $merged, image v$pinned"
+          if [ "$merged" != "v$pinned" ]; then
+            echo "::error::set SYNAPSE_VERSION in synapse_desktop/Dockerfile.private-host to ${merged#v}"
+            exit 1
+          fi
       - name: Build private Node host image
         run: docker build -f synapse_desktop/Dockerfile.private-host -t synapse-private-host:ci .
       - name: Build private gateway image
@@ -244,6 +259,19 @@ jobs:
         run: |
           docker run --rm --network none --entrypoint node synapse-private-host:ci \
             -e "import('@lydell/node-pty').then(() => console.log('private PTY dependency loaded'))"
+
+      - name: Verify the app's programs and their wrappers in a login shell
+        run: |
+          docker run --rm --network none synapse-private-host:ci bash -ec '
+            mkdir -p ~/.local/bin /tmp/shims
+            printf "#!/bin/sh\necho reached the harness\n" > ~/.local/bin/claude
+            chmod +x ~/.local/bin/claude
+            ln -s "$(command -v synapse-wrap)" /tmp/shims/claude
+            echo "{\"env\":{},\"args\":[],\"tracking\":null}" > /tmp/shims/claude.json
+            export SYNAPSE_SHIM_DIR=/tmp/shims
+            test "$(bash -lc "type -t claude")" = function
+            test "$(bash -lc claude)" = "reached the harness"
+          '
 
       - name: Verify harnesses are seeded into an empty home without network
         run: |
