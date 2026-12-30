@@ -41,6 +41,60 @@
   color: var(--strong);
 }
 
+/* The account button stays at the foot of the rail; its menu opens to the right of it. */
+.rail-account {
+  position: relative;
+  margin-top: auto;
+}
+
+.account-menu {
+  position: absolute;
+  left: calc(100% + 8px);
+  bottom: 0;
+  z-index: 20;
+  width: 16rem;
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+.account-who {
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+
+.sign-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sign-out [role='alert'] {
+  color: var(--bad-text);
+}
+
+.account-settings {
+  margin: 0 12px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.8125rem;
+}
+
+.account-heading {
+  margin: 0 0 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
 .rail-divider {
   width: 24px;
   height: 1px;

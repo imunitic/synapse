@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fragmentLink, LinkSource } from './link-source.ts'
 
+// A transport without watchLinks, so that no test opens a WebSocket to the host: its reconnect
+// timer would outlive the test and find the stubbed window.
+vi.mock('../transport/index.ts', () => ({ transport: {} }))
+
 // Past the microtasks that are waiting.
 const settled = () => new Promise((resolve) => setTimeout(resolve))
 

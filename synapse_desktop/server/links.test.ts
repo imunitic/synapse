@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
+import { agentRunsEnvironment } from './agent-runs.ts'
 import { createLinkHub, handleLinks, isAppLink, linksEnvironment } from './links.ts'
 
 describe('the link hub', () => {
@@ -81,9 +82,18 @@ describe('the links route', () => {
 
 describe('the variables of a terminal', () => {
   it('name the route and the links token', () => {
-    expect(linksEnvironment(5174, 'tok')).toEqual({
+    expect(linksEnvironment('127.0.0.1', 5174, 'tok')).toEqual({
       SYNAPSE_DESKTOP_LINKS: 'http://127.0.0.1:5174/links',
       SYNAPSE_DESKTOP_LINKS_TOKEN: 'tok',
     })
+  })
+
+  it('name the private address of a host that does not listen on 127.0.0.1', () => {
+    expect(linksEnvironment('172.29.101.2', 5174, 'tok').SYNAPSE_DESKTOP_LINKS).toBe(
+      'http://172.29.101.2:5174/links',
+    )
+    expect(agentRunsEnvironment('172.29.101.2', 5174, 'tok').SYNAPSE_DESKTOP_RUNS).toBe(
+      'http://172.29.101.2:5174/agent-runs',
+    )
   })
 })

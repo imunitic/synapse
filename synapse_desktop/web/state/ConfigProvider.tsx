@@ -6,6 +6,7 @@ import type { AppConfig } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { BUILT_IN_FONT, appRootPixels, fontStack } from '../domain/fonts.ts'
 import { ConfigContext, type ConfigState } from './config.tsx'
+import { useConnected } from './reconnected.ts'
 import { useWatch } from './useWatch.ts'
 
 // Reads the app's settings, follows their changes and saves them.
@@ -44,6 +45,11 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   useEffect(load, [load])
   useWatch('config', load)
+  // Settings that could not be read, or that changed while the connection was down, are read when a
+  // connection is made. `turn` keeps such a read from overtaking a save.
+  useConnected((reconnect) => {
+    if (reconnect || state.status === 'failed') load()
+  })
 
   const config = state.status === 'ready' ? state.config : null
   const appFont = config?.appFont ?? null

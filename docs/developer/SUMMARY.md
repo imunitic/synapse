@@ -14,6 +14,8 @@
 - [Synapse Pipeline](pipeline.md)
 - [Synapse Desktop](desktop.md)
   - [The desktop protocol](desktop-protocol.md)
+  - [Remote PWA deployment design](pwa-remote-deployment-design.md)
+  - [Private PWA staging gates](private-pwa-staging-gates.md)
 - [Harness integration](harness-integration.md)
 - [Configuration](configuration.md)
 

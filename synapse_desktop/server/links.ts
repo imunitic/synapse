@@ -46,9 +46,14 @@ export function newLinksToken(): string {
 }
 
 // The variables a terminal of the host gets, so that `synapse-open` in it reaches the host.
-export function linksEnvironment(port: number, token: string): Record<string, string> {
+// `address` is the one the host listens on: a private container does not listen on 127.0.0.1.
+export function linksEnvironment(
+  address: string,
+  port: number,
+  token: string,
+): Record<string, string> {
   return {
-    SYNAPSE_DESKTOP_LINKS: `http://127.0.0.1:${port}/links`,
+    SYNAPSE_DESKTOP_LINKS: `http://${address}:${port}/links`,
     SYNAPSE_DESKTOP_LINKS_TOKEN: token,
   }
 }

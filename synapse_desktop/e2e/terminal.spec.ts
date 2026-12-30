@@ -444,6 +444,35 @@ test('a harness can be started directly in a tab of its own', async ({ page }) =
   await expect(page.getByRole('tab', { name: 'Claude Code 1' })).toHaveCount(0)
 })
 
+test('an ended claude resumes its conversation in the same tab', async ({ page }) => {
+  await startHarness(page, 'Claude Code', world().root)
+  await expect(await showConversation(page)).toContainText('Fix the bug in a.txt')
+  const started = (await screen(page).innerText()).match(/--session-id (\S+)/)?.[1]
+  expect(started).toBeDefined()
+
+  await type(page, 'quit')
+  await expect(page.getByText('The session ended.')).toBeVisible()
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+
+  await expect(screen(page)).toContainText(`--resume ${started}`)
+  await expect(page.getByText('The session ended.')).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Claude Code 1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await expect(page.getByRole('tab', { name: /^Claude Code/ })).toHaveCount(1)
+  await type(page, 'hello')
+  await expect(screen(page)).toContainText('typed: hello')
+})
+
+test('a shell that ended offers no resume', async ({ page }) => {
+  await openTerminals(page, world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  await type(page, 'exit')
+  await expect(page.getByText('The session ended.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0)
+})
+
 test('shells have tabs: each goes on while the others show, and closing one leaves the rest', async ({
   page,
 }) => {

@@ -1,0 +1,174 @@
+name: Deploy private Synapse live
+# Started by hand only. Every action runs synapse_desktop/scripts/live-deploy.sh
+# on the VPS. A deploy backs up the homes, verifies the release and rolls back by
+# itself when verification fails; a rollback makes no backup. Both stop all three
+# containers and end every open terminal. See synapse_desktop/PRIVATE_STAGING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do on the VPS
+        type: choice
+        options: [deploy, rollback, status, adopt]
+        default: deploy
+      commit:
+        description: >-
+          deploy: commit to deploy (empty: head of feature/pwa-remote-host-foundation).
+          rollback: kept release to return to (empty: the previous release).
+        type: string
+        required: false
+        default: ""
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: synapse-private-live
+  cancel-in-progress: false
+env:
+  BRANCH: feature/pwa-remote-host-foundation
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      script_commit: ${{ steps.resolve.outputs.script_commit }}
+    steps:
+      - name: Resolve the commit and require passed CI for a deployment
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ACTION: ${{ inputs.action }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$COMMIT" && ! "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::commit must be a hexadecimal commit id"
+            exit 1
+          fi
+          head=$(gh api "repos/$REPOSITORY/commits/$BRANCH" --jq .sha)
+          commit=""
+          script_commit="$head"
+          case "$ACTION" in
+            deploy)
+              commit=$(gh api "repos/$REPOSITORY/commits/${COMMIT:-$head}" --jq .sha)
+              # The VPS runs this commit's own live-deploy.sh, so it must be on the branch: the
+              # commits API also finds commits of other branches and of pull requests from forks.
+              relation=$(gh api "repos/$REPOSITORY/compare/$commit...$head" --jq .status)
+              if [[ "$relation" != identical && "$relation" != ahead ]]; then
+                echo "::error::$commit is not on $BRANCH; deploy only a commit of the branch"
+                exit 1
+              fi
+              # A passed run of this repository's branch, not of a fork whose branch has the
+              # same name or of a pull request that changed tests.yml.
+              passed=$(gh api "repos/$REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$commit&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.head_repository.full_name == env.REPOSITORY and .head_branch == env.BRANCH)] | length')
+              if [[ "$passed" -lt 1 ]]; then
+                echo "::error::no successful tests.yml run of $BRANCH for $commit; deploy only a commit whose CI passed"
+                exit 1
+              fi
+              script_commit="$commit"
+              ;;
+            rollback)
+              commit="$COMMIT"
+              ;;
+            status | adopt)
+              if [[ -n "$COMMIT" ]]; then
+                echo "::error::$ACTION takes no commit"
+                exit 1
+              fi
+              ;;
+          esac
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "script_commit=$script_commit" >> "$GITHUB_OUTPUT"
+          echo "Action $ACTION, commit ${commit:-none}, script from $script_commit"
+
+  live:
+    needs: resolve
+    runs-on: ubuntu-latest
+    # Starting this workflow by hand is the approval; the environment holds
+    # the SSH secrets and requires no reviewer.
+    environment: live
+    env:
+      DEPLOY_REPOSITORY: ${{ github.repository }}
+      DEPLOY_ACTION: ${{ inputs.action }}
+      DEPLOY_COMMIT: ${{ needs.resolve.outputs.commit }}
+      DEPLOY_SCRIPT_COMMIT: ${{ needs.resolve.outputs.script_commit }}
+    steps:
+      - name: Run live-deploy.sh on the VPS
+        id: remote
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5, first with capture_stdout from v1.2.1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          fingerprint: ${{ secrets.VPS_FINGERPRINT }}
+          command_timeout: 45m
+          capture_stdout: true
+          # No token: the repository is public, so the VPS fetches without one. A token in envs
+          # would be on the remote shell's command line, which every local account can read.
+          envs: DEPLOY_REPOSITORY,DEPLOY_ACTION,DEPLOY_COMMIT,DEPLOY_SCRIPT_COMMIT
+          script: |
+            set -eu
+            test "$(whoami)" = synapse-deploy
+            export DOCKER_HOST=unix:///run/user/1001/docker.sock
+            unset DOCKER_CONTEXT
+            cd /opt/synapse
+            git remote set-url origin "https://github.com/${DEPLOY_REPOSITORY}.git"
+            # The live checkout may predate the script, so it always comes from
+            # the resolved commit. Fetching changes no checkout.
+            GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin "$DEPLOY_SCRIPT_COMMIT"
+            script=$(mktemp)
+            trap 'rm -f "$script" "$script.out" "$script.log"' EXIT
+            git show "$DEPLOY_SCRIPT_COMMIT:synapse_desktop/scripts/live-deploy.sh" > "$script"
+            # The script always exits 0 and prints its result as deploy-status: the
+            # action captures stdout only when the command succeeds (it never writes
+            # the closing delimiter otherwise), and the report matters most on failure.
+            # The last step of this job fails it from deploy-status.
+            status=0
+            if [ "$DEPLOY_ACTION" = status ]; then
+              bash "$script" status --json > "$script.out" || status=$?
+              echo "deploy-status=$status"
+              echo '---report---'
+              cat "$script.out"
+              exit 0
+            fi
+            # The run gets its own session, so a lost SSH connection, a cancelled workflow or
+            # the command timeout cannot end it halfway, with the containers stopped: it
+            # finishes on the VPS and writes its report. This shell only follows its log.
+            setsid -w bash "$script" "$DEPLOY_ACTION" ${DEPLOY_COMMIT:+"$DEPLOY_COMMIT"} \
+              < /dev/null > "$script.log" 2>&1 &
+            pid=$!
+            tail -n +1 -f --pid="$pid" "$script.log" >&2 || true
+            wait "$pid" || status=$?
+            echo "deploy-status=$status"
+            echo '---report---'
+            cat "$(cat "$HOME/synapse-releases/last-report")" 2>/dev/null || echo '{}'
+            exit 0
+      - name: Add the report to the run summary
+        if: always()
+        env:
+          REMOTE_STDOUT: ${{ steps.remote.outputs.stdout }}
+        run: |
+          {
+            echo "### live-deploy.sh $DEPLOY_ACTION ${DEPLOY_COMMIT:-}"
+            echo
+            echo '```json'
+            printf '%s\n' "$REMOTE_STDOUT" | sed -n '/^---report---$/,$p' | sed '1d'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail when live-deploy.sh failed
+        if: always()
+        env:
+          REMOTE_STDOUT: ${{ steps.remote.outputs.stdout }}
+        run: |
+          status=$(printf '%s\n' "$REMOTE_STDOUT" | sed -n 's/^deploy-status=\([0-9][0-9]*\)$/\1/p' | tail -n1)
+          if [ -z "$status" ]; then
+            echo "::error::live-deploy.sh reported no result; see the step that ran it"
+            exit 1
+          fi
+          if [ "$status" != 0 ]; then
+            echo "::error::live-deploy.sh $DEPLOY_ACTION exited with status $status; see the run summary"
+            exit "$status"
+          fi

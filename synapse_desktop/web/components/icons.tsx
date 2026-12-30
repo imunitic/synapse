@@ -166,6 +166,13 @@ export const HomeIcon = () => (
   </Icon>
 )
 
+export const AccountIcon = () => (
+  <Icon>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
+  </Icon>
+)
+
 // Two sliders: the settings.
 export const SettingsIcon = () => (
   <Icon>

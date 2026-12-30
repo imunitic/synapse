@@ -58,9 +58,14 @@ export function newAgentRunsToken(): string {
 }
 
 // The variables a shell or harness tab gets, so that an agent's run in it reaches the host.
-export function agentRunsEnvironment(port: number, token: string): Record<string, string> {
+// `address` is the one the host listens on, as for the links.
+export function agentRunsEnvironment(
+  address: string,
+  port: number,
+  token: string,
+): Record<string, string> {
   return {
-    SYNAPSE_DESKTOP_RUNS: `http://127.0.0.1:${port}${PATH}`,
+    SYNAPSE_DESKTOP_RUNS: `http://${address}:${port}${PATH}`,
     SYNAPSE_DESKTOP_RUNS_TOKEN: token,
   }
 }

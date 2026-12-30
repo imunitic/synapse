@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Agent harnesses in a private Synapse user container.
+#
+#   synapse-harnesses status [--json]
+#   synapse-harnesses update [claude|codex|opencode|gh|all]
+#   synapse-harnesses reseed <claude|codex|opencode|gh>
+#   synapse-harnesses seed-missing
+#
+# The harnesses live in the user's home volume under ~/.local and belong to
+# the user, who can update them without root. The image carries pinned copies
+# in the seed folder; seed-missing copies only those whose command is missing
+# from ~/.local/bin and never replaces an existing installation.
+#
+# Reads and prints no credentials or configuration files.
+set -euo pipefail
+
+SEED=${SYNAPSE_HARNESS_SEED:-/opt/harness-seed}
+LOCAL=${SYNAPSE_HARNESS_LOCAL:-$HOME/.local}
+GH_RELEASES=${SYNAPSE_GH_RELEASES_URL:-https://api.github.com/repos/cli/cli/releases/latest}
+HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+HARNESSES=(claude codex opencode gh)
+# Image programs a file in ~/.local/bin must not hide.
+IMAGE_BIN_DIRS=(/usr/local/bin /usr/bin /bin)
+
+package_of() {
+  case $1 in
+  claude) printf '@anthropic-ai/claude-code' ;;
+  codex) printf '@openai/codex' ;;
+  opencode) printf 'opencode-ai' ;;
+  gh) printf '' ;;
+  *) return 1 ;;
+  esac
+}
+
+known() {
+  local h
+  for h in "${HARNESSES[@]}"; do [[ $1 == "$h" ]] && return 0; done
+  return 1
+}
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
+
+seed_version() {
+  [[ -f "$SEED/versions" ]] || return 0
+  awk -v h="$1" '$1 == h { print $2 }' "$SEED/versions"
+}
+
+# Version of an installed harness, without running it: npm harnesses from
+# their package.json, gh from its own --version.
+installed_version() {
+  local name=$1 cmd="$LOCAL/bin/$1" pkg
+  [[ -e $cmd ]] || return 0
+  pkg=$(package_of "$name")
+  if [[ -n $pkg ]]; then
+    local file="$LOCAL/lib/node_modules/$pkg/package.json"
+    # A harness the user installed another way (such as Claude Code's own installer, which puts
+    # its program in ~/.local/bin) has no package.json: its version is unknown, not an error.
+    if [[ -f $file ]]; then
+      node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version ?? ""))' "$file"
+    fi
+  else
+    timeout 10 "$cmd" --version 2>/dev/null | sed -n '1s/^gh version \([0-9][0-9.]*\).*/\1/p' || true
+  fi
+}
+
+# Copies one harness from the seed. The caller has checked that its command
+# is missing; an existing package folder is kept as it is.
+copy_from_seed() {
+  local name=$1 pkg
+  pkg=$(package_of "$name")
+  mkdir -p "$LOCAL/bin"
+  if [[ -z $pkg ]]; then
+    [[ -x "$SEED/bin/$name" ]] || return 1
+    cp "$SEED/bin/$name" "$LOCAL/bin/$name.tmp"
+    chmod 755 "$LOCAL/bin/$name.tmp"
+    mv "$LOCAL/bin/$name.tmp" "$LOCAL/bin/$name"
+    return 0
+  fi
+  [[ -d "$SEED/lib/node_modules/$pkg" && -L "$SEED/bin/$name" ]] || return 1
+  if [[ ! -d "$LOCAL/lib/node_modules/$pkg" ]]; then
+    mkdir -p "$(dirname "$LOCAL/lib/node_modules/$pkg")"
+    rm -rf "$LOCAL/lib/node_modules/$pkg.seeding"
+    cp -a "$SEED/lib/node_modules/$pkg" "$LOCAL/lib/node_modules/$pkg.seeding"
+    mv "$LOCAL/lib/node_modules/$pkg.seeding" "$LOCAL/lib/node_modules/$pkg"
+  fi
+  # The seed's link is relative to its bin folder, and ~/.local has the
+  # same layout.
+  ln -s "$(readlink "$SEED/bin/$name")" "$LOCAL/bin/$name"
+}
+
+cmd_seed_missing() {
+  local name failed=0
+  for name in "${HARNESSES[@]}"; do
+    if [[ -e "$LOCAL/bin/$name" || -L "$LOCAL/bin/$name" ]]; then
+      continue
+    fi
+    if copy_from_seed "$name"; then
+      log "seeded $name $(seed_version "$name")"
+    else
+      log "could not seed $name"
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+json_str() {
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '"%s"' "$s"
+}
+
+cmd_status() {
+  local json=0 name cmd version seeded state missing=0 entries=() warnings=()
+  [[ ${1:-} == --json ]] && json=1
+  for name in "${HARNESSES[@]}"; do
+    cmd="$LOCAL/bin/$name"
+    seeded=$(seed_version "$name")
+    version=$(installed_version "$name")
+    if [[ -L $cmd && ! -e $cmd ]]; then
+      state=broken
+      missing=1
+    elif [[ ! -e $cmd ]]; then
+      state=missing
+      missing=1
+    elif [[ -n $seeded && $version == "$seeded" ]]; then
+      state=seeded
+    else
+      state=user
+    fi
+    entries+=("{\"name\":$(json_str "$name"),\"state\":$(json_str "$state"),\"version\":$(json_str "$version"),\"seed_version\":$(json_str "$seeded"),\"path\":$(json_str "$cmd")}")
+    ((json)) || printf '%-9s %-8s %-12s seed %s\n' "$name" "$state" "${version:--}" "${seeded:--}"
+  done
+  local file base dir
+  if [[ -d "$LOCAL/bin" ]]; then
+    for file in "$LOCAL/bin"/*; do
+      [[ -e $file || -L $file ]] || continue
+      base=$(basename "$file")
+      known "$base" && continue
+      for dir in "${IMAGE_BIN_DIRS[@]}"; do
+        if [[ -e "$dir/$base" ]]; then
+          warnings+=("$file hides $dir/$base")
+          break
+        fi
+      done
+    done
+  fi
+  if ((json)); then
+    local first=1 w
+    printf '{"harnesses":[%s],"warnings":[' "$(
+      IFS=,
+      printf '%s' "${entries[*]}"
+    )"
+    for w in "${warnings[@]}"; do
+      ((first)) || printf ','
+      first=0
+      json_str "$w"
+    done
+    printf ']}\n'
+  else
+    for w in "${warnings[@]}"; do printf 'warning: %s\n' "$w"; done
+  fi
+  return "$missing"
+}
+
+cmd_update() {
+  local target=${1:-all} names=() name pkg
+  if [[ $target == all ]]; then
+    names=("${HARNESSES[@]}")
+  else
+    known "$target" || {
+      echo "unknown harness: $target" >&2
+      exit 2
+    }
+    names=("$target")
+  fi
+  for name in "${names[@]}"; do
+    pkg=$(package_of "$name")
+    log "updating $name"
+    if [[ -n $pkg ]]; then
+      NPM_CONFIG_PREFIX="$LOCAL" npm install -g --no-fund --no-audit "$pkg@latest" >&2
+    else
+      node "$HERE/synapse-gh-install.mjs" "$GH_RELEASES" "$LOCAL/bin/gh"
+    fi
+    log "$name is now $(installed_version "$name")"
+  done
+}
+
+cmd_reseed() {
+  local name=${1:-} pkg
+  known "$name" || {
+    echo "usage: synapse-harnesses reseed <claude|codex|opencode|gh>" >&2
+    exit 2
+  }
+  pkg=$(package_of "$name")
+  rm -f -- "$LOCAL/bin/$name"
+  [[ -n $pkg ]] && rm -rf -- "${LOCAL:?}/lib/node_modules/$pkg"
+  copy_from_seed "$name"
+  log "reseeded $name $(seed_version "$name")"
+}
+
+case ${1:-} in
+status) cmd_status "${2:-}" ;;
+update) cmd_update "${2:-all}" ;;
+reseed) cmd_reseed "${2:-}" ;;
+seed-missing) cmd_seed_missing ;;
+*)
+  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+  ;;
+esac

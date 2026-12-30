@@ -9,7 +9,7 @@ import { runCli, runCliBytes } from './cli.ts'
 import { contentRootToSet } from './inject.ts'
 import { configFile } from './config-store.ts'
 import { systemBrainFollower } from './brain.ts'
-import { attachBus, LOCAL_USER } from './bus.ts'
+import { attachBus, GATEWAY_MAX_MESSAGE_BYTES, LOCAL_USER, nodeCapabilities } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
 import { agentRunsEnvironment, handleAgentRuns, newAgentRunsToken } from './agent-runs.ts'
 import { runAgent } from './generate.ts'
@@ -23,7 +23,13 @@ import { createRunStarter } from './runs.ts'
 import { planSession } from './inject.ts'
 import { defaultPlan, injectDeps, sessionsRoot, spawnPty } from './terminal.ts'
 import { createSessions } from './terminal-sessions.ts'
+import { requireSupportedHostMode } from './host-mode.ts'
+import { privateBackendOrigin } from './private-backend-origin.ts'
+import { privateNetworkBind } from './private-network-bind.ts'
 import { createUsage, systemProviders } from './usage.ts'
+import { hostRelease } from './release.ts'
+
+requireSupportedHostMode(process.env)
 
 const { web: WEB_PORT, server: SERVER_PORT } = ports(process.env)
 // The app's own programs find the shipped views and reports by the content root.
@@ -31,6 +37,9 @@ const contentRoot = await contentRootToSet(process.env)
 if (contentRoot !== null) process.env.SYNAPSE_CONTENT_ROOT = contentRoot
 const environment = { env: process.env, home: homedir() }
 const suppliedToken = process.env.SYNAPSE_DESKTOP_TOKEN
+const bindAddress = privateNetworkBind(process.env)
+// The backend credential belongs to the bus policy, not to spawned programs.
+delete process.env.SYNAPSE_DESKTOP_TOKEN
 const token = suppliedToken ? suppliedToken : randomBytes(24).toString('hex')
 // The links of the host's terminals, for the page; their token only sends a link.
 const links = createLinkHub()
@@ -39,8 +48,16 @@ const linksToken = newLinksToken()
 const runsToken = newAgentRunsToken()
 
 const policy = {
-  allowedHosts: new Set([`127.0.0.1:${SERVER_PORT}`, `localhost:${SERVER_PORT}`]),
-  allowedOrigins: new Set([`http://127.0.0.1:${WEB_PORT}`, `http://localhost:${WEB_PORT}`]),
+  allowedHosts: new Set([
+    `127.0.0.1:${SERVER_PORT}`,
+    `localhost:${SERVER_PORT}`,
+    `${bindAddress}:${SERVER_PORT}`,
+  ]),
+  allowedOrigins: new Set([
+    `http://127.0.0.1:${WEB_PORT}`,
+    `http://localhost:${WEB_PORT}`,
+    ...privateBackendOrigin(process.env),
+  ]),
   token,
 }
 
@@ -81,8 +98,8 @@ const sessions = createSessions({
   plan: defaultPlan(environment),
   maxTerminals: 8,
   sessionsRoot: sessionsRoot(environment),
-  terminalEnvironment: linksEnvironment(SERVER_PORT, linksToken),
-  tabEnvironment: agentRunsEnvironment(SERVER_PORT, runsToken),
+  terminalEnvironment: linksEnvironment(bindAddress, SERVER_PORT, linksToken),
+  tabEnvironment: agentRunsEnvironment(bindAddress, SERVER_PORT, runsToken),
   // A harness that just ended has likely changed its usage.
   onExit: usage.nudge,
 })
@@ -93,9 +110,18 @@ const agentRuns = {
   environment,
   configFile: context.configFile,
 }
-attachBus(server, { policy, context, sessions })
-server.listen(SERVER_PORT, '127.0.0.1', () => {
-  console.log(`synapse-desktop server on http://127.0.0.1:${SERVER_PORT}`)
+// A private user container also tells the page which release it runs.
+const release = hostRelease(process.env)
+attachBus(server, {
+  policy,
+  context,
+  sessions,
+  capabilities: release === undefined ? nodeCapabilities : { ...nodeCapabilities, release },
+  // A private address means a user container behind the gateway, which relays at most this much.
+  ...(bindAddress === '127.0.0.1' ? {} : { maxMessageBytes: GATEWAY_MAX_MESSAGE_BYTES }),
+})
+server.listen(SERVER_PORT, bindAddress, () => {
+  console.log(`synapse-desktop server listening on ${bindAddress}:${SERVER_PORT}`)
   // The models of the harnesses are read again, behind whatever is kept of them.
   void models.refreshAll()
   if (!suppliedToken) console.log(`token: ${token}`)
