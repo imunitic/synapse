@@ -6,11 +6,13 @@ import {
   MAP,
   MAX_NAMED_ROOTS,
   onPlate,
+  partnersOf,
   PLATE,
   THIN,
   typeOfAddress,
   type BrainLayout,
   type Layer,
+  type MapLink,
   type MapPoint,
   type Region,
   type Root,
@@ -50,6 +52,8 @@ interface Place {
 const FULL_TURN = 2 * Math.PI
 const GONE_RADIUS = 5
 const MAX_LABEL = 80
+// How far a link rises over the plate at most.
+const MAX_RISE = 34
 
 // Reads them from the CSS in force on `element`, so that the map follows the theme.
 export function coloursOf(element: Element): MapColours {
@@ -143,10 +147,13 @@ function thread(ctx: CanvasRenderingContext2D, from: Place, to: Place): void {
   ctx.stroke()
 }
 
-function line(ctx: CanvasRenderingContext2D, a: Place, b: Place): void {
+// Between two linked entries. It rises over the plate, so that it is seen to pass over what lies
+// between them.
+function arc(ctx: CanvasRenderingContext2D, a: Place, b: Place): void {
+  const rise = Math.min(MAX_RISE, 0.3 * Math.hypot(b.x - a.x, b.y - a.y))
   ctx.beginPath()
   ctx.moveTo(a.x, a.y)
-  ctx.lineTo(b.x, b.y)
+  ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 - 2 * rise, b.x, b.y)
   ctx.stroke()
 }
 
@@ -287,13 +294,14 @@ export function drawStill(
 
     for (const layer of layout.layers.toReversed()) drawLayer(ctx, layout, layer, colours, view)
 
-    ctx.globalAlpha = 0.45
+    // Only a hint that there are links; a marked entry shows its own.
+    ctx.globalAlpha = 0.16
     ctx.lineWidth = 1
     for (const { a, b } of layout.links) {
       const [from, to] = [points.get(a), points.get(b)]
       if (from === undefined || to === undefined) continue
       ctx.strokeStyle = regionColours.get(from.region) ?? colours.outline
-      line(ctx, from, to)
+      arc(ctx, from, to)
     }
 
     for (const point of layout.points) {
@@ -432,6 +440,15 @@ function drawLitThreads(
   }
 }
 
+// Lets everything on the plates step back behind a marked entry.
+function drawVeil(ctx: CanvasRenderingContext2D, layout: BrainLayout, colours: MapColours): void {
+  const [first] = layout.layers
+  if (first === undefined) return
+  ctx.globalAlpha = 0.6
+  ctx.fillStyle = colours.ground
+  ctx.fillRect(PLATE.left, first.top, MAP.width - PLATE.left, MAP.height - first.top)
+}
+
 // The mark on an entry with its thread, or on a session or note with all that comes from it.
 function drawMark(
   ctx: CanvasRenderingContext2D,
@@ -460,6 +477,43 @@ function drawMark(
   ctx.lineWidth = root.address === marked ? 3 : 1.5
   rootShape(ctx, { ...root, r: root.r + 5 })
   ctx.stroke()
+}
+
+// The links of an entry with what they lead to. With `only`, that one stands out among them.
+function drawLinksOf(
+  ctx: CanvasRenderingContext2D,
+  layout: BrainLayout,
+  points: ReadonlyMap<string, MapPoint>,
+  address: string,
+  only: string | null,
+  colours: MapColours,
+): void {
+  const from = points.get(address)
+  if (from === undefined) return
+  const regionColours = coloursByRegion(layout, colours)
+  const colour = (point: MapPoint) => regionColours.get(point.region) ?? colours.outline
+  const partners = partnersOf(layout.links, address).flatMap((one) => points.get(one) ?? [])
+  const strength = (point: MapPoint) => (only === null || point.address === only ? 1 : 0.25)
+  for (const partner of partners) {
+    ctx.strokeStyle = colour(from)
+    ctx.globalAlpha = 0.9 * strength(partner)
+    ctx.lineWidth = partner.address === only ? 3 : 1.75
+    arc(ctx, from, partner)
+  }
+  for (const point of [...partners, from]) {
+    ctx.globalAlpha = point === from ? 1 : strength(point)
+    shape(ctx, point, point.r + 2.2, point.entry.type)
+    ctx.fillStyle = colours.ring
+    ctx.fill()
+    shape(ctx, point, point.r, point.entry.type)
+    ctx.fillStyle = colour(point)
+    ctx.fill()
+    if (point === from) continue
+    circle(ctx, point, point.r + 4)
+    ctx.strokeStyle = colour(point)
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+  }
 }
 
 // Its line, above it or below it when there is no room.
@@ -503,6 +557,8 @@ export function drawLight(
   extra: {
     marked: string | null
     hovered: string | null
+    // The link the card beside the map points at.
+    pointed: MapLink | null
     // The topic whose name is under the pointer.
     named: Region | null
     placeOf: (subject: Subject) => Place
@@ -525,7 +581,7 @@ export function drawLight(
       if (!from || !to || !one || !other) continue
       ctx.strokeStyle = regionColours.get(from.region) ?? colours.outline
       ctx.globalAlpha = 0.6 * Math.max(one.glow, other.glow)
-      line(ctx, from, to)
+      arc(ctx, from, to)
     }
   }
 
@@ -621,8 +677,31 @@ export function drawLight(
       ctx.stroke()
     }
 
-    if (extra.marked !== null) drawMark(ctx, layout, points, roots, extra.marked, colours)
-    const point = points.get(extra.hovered ?? '')
+    const { marked, hovered, pointed } = extra
+    if (marked !== null && points.has(marked)) drawVeil(ctx, layout, colours)
+    const partners = marked === null ? [] : partnersOf(layout.links, marked)
+    // A partner of the marked entry shows the link between them, and not its own.
+    const isPartner = hovered !== null && partners.includes(hovered)
+    const only = pointed !== null && pointed.a === marked ? pointed.b : isPartner ? hovered : null
+    if (marked !== null) {
+      drawLinksOf(ctx, layout, points, marked, only, colours)
+      const source = roots.get(layout.threads.get(marked) ?? '')
+      if (source !== undefined) {
+        ctx.globalAlpha = 1
+        rootShape(ctx, source)
+        ctx.fillStyle = colours.root
+        ctx.fill()
+        drawRootName(ctx, source, [source], colours, view)
+      }
+      drawMark(ctx, layout, points, roots, marked, colours)
+    }
+    if (pointed !== null && pointed.a !== marked) {
+      drawLinksOf(ctx, layout, points, pointed.a, pointed.b, colours)
+    }
+    if (hovered !== null && hovered !== marked && !isPartner) {
+      drawLinksOf(ctx, layout, points, hovered, null, colours)
+    }
+    const point = points.get(hovered ?? '')
     const root = roots.get(extra.hovered ?? '')
     const [first] = layout.layers
     if (point !== undefined) {

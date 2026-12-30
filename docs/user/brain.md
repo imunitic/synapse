@@ -45,12 +45,14 @@ The map is a stack of layers:
 
 - Each topic is a column through all layers, and a wider one holds more. What has no topic is in "everywhere", at the right. With more than seven topics, the smallest share the column "others".
 - A thread leads from each entry down to the session or note it comes from.
-- An entry that was used more often is bigger. A line joins two fragments that are mostly used together.
+- An entry that was used more often is bigger. A faint line joins two fragments that are mostly used together.
 - A layer that holds nothing is thin and says so.
 
 A session is called by its title, or by its harness and day when it has none. With more than ten sessions or notes, move the mouse over one to see its name.
 
 Entries keep their places as far as they can, so you can learn where things are. Move the mouse over an entry to read its line. While the map shows, a click on an entry or on its line in the list marks it in both, and no other tab opens. To take the mark away, click beside the entries, or choose the marked line in the list again.
+
+A marked entry shows its links: each leads to an entry with a ring, and the rest of the map steps back. "Linked to" in the card lists the same entries. Move the mouse over one to see its link alone, and choose it to mark it, so you can walk from entry to entry. To see the links of an entry without marking it, rest the mouse on it.
 
 Click a session or a note to see everything that was learned there: the map marks its entries, and the card beside the map lists them. Choose one in the card to mark it. For a note, "Open the note" opens it.
 

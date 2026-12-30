@@ -5423,6 +5423,12 @@ a.attention-link:hover {
   overflow-wrap: anywhere;
 }
 
+/* Some entries have many links; what is below them on the card stays in reach. */
+.brain-linked {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
 .brain-line {
   margin: 0;
   text-align: left;
