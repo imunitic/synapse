@@ -98,8 +98,8 @@ const sessions = createSessions({
   plan: defaultPlan(environment),
   maxTerminals: 8,
   sessionsRoot: sessionsRoot(environment),
-  terminalEnvironment: linksEnvironment(SERVER_PORT, linksToken),
-  tabEnvironment: agentRunsEnvironment(SERVER_PORT, runsToken),
+  terminalEnvironment: linksEnvironment(bindAddress, SERVER_PORT, linksToken),
+  tabEnvironment: agentRunsEnvironment(bindAddress, SERVER_PORT, runsToken),
   // A harness that just ended has likely changed its usage.
   onExit: usage.nudge,
 })

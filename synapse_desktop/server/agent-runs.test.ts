@@ -110,7 +110,7 @@ beforeEach(async () => {
     },
     sessionsRoot: join(dir, 'sessions'),
     loginEnvironment: () => Promise.resolve({ SYNAPSE_PIPELINE_WORK_DIR: '/elsewhere' }),
-    tabEnvironment: agentRunsEnvironment(7, 'tab-token'),
+    tabEnvironment: agentRunsEnvironment('127.0.0.1', 7, 'tab-token'),
     watch: () => ({ poll: () => Promise.resolve(), register() {}, stop() {} }),
     schedule: (action, ms) => {
       const entry = { ms, action, cancelled: false }
