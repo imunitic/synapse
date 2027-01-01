@@ -16,6 +16,7 @@ use crate::efforts::{choice_of, RunChoice};
 use crate::environment::{
     allowed_roots, definition_dirs, existing_dirs, resolve_inside, Environment,
 };
+use crate::harness::Synapse;
 use crate::history::{list_sessions, list_workspaces};
 use crate::home_cards::{card_folder, card_records, is_card_records};
 use crate::inject::{injected_dir, InjectDeps};
@@ -110,7 +111,7 @@ impl Context {
             agent: AgentRunner::system(environment.env.clone()),
             note_session: NoteSession::system(InjectDeps {
                 data_dir: injected_dir(&environment),
-                bundled_roots: bundled_roots.clone(),
+                synapse: Synapse::system(environment.env.clone(), environment.home.clone()),
                 environment: environment.clone(),
             }),
             note_runs: NoteRuns::new(),
@@ -484,7 +485,14 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
                 env: crate::cli::cli_environment(&c.environment.env, &config),
                 home: c.environment.home.clone(),
             };
-            Ok(inspect_integrations(&environment, &c.version_of, &c.bundled_roots).await)
+            inspect_integrations(
+                config,
+                &c.cli,
+                &environment,
+                &c.version_of,
+                &c.bundled_roots,
+            )
+            .await
         }
     });
 }

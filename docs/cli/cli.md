@@ -36,6 +36,8 @@ usage: synapse <subcommand> [args]
   config set <KEY> <value>   write one setting into the file that holds it, byte-preserving
   config unset <KEY>         remove one setting from that file
   configure <claude|codex|opencode>   install Synapse's hooks and skills for a harness
+  harness list [--json]      each harness, where it is and whether Synapse is installed in it
+  harness session <name> --dir <folder> [--json]   set up a session with Synapse and print how to start it
   work-dir [--root | --list | --namespace <repo>@<branch>]   where Synapse keeps its working files
   projects [list] [--format json|text]   the projects of synapse-projects.conf
   projects add <name> <prefix>   one more project, checked first
@@ -193,6 +195,29 @@ harness's command folder names are removed, with that file.
 Environment:
   SYNAPSE_CONTENT_ROOT  the folder that holds skills/, harness/ and
                         synapse.conf.template; the folder above this program's
+                        own when not set
+```
+
+### synapse harness
+
+```
+usage: synapse harness list [--json]
+       synapse harness session <name> --dir <folder> [--json]
+
+list shows each harness, where its program is and whether Synapse
+is installed in it.
+
+session makes, in <folder>, what one session of a harness needs to
+have Synapse without installing it, and prints how to start it.
+<name> is claude, codex or opencode. A harness that has Synapse
+installed is started as it is. The folders made inside <folder> are
+emptied and made again on each run; nothing of the harness's own
+configuration is written, and a <folder> that would put them in one
+is refused.
+
+Environment:
+  SYNAPSE_CONTENT_ROOT  the folder that holds skills/ and
+                        harness/; the folder above this program's
                         own when not set
 ```
 

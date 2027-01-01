@@ -19,47 +19,53 @@ import {
   contentRootToSet,
   findContentRoot,
   findExecutable,
-  isInstalled,
   planHarnessTab,
   planSession,
   planShell,
-  renderHooks,
-  shellWord,
   type InjectDeps,
 } from './inject.ts'
+import type { Harness } from '../shared/transport.ts'
+import { sessionAnswer } from './harness/list-answer.ts'
+import { HARNESS_PARTS, type HarnessSession } from './harness/registry.ts'
 
 let dir: string
 let deps: InjectDeps
 let pkg: string
 let hook: string
+// The harnesses the stand-in for `synapse` says have it installed.
+let installed: Harness[]
+
+function has(...harnesses: Harness[]): void {
+  installed = harnesses
+}
+
+const failing = () => Promise.reject(new Error('synapse could not be run'))
+
+// What the stand-in for `synapse` answers for a session of the harness.
+function session(harness: Harness): HarnessSession {
+  const command = harness.toLowerCase()
+  if (installed.includes(harness)) {
+    return { command, args: [], env: {}, loaded: false, note: '' }
+  }
+  const folder = join(deps.dataDir, command)
+  return {
+    command,
+    args: harness === 'Claude' ? ['--add-dir', join(folder, 'overlay')] : [],
+    env: harness === 'Codex' ? { CODEX_HOME: folder } : { SYNAPSE_CONTENT_ROOT: pkg },
+    loaded: true,
+    note: `A note of ${harness}.`,
+  }
+}
 
 async function put(path: string, text: string): Promise<void> {
   await mkdir(join(path, '..'), { recursive: true })
   await writeFile(path, text)
 }
 
-const HOOKS = JSON.stringify({
-  hooks: {
-    SessionStart: [
-      { hooks: [{ type: 'command', command: 'synapse-hook session-start' }] },
-      { hooks: [{ type: 'command', command: 'echo not-ours' }] },
-    ],
-  },
-})
-
-// A package like the `synapse` one: skills and a file for each harness, with a command
-// and a Codex skill that no session is given.
+// A package like the `synapse` one, as far as finding it goes.
 async function makePackage(root: string): Promise<void> {
-  await put(join(root, 'skills', 'query', 'SKILL.md'), '---\nname: query\n---\n')
-  await put(join(root, 'skills', 'vault', 'SKILL.md'), '---\nname: vault\n---\n')
-  await put(join(root, 'commands', 'note.md'), 'note command\n')
-  await put(join(root, 'harness', 'claude', 'hooks.json'), HOOKS)
-  await put(join(root, 'harness', 'codex', 'hooks.json'), HOOKS)
-  await put(join(root, 'harness', 'codex', 'skills', 'codex-only', 'SKILL.md'), 'codex skill\n')
-  await put(
-    join(root, 'harness', 'opencode', 'plugin', 'synapse.js'),
-    'const bin = "__SYNAPSE_HOOK_BIN__"\n',
-  )
+  await mkdir(join(root, 'skills'), { recursive: true })
+  await mkdir(join(root, 'harness'), { recursive: true })
 }
 
 beforeEach(async () => {
@@ -70,7 +76,9 @@ beforeEach(async () => {
   await makePackage(pkg)
   hook = join(dir, 'bin', 'synapse-hook')
   await put(hook, '#!/bin/sh\n')
+  installed = []
   deps = {
+    synapse: (args) => Promise.resolve(sessionAnswer(session(args[2] as Harness))),
     env: { SYNAPSE_CONTENT_ROOT: pkg, PATH: join(dir, 'bin') },
     home: join(dir, 'home'),
     dataDir: join(dir, 'data'),
@@ -102,168 +110,48 @@ describe('finding the content and the hook', () => {
     expect(await findExecutable('synapse-hook', join(dir, 'bin'))).toBe(hook)
     expect(await findExecutable('synapse-hook', join(dir, 'nowhere'))).toBeNull()
   })
-
-  it('puts where the hook is in front of the commands that name it', async () => {
-    const rendered = await renderHooks(join(pkg, 'harness', 'claude', 'hooks.json'), hook)
-    const commands = JSON.stringify(rendered)
-    expect(commands).toContain(`${hook} session-start`)
-    expect(commands).toContain('echo not-ours')
-  })
-
-  it('quotes a hook path that has a blank in it, as one word, and leaves other paths as they are', async () => {
-    const spaced = join(pkg, 'Synapse Desktop.app', 'synapse-hook')
-    const rendered = JSON.stringify(
-      await renderHooks(join(pkg, 'harness', 'claude', 'hooks.json'), spaced),
-    )
-    expect(rendered).toContain(`\\"${spaced}\\" session-start`)
-    expect(shellWord('/usr/local/bin/synapse-hook')).toBe('/usr/local/bin/synapse-hook')
-    // A short Windows name has a `~` in it, which a shell reads only at the start.
-    expect(shellWord('C:/Users/RUNNER~1/AppData/synapse-hook.exe')).toBe(
-      'C:/Users/RUNNER~1/AppData/synapse-hook.exe',
-    )
-    expect(shellWord('C:/Program Files/Synapse/synapse-hook.exe')).toBe(
-      '"C:/Program Files/Synapse/synapse-hook.exe"',
-    )
-    expect(shellWord('/a/it"s $HOME/h')).toBe('"/a/it\\"s \\$HOME/h"')
-  })
 })
 
-describe('isInstalled', () => {
-  it('knows Synapse by its hook in the file that configure writes, and by the plugin', async () => {
-    expect(await isInstalled('Claude', deps.home)).toBe(false)
-    expect(await isInstalled('Codex', deps.home)).toBe(false)
-    expect(await isInstalled('Opencode', deps.home)).toBe(false)
-    await put(
-      join(deps.home, '.claude', 'settings.json'),
-      '{"hooks":{"x":"/bin/synapse-hook start"}}',
-    )
-    await put(join(deps.home, '.codex', 'hooks.json'), '{"hooks":{}}')
-    await put(join(deps.home, '.config', 'opencode', 'plugin', 'synapse.js'), '')
-    expect(await isInstalled('Claude', deps.home)).toBe(true)
-    expect(await isInstalled('Codex', deps.home)).toBe(false)
-    expect(await isInstalled('Opencode', deps.home)).toBe(true)
-  })
-})
-
-describe('a harness that has Synapse installed', () => {
-  it('is started as it is, and nothing is made', async () => {
-    await put(join(deps.home, '.claude', 'settings.json'), '{"hooks":{"x":"synapse-hook start"}}')
-    const plan = await planSession('Claude', deps)
-    expect(plan).toMatchObject({ command: 'claude', args: [], env: {}, loaded: false })
-    expect(plan.note).toBe('')
-    expect(await stat(deps.dataDir).catch(() => null)).toBeNull()
-  })
-})
-
-describe('Claude Code', () => {
-  it('gets skills as an added folder and hooks as a settings file', async () => {
-    const plan = await planSession('Claude', deps)
-    const overlay = join(deps.dataDir, 'claude', 'overlay')
-    const settings = join(deps.dataDir, 'claude', 'settings.json')
-    expect(plan.command).toBe('claude')
-    expect(plan.args).toEqual(['--add-dir', overlay, '--settings', settings])
-    expect(plan.loaded).toBe(true)
-    expect(plan.env).toEqual({ SYNAPSE_CONTENT_ROOT: pkg })
-    expect((await readdir(join(overlay, '.claude', 'skills'))).sort()).toEqual(['query', 'vault'])
-    expect(await readdir(join(overlay, '.claude'))).toEqual(['skills'])
-    const written = JSON.parse(await readFile(settings, 'utf8')) as {
-      env: Record<string, string>
-      hooks: unknown
+describe('a session', () => {
+  it('is what synapse sets up in the data directory', async () => {
+    const asked: (readonly string[])[] = []
+    const answer: HarnessSession = {
+      command: 'codex',
+      args: ['--one', 'a b'],
+      env: { CODEX_HOME: '/data/codex', SYNAPSE_CONTENT_ROOT: pkg },
+      loaded: true,
+      note: 'Codex asks you to trust the hooks the first time.',
     }
-    expect(written.env.SYNAPSE_CONTENT_ROOT).toBe(pkg)
-    expect(JSON.stringify(written.hooks)).toContain(`${hook} session-start`)
-  })
-
-  it('leaves out what a skill that has gone left behind', async () => {
-    await planSession('Claude', deps)
-    await rm(join(pkg, 'skills', 'vault'), { recursive: true })
-    await planSession('Claude', deps)
-    expect(await readdir(join(deps.dataDir, 'claude', 'overlay', '.claude', 'skills'))).toEqual([
-      'query',
-    ])
-  })
-
-  it('loads no hooks and says so when the hook program is not found', async () => {
-    const plan = await planSession('Claude', {
+    const plan = await planSession('Codex', {
       ...deps,
-      env: { SYNAPSE_CONTENT_ROOT: pkg, PATH: '' },
+      synapse: (args) => {
+        asked.push(args)
+        return Promise.resolve(sessionAnswer(answer))
+      },
     })
-    expect(plan.loaded).toBe(true)
-    expect(plan.note).toContain('hooks are not loaded')
-    const written = JSON.parse(
-      await readFile(join(deps.dataDir, 'claude', 'settings.json'), 'utf8'),
-    ) as object
-    expect(written).not.toHaveProperty('hooks')
-  })
-})
-
-describe('Codex', () => {
-  const trusted = (home: string) =>
-    `[hooks.state."${home}/hooks.json:session_start:0:0"]\ntrusted_hash = "sha256:abc"\n`
-
-  it('gets a home of its own with the login linked, the settings copied and skills and hooks added', async () => {
-    await put(join(deps.home, '.codex', 'auth.json'), '{"token":"x"}')
-    await put(join(deps.home, '.codex', 'config.toml'), 'model = "m"\n')
-    const plan = await planSession('Codex', deps)
-    const home = join(deps.dataDir, 'codex')
-    expect(plan.args).toEqual([])
-    expect(plan.env).toEqual({ CODEX_HOME: home, SYNAPSE_CONTENT_ROOT: pkg })
-    expect(await readlink(join(home, 'auth.json'))).toBe(join(deps.home, '.codex', 'auth.json'))
-    expect(await readFile(join(home, 'config.toml'), 'utf8')).toBe('model = "m"\n')
-    expect((await readdir(join(home, 'skills'))).sort()).toEqual(['query', 'vault'])
-    expect(await readFile(join(home, 'hooks.json'), 'utf8')).toContain(`${hook} session-start`)
-    // The user's own home is not touched.
-    expect((await readdir(join(deps.home, '.codex'))).sort()).toEqual(['auth.json', 'config.toml'])
-    expect(plan.note).toContain('trust the hooks')
+    expect(plan).toEqual(answer)
+    expect(asked).toEqual([['harness', 'session', 'Codex', '--dir', deps.dataDir, '--json']])
   })
 
-  it('keeps the trust given to its hooks when it is started again, and the settings follow the user', async () => {
-    await put(join(deps.home, '.codex', 'config.toml'), 'model = "m"\n')
-    await planSession('Codex', deps)
-    const home = join(deps.dataDir, 'codex')
-    const config = await readFile(join(home, 'config.toml'), 'utf8')
-    await writeFile(join(home, 'config.toml'), config + '\n' + trusted(home))
-    await put(join(deps.home, '.codex', 'config.toml'), 'model = "changed"\n')
-
-    await planSession('Codex', deps)
-    const again = await readFile(join(home, 'config.toml'), 'utf8')
-    expect(again).toContain('model = "changed"')
-    expect(again.split(trusted(home)).length - 1).toBe(1)
-    await planSession('Codex', deps)
-    expect(
-      (await readFile(join(home, 'config.toml'), 'utf8')).split(trusted(home)).length - 1,
-    ).toBe(1)
-  })
-
-  it('works for a user with no Codex yet', async () => {
-    const plan = await planSession('Codex', deps)
-    expect(plan.loaded).toBe(true)
-    expect(await stat(join(deps.dataDir, 'codex', 'auth.json')).catch(() => null)).toBeNull()
-  })
-})
-
-describe('OpenCode', () => {
-  it('gets a configuration folder with skills and the plugin that has the hook in it', async () => {
-    const plan = await planSession('Opencode', deps)
-    const config = join(deps.dataDir, 'opencode')
-    expect(plan.env).toEqual({ OPENCODE_CONFIG_DIR: config, SYNAPSE_CONTENT_ROOT: pkg })
-    expect((await readdir(join(config, 'skill'))).sort()).toEqual(['query', 'vault'])
-    expect((await readdir(config)).sort()).toEqual(['plugin', 'skill'])
-    const plugin = await readFile(join(config, 'plugin', 'synapse.js'), 'utf8')
-    expect(plugin).toBe(`const bin = ${JSON.stringify(hook)}\n`)
-  })
-
-  it('removes the command folder that its configuration folder has', async () => {
-    const config = join(deps.dataDir, 'opencode')
-    await put(join(config, 'command', 'note.md'), 'note command\n')
-    await planSession('Opencode', deps)
-    expect((await readdir(config)).sort()).toEqual(['plugin', 'skill'])
-  })
-
-  it('has no plugin without the hook program', async () => {
-    await planSession('Opencode', deps)
-    await planSession('Opencode', { ...deps, env: { SYNAPSE_CONTENT_ROOT: pkg, PATH: '' } })
-    expect(await readdir(join(deps.dataDir, 'opencode', 'plugin'))).toEqual([])
+  it.each([
+    ['cannot be run', failing, 'synapse could not be run'],
+    [
+      'ends badly',
+      () =>
+        Promise.resolve({ code: 1, stdout: '', stderr: 'synapse-harness: no home\nusage: ...\n' }),
+      'synapse-harness: no home',
+    ],
+    [
+      'answers something else',
+      () => Promise.resolve({ code: 0, stdout: '{"format":"other"}', stderr: '' }),
+      'synapse-harness-session/v1',
+    ],
+  ])('is the harness as it is with a note when synapse %s', async (_, synapse, why) => {
+    const plan = await planSession('Opencode', { ...deps, synapse })
+    expect(plan).toMatchObject({ command: 'opencode', args: [], env: {}, loaded: false })
+    expect(plan.note).toContain('Synapse could not set OpenCode up, so this is OpenCode as it is: ')
+    expect(plan.note).toContain(why)
+    expect(plan.note).not.toContain('usage:')
   })
 })
 
@@ -301,8 +189,23 @@ describe('wrapper commands', () => {
     program = await standInWrapper()
   })
 
+  it('are planned with the sessions of all three asked for at once', async () => {
+    const asked: string[] = []
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    const synapse: InjectDeps['synapse'] = async (args) => {
+      asked.push(args[2]!)
+      // Not answered before all are asked for, which one after the other would never be.
+      if (asked.length === 3) answer()
+      await held
+      return deps.synapse(args)
+    }
+    await planShell({ ...deps, synapse, env: { ...deps.env, SHELL: '/bin/bash' } })
+    expect(asked).toEqual(['Claude', 'Codex', 'Opencode'])
+  })
+
   it('are made for the harnesses that do not have Synapse installed, and put first on the PATH of a login shell', async () => {
-    await put(join(deps.home, '.claude', 'settings.json'), '{"hooks":{"x":"synapse-hook start"}}')
+    has('Claude')
     const plan = await planShell({ ...deps, env: { ...deps.env, SHELL: '/bin/bash' } })
     const shims = join(deps.dataDir, 'shims')
     expect(plan.command).toBe('/bin/bash')
@@ -328,6 +231,23 @@ describe('wrapper commands', () => {
     expect(plan.note).toBe('')
   })
 
+  it('are made for the harnesses the registry lists, and no others', async () => {
+    const parts = HARNESS_PARTS as unknown as (typeof HARNESS_PARTS)[number][]
+    const removed = parts.splice(1)
+    try {
+      const plan = await planShell(deps)
+      expect(plan.wrapped).toEqual(['claude'])
+      expect((await readdir(join(deps.dataDir, 'shims'))).sort()).toEqual([
+        'claude',
+        'claude.json',
+        'synapse-pipeline',
+        'synapse-pipeline.json',
+      ])
+    } finally {
+      parts.push(...removed)
+    }
+  })
+
   it('have the arguments that load Synapse in the plan of a harness without it', async () => {
     await planShell({ ...deps, env: { ...deps.env, SHELL: '/bin/bash' } })
     expect(await wrapPlan('claude')).toMatchObject({
@@ -336,9 +256,7 @@ describe('wrapper commands', () => {
   })
 
   it('load nothing when every harness has Synapse installed, but still follow all three', async () => {
-    await put(join(deps.home, '.claude', 'settings.json'), 'synapse-hook')
-    await put(join(deps.home, '.codex', 'hooks.json'), 'synapse-hook')
-    await put(join(deps.home, '.config', 'opencode', 'plugin', 'synapse.js'), '')
+    has('Claude', 'Codex', 'Opencode')
     const plan = await planShell(deps)
     expect(plan).toMatchObject({ loaded: false, wrapped: [] })
     expect((await readdir(join(deps.dataDir, 'shims'))).sort()).toEqual(SHIM_FILES)
@@ -420,7 +338,7 @@ describe('a harness tab', () => {
   })
 
   it('has the wrapper with Synapse installed too, and only the mark without the program', async () => {
-    await put(join(deps.home, '.codex', 'hooks.json'), 'synapse-hook')
+    has('Codex')
     const wrapped = await planHarnessTab('Codex', bash())
     expect(wrapped).toMatchObject({ loaded: false, env: { SYNAPSE_SHIM_DIR: folder } })
     await rm(program)
@@ -589,13 +507,5 @@ describe('a shell on Windows', () => {
     const left = (await readdir(shims)).filter((file) => file.endsWith('.old'))
     expect(left).toHaveLength(1)
     expect(left[0]).toMatch(/^claude\..*\.old$/)
-  })
-
-  it('gives Codex a copy of the login, as a link takes privileges', async () => {
-    await put(join(deps.home, '.codex', 'auth.json'), '{}')
-    await planShell(windows)
-    const auth = join(deps.dataDir, 'codex', 'auth.json')
-    await expect(readlink(auth)).rejects.toThrow()
-    expect(await readFile(auth, 'utf8')).toBe('{}')
   })
 })

@@ -7,6 +7,7 @@
 //! passed on: the app is asked to run it (`handover`).
 
 use crate::handover::{hand_over, App};
+use crate::harness::harness_run;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -21,6 +22,8 @@ use unix as platform;
 #[cfg(windows)]
 use windows as platform;
 
+pub(crate) use platform::current_folder;
+
 /// The command whose interactive runs the app takes over for an agent. Its wrapper passes every
 /// other call on as it is.
 pub const PIPELINE: &str = "synapse-pipeline";
@@ -29,13 +32,7 @@ pub const PIPELINE: &str = "synapse-pipeline";
 pub const AGENT_MARK: &str = "SYNAPSE_DESKTOP_AGENT";
 
 /// Which harness's sessions are followed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Tracking {
-    Claude,
-    Codex,
-    Opencode,
-}
+pub use crate::transcripts::RegisteredHarness as Tracking;
 
 /// The plan file next to a wrapper.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,10 +42,10 @@ pub struct WrapPlan {
     pub tracking: Option<Tracking>,
 }
 
-type Variables = BTreeMap<OsString, OsString>;
+pub(crate) type Variables = BTreeMap<OsString, OsString>;
 
 /// A variable that is set and not empty.
-fn var<'a>(variables: &'a Variables, name: &str) -> Option<&'a OsStr> {
+pub(crate) fn var<'a>(variables: &'a Variables, name: &str) -> Option<&'a OsStr> {
     variables
         .get(OsStr::new(name))
         .map(OsString::as_os_str)
@@ -65,7 +62,7 @@ fn key(name: OsString) -> OsString {
 }
 
 /// A folder in the user's home, unless the variable `name` names another.
-fn home_folder(variables: &Variables, name: &str, folder: &str) -> String {
+pub(crate) fn home_folder(variables: &Variables, name: &str, folder: &str) -> String {
     var(variables, name).map_or_else(
         || {
             let home = var(variables, "HOME").or_else(|| var(variables, "USERPROFILE"));
@@ -78,7 +75,7 @@ fn home_folder(variables: &Variables, name: &str, folder: &str) -> String {
     )
 }
 
-fn text(value: Option<&OsStr>) -> String {
+pub(crate) fn text(value: Option<&OsStr>) -> String {
     value
         .map(|v| v.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -110,17 +107,17 @@ fn elsewhere<'a>(
     })
 }
 
-fn random<const N: usize>() -> Option<[u8; N]> {
+pub(crate) fn random<const N: usize>() -> Option<[u8; N]> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).ok()?;
     Some(bytes)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn new_uuid() -> Option<String> {
+pub(crate) fn new_uuid() -> Option<String> {
     let mut bytes = random::<16>()?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -136,7 +133,7 @@ fn new_uuid() -> Option<String> {
 }
 
 /// The id in lower case, when it has the shape of a UUID.
-fn uuid_of(text: &str) -> Option<String> {
+pub(crate) fn uuid_of(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
     let shaped = lower.len() == 36
         && lower.bytes().enumerate().all(|(i, b)| match i {
@@ -148,7 +145,7 @@ fn uuid_of(text: &str) -> Option<String> {
 
 /// Writes `<harness>-<name>.json`, whole or not at all. A registration that cannot be written
 /// does not keep the harness from starting.
-fn register(sessions: &OsStr, harness: &str, name: &str, fields: Vec<(&str, String)>) {
+pub(crate) fn register(sessions: &OsStr, harness: &str, name: &str, fields: Vec<(&str, String)>) {
     let started = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs() * 1000);
@@ -164,184 +161,6 @@ fn register(sessions: &OsStr, harness: &str, name: &str, fields: Vec<(&str, Stri
     if fs::write(&part, format!("{}\n", Value::Object(record))).is_ok() {
         let _ = fs::rename(part, folder.join(format!("{harness}-{name}.json")));
     }
-}
-
-/// Registers a Claude Code session and gives the arguments that go before the typed ones. A new
-/// session is given an id of the wrapper's choosing, so that the file is known before it exists;
-/// so is a resumed one that is forked. A session resumed by its id keeps that id. A session
-/// resumed without one (`--continue`, the picker, a name) is written down with no id, under the
-/// wrapper's process id, and the app finds its file by where and when it was written.
-fn claude(sessions: &OsStr, typed: &[String], variables: &Variables) -> Vec<String> {
-    let first = typed.first().map(String::as_str).unwrap_or_default();
-    let line = format!(" {} ", typed.join(" "));
-    if matches!(
-        first,
-        "mcp"
-            | "plugin"
-            | "plugins"
-            | "config"
-            | "doctor"
-            | "update"
-            | "install"
-            | "setup-token"
-            | "migrate-installer"
-            | "auth"
-            | "agents"
-            | "api-key"
-            | "help"
-    ) || [" -p ", " --print", " --version", " -v ", " --help", " -h "]
-        .iter()
-        .any(|flag| line.contains(flag))
-    {
-        return vec![];
-    }
-
-    let (mut resumed, mut fork) = (false, false);
-    let (mut named, mut given, mut effort, mut model) = ("", "", "", "");
-    let mut after = "";
-    for arg in typed {
-        match after {
-            "resume" if !arg.starts_with('-') => named = arg,
-            "id" => given = arg,
-            "effort" => effort = arg,
-            "model" => model = arg,
-            _ => {}
-        }
-        after = "";
-        match arg.as_str() {
-            "-r" | "--resume" => (resumed, after) = (true, "resume"),
-            "-c" | "--continue" | "--from-pr" => resumed = true,
-            "--fork-session" => fork = true,
-            "--session-id" => after = "id",
-            "--effort" => after = "effort",
-            "--model" => after = "model",
-            other => {
-                if let Some(value) = other.strip_prefix("--resume=") {
-                    (resumed, named) = (true, value);
-                } else if other.starts_with("--from-pr=") {
-                    resumed = true;
-                } else if let Some(value) = other.strip_prefix("--session-id=") {
-                    given = value;
-                } else if let Some(value) = other.strip_prefix("--effort=") {
-                    effort = value;
-                } else if let Some(value) = other.strip_prefix("--model=") {
-                    model = value;
-                }
-            }
-        }
-    }
-    let fallback = |value: &str, name: &str| match value {
-        "" => text(var(variables, name)),
-        value => value.to_string(),
-    };
-    let effort = fallback(effort, "CLAUDE_CODE_EFFORT_LEVEL");
-    let model = fallback(model, "ANTHROPIC_MODEL");
-
-    let mut added = vec![];
-    let (id, unnamed) = if !given.is_empty() {
-        (Some(given.to_string()), false)
-    } else if resumed && !fork {
-        (uuid_of(named), true)
-    } else {
-        let id = new_uuid();
-        if let Some(id) = &id {
-            added = vec!["--session-id".to_string(), id.clone()];
-        }
-        (id, false)
-    };
-    let name = match &id {
-        Some(id) => id
-            .bytes()
-            .map(|b| match b {
-                b'-' => '-',
-                b if b.is_ascii_alphanumeric() => b as char,
-                _ => '_',
-            })
-            .collect(),
-        None if unnamed => std::process::id().to_string(),
-        None => return added,
-    };
-    let mut fields = vec![];
-    if let Some(id) = id {
-        fields.push(("sessionId", id));
-    }
-    if !effort.is_empty() {
-        fields.push(("effort", effort));
-    }
-    if !model.is_empty() {
-        fields.push(("model", model));
-    }
-    let config = home_folder(variables, "CLAUDE_CONFIG_DIR", ".claude");
-    fields.push(("cwd", platform::current_folder(variables)));
-    fields.push(("configDir", config));
-    register(sessions, "claude", &name, fields);
-    added
-}
-
-/// Codex has no way to be given a session id, so it is found by where and when it started. A run
-/// that is a command and not a session is not followed.
-fn codex(sessions: &OsStr, typed: &[String], variables: &Variables) {
-    let first = typed.first().map(String::as_str).unwrap_or_default();
-    if matches!(
-        first,
-        "exec"
-            | "e"
-            | "review"
-            | "login"
-            | "logout"
-            | "mcp"
-            | "plugin"
-            | "app-server"
-            | "completion"
-            | "update"
-            | "doctor"
-            | "sandbox"
-            | "debug"
-            | "apply"
-            | "features"
-            | "help"
-            | "cloud"
-    ) {
-        return;
-    }
-    let home = home_folder(variables, "CODEX_HOME", ".codex");
-    let fields = vec![("cwd", platform::current_folder(variables)), ("home", home)];
-    register(sessions, "codex", &std::process::id().to_string(), fields);
-}
-
-/// OpenCode creates the session it is given with `--session` when there is none of that id, so
-/// the wrapper chooses the id and the conversation is found by it. A first argument that is not
-/// a flag is a command or a folder, and a run that names or continues a session of its own is
-/// not followed.
-fn opencode(sessions: &OsStr, typed: &[String], variables: &Variables) -> Vec<String> {
-    let first = typed.first().map(String::as_str).unwrap_or_default();
-    let line = format!(" {} ", typed.join(" "));
-    let own = [
-        " -s ",
-        " --session",
-        " -c ",
-        " --continue",
-        " --server",
-        " --version",
-        " -v ",
-        " --help",
-        " -h ",
-        " --completions",
-        " --wizard",
-    ];
-    if !(first.is_empty() || first.starts_with('-')) || own.iter().any(|flag| line.contains(flag)) {
-        return vec![];
-    }
-    let Some(bytes) = random::<10>() else {
-        return vec![];
-    };
-    let id = format!("ses_{}", hex(&bytes));
-    let fields = vec![
-        ("sessionId", id.clone()),
-        ("cwd", platform::current_folder(variables)),
-    ];
-    register(sessions, "opencode", &id, fields);
-    vec!["--session".to_string(), id]
 }
 
 /// The exit code of an agent's call the app took over, none when the program is to run.
@@ -405,11 +224,7 @@ pub fn run(argv0: &OsStr, typed: Vec<OsString>) -> i32 {
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        match tracking {
-            Tracking::Claude => track = claude(sessions, &words, &variables),
-            Tracking::Codex => codex(sessions, &words, &variables),
-            Tracking::Opencode => track = opencode(sessions, &words, &variables),
-        }
+        track = (harness_run(tracking.harness()).tracking.wrap)(sessions, &words, &variables);
     }
 
     let mut command = Command::new(&program);

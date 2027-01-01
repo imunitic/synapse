@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Harnesses;
 with Synapse.Core.JSON;
 with Synapse.Core.Language.Terms;
 with Synapse.Core.Optional_Text;
@@ -15,7 +16,6 @@ with Synapse.Pipeline.Syntax;
 package body Synapse.Pipeline.Resolution is
 
    use Ada.Strings.Unbounded;
-   use type Harnesses.Harness_Kind;
    use type Resolved.Origin_Kind;
    use type Synapse.Core.JSON.Kind;
    use type Syntax.Definition_Kind;
@@ -318,14 +318,16 @@ package body Synapse.Pipeline.Resolution is
                         else Harness & " offers "
                              & Efforts.Names (Made.Harness)));
                end if;
-               if Made.Harness = Harnesses.Opencode
+               if Efforts.Model_Need (Made.Harness) /= ""
                  and then not Made.Model.Found
                then
                   return Failure
                     (File, S.Name,
                      "step '" & To_String (S.Name.Name)
-                     & "' names an OpenCode variant but no Model; OpenCode "
-                     & "takes the variant as part of the model");
+                     & "' names an "
+                     & Synapse.Core.Harnesses.Label_Of (Made.Harness)
+                     & " variant but no Model; "
+                     & Efforts.Model_Need (Made.Harness));
                end if;
                Made.Effort :=
                  Synapse.Core.Optional_Text.Of_Value

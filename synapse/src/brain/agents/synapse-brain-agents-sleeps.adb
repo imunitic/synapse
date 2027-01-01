@@ -29,6 +29,7 @@ with Synapse.Core.Note_Text;
 package body Synapse.Brain.Agents.Sleeps is
 
    use Ada.Strings.Unbounded;
+   use type Harness_Kind;
    use type Core.Text_Lists.Vector;
    use type Entries.Entry_Kind;
    use type Experiences.Experience_Kind;

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use support::environment;
+use support::{environment, list_answer};
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::environment::Environment;
 use synapse_desktop_host::messages::{
@@ -19,7 +19,7 @@ use synapse_desktop_host::messages::{
 };
 use synapse_desktop_host::protocol::ErrorCode;
 use synapse_desktop_host::status::{
-    combined_path, compare_versions, diagnose, harness_environment, hook_of, inspect_integrations,
+    combined_path, compare_versions, diagnose, harness_environment, inspect_integrations,
     parse_login_environment, read_login_environment, read_login_path, run_environment, user_shell,
     version_in, LoginPath, VersionOf,
 };
@@ -407,16 +407,6 @@ fn program(place: &Path) -> PathBuf {
     place.join(format!("synapse-hook{EXE}"))
 }
 
-fn claude(hook: &Path) -> String {
-    serde_json::json!({
-        "hooks": {
-            "Stop": [{ "hooks": [{ "type": "command", "command": "other-tool stop" }] }],
-            "SessionStart": [{ "hooks": [{ "type": "command", "command": format!("{} session-start", hook.display()) }] }],
-        }
-    })
-    .to_string()
-}
-
 struct Shape {
     dir: tempfile::TempDir,
     home: PathBuf,
@@ -450,62 +440,77 @@ fn versions(known: &[(PathBuf, &str)]) -> VersionOf {
     })
 }
 
-#[test]
-fn the_hook_of_claude_code_is_read_from_its_settings_whatever_else_is_there() {
-    let s = Shape::new();
-    assert_eq!(hook_of(Harness::Claude, &s.home), None);
-    put(
-        &s.home.join(".claude/settings.json"),
-        &claude(Path::new("/opt/synapse/bin/synapse-hook")),
-    );
-    assert_eq!(
-        hook_of(Harness::Claude, &s.home).as_deref(),
-        Some("/opt/synapse/bin/synapse-hook")
-    );
+type Installed = [(Harness, Option<String>)];
+
+/// Says of `synapse` that the harnesses named have it installed.
+fn listing(installed: &Installed) -> CliRunner {
+    runner(list_answer(installed)).0
 }
 
-#[test]
-fn the_hook_of_codex_is_read_from_its_hooks_and_of_opencode_from_its_plugin() {
-    let s = Shape::new();
-    put(
-        &s.home.join(".codex/hooks.json"),
-        &claude(Path::new("/c/bin/synapse-hook")),
-    );
-    assert_eq!(
-        hook_of(Harness::Codex, &s.home).as_deref(),
-        Some("/c/bin/synapse-hook")
-    );
-    put(
-        &s.home.join(".config/opencode/plugin/synapse.js"),
-        "const HOOK_BIN = process.env.SYNAPSE_HOOK_BIN || \"/o/bin/synapse-hook\"\n",
-    );
-    assert_eq!(
-        hook_of(Harness::Opencode, &s.home).as_deref(),
-        Some("/o/bin/synapse-hook")
-    );
+fn hooked(harness: Harness, hook: &Path) -> (Harness, Option<String>) {
+    (harness, Some(hook.to_string_lossy().to_string()))
 }
 
-#[test]
-fn no_hook_is_found_in_a_plugin_never_given_one_in_files_that_are_not_json_or_one_that_only_ends_so(
-) {
-    let s = Shape::new();
-    put(
-        &s.home.join(".config/opencode/plugin/synapse.js"),
-        "const HOOK_BIN = process.env.SYNAPSE_HOOK_BIN || \"__SYNAPSE_HOOK_BIN__\"\n",
+async fn inspect(env: &Environment, installed: &Installed, version_of: &VersionOf) -> Integrations {
+    inspect_integrations(config(), &listing(installed), env, version_of, &[])
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn synapse_is_asked_for_the_harnesses_with_the_home_of_this_host() {
+    let (runner, calls) = runner(list_answer(&[]));
+    let env = environment(Path::new("/h"), &[]);
+    inspect_integrations(config(), &runner, &env, &versions(&[]), &[])
+        .await
+        .unwrap();
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls[0].0, vec!["harness", "list", "--json"]);
+    assert_eq!(calls[0].1["HOME"], "/h");
+}
+
+#[tokio::test]
+async fn it_fails_when_synapse_does_not_list_the_harnesses() {
+    let env = environment(Path::new("/h"), &[]);
+    for (answer, why) in [
+        (said("", "no home\n", 1), "no home"),
+        (said("", "", 3), "it ended with 3"),
+        (said("not json", "", 0), "expected"),
+        (
+            said(r#"{"format":"synapse-harnesses/v2","harnesses":[]}"#, "", 0),
+            "synapse-harnesses/v2",
+        ),
+    ] {
+        let (runner, _) = runner(answer);
+        let error = inspect_integrations(config(), &runner, &env, &versions(&[]), &[])
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert!(error.message.contains(why), "{}", error.message);
+    }
+}
+
+#[tokio::test]
+async fn only_the_first_line_synapse_complains_with_is_shown() {
+    let env = environment(Path::new("/h"), &[]);
+    let (runner, _) = runner(said("", "unknown command\nusage: synapse ...\n", 2));
+    let error = inspect_integrations(config(), &runner, &env, &versions(&[]), &[])
+        .await
+        .unwrap_err();
+    assert!(
+        error.message.contains("unknown command"),
+        "{}",
+        error.message
     );
-    assert_eq!(hook_of(Harness::Opencode, &s.home), None);
-    put(&s.home.join(".claude/settings.json"), "{ not json");
-    assert_eq!(hook_of(Harness::Claude, &s.home), None);
-    put(
-        &s.home.join(".claude/settings.json"),
-        r#"{"hooks":{"Stop":"nope"}}"#,
-    );
-    assert_eq!(hook_of(Harness::Claude, &s.home), None);
-    put(
-        &s.home.join(".claude/settings.json"),
-        &claude(Path::new("/x/not-synapse-hook")),
-    );
-    assert_eq!(hook_of(Harness::Claude, &s.home), None);
+    assert!(!error.message.contains("usage:"), "{}", error.message);
+}
+
+#[tokio::test]
+async fn a_harness_is_absent_when_synapse_is_installed_with_no_hook_program_named() {
+    let env = environment(Path::new("/h"), &[]);
+    let result = inspect(&env, &[(Harness::Opencode, None)], &versions(&[])).await;
+    assert_eq!(result.harnesses[2].state, IntegrationState::Absent);
+    assert_eq!(result.harnesses[2].hook, None);
 }
 
 fn states(result: &Integrations) -> Vec<(Harness, IntegrationState)> {
@@ -522,7 +527,7 @@ async fn a_harness_is_absent_with_no_hook_and_it_says_what_the_app_would_install
     let mine = program(&s.at("mine"));
     let env = environment(&s.home, &[("PATH", &s.path_of("mine"))]);
     let v = versions(&[(s.at("mine").join(format!("synapse{EXE}")), "1.2.0")]);
-    let result = inspect_integrations(&env, &v, &[]).await;
+    let result = inspect(&env, &[], &v).await;
     assert_eq!(
         result.bundled.hook.as_deref(),
         Some(mine.to_string_lossy().as_ref())
@@ -547,10 +552,12 @@ async fn a_harness_is_current_when_its_hook_is_the_one_of_the_synapse_the_app_ha
         (s.at("mine").join(format!("synapse{EXE}")), "1.2.0"),
         (s.at("other").join(format!("synapse{EXE}")), "1.2.0"),
     ]);
-    put(&s.home.join(".claude/settings.json"), &claude(&mine));
-    put(&s.home.join(".codex/hooks.json"), &claude(&other));
     let env = environment(&s.home, &[("PATH", &s.path_of("mine"))]);
-    let result = inspect_integrations(&env, &v, &[]).await;
+    let installed = [
+        hooked(Harness::Claude, &mine),
+        hooked(Harness::Codex, &other),
+    ];
+    let result = inspect(&env, &installed, &v).await;
     assert_eq!(result.harnesses[0].state, IntegrationState::Current);
     assert_eq!(result.harnesses[0].version.as_deref(), Some("1.2.0"));
     assert_eq!(result.harnesses[1].state, IntegrationState::Current);
@@ -565,9 +572,8 @@ async fn a_harness_is_different_when_its_hook_is_of_another_copy_of_another_vers
         (s.at("mine").join(format!("synapse{EXE}")), "1.2.0"),
         (s.at("old").join(format!("synapse{EXE}")), "1.0.0"),
     ]);
-    put(&s.home.join(".claude/settings.json"), &claude(&old));
     let env = environment(&s.home, &[("PATH", &s.path_of("mine"))]);
-    let result = inspect_integrations(&env, &v, &[]).await;
+    let result = inspect(&env, &[hooked(Harness::Claude, &old)], &v).await;
     assert_eq!(result.harnesses[0].state, IntegrationState::Different);
     assert_eq!(result.harnesses[0].version.as_deref(), Some("1.0.0"));
 }
@@ -575,12 +581,9 @@ async fn a_harness_is_different_when_its_hook_is_of_another_copy_of_another_vers
 #[tokio::test]
 async fn a_harness_is_broken_when_the_hook_it_names_is_not_there() {
     let s = Shape::new();
-    put(
-        &s.home.join(".claude/settings.json"),
-        &claude(&s.at("gone/synapse-hook")),
-    );
     let env = environment(&s.home, &[("PATH", "")]);
-    let result = inspect_integrations(&env, &versions(&[]), &[]).await;
+    let installed = [hooked(Harness::Claude, &s.at("gone/synapse-hook"))];
+    let result = inspect(&env, &installed, &versions(&[])).await;
     assert_eq!(result.harnesses[0].state, IntegrationState::Broken);
     assert_eq!(result.harnesses[0].version, None);
 }
@@ -589,9 +592,8 @@ async fn a_harness_is_broken_when_the_hook_it_names_is_not_there() {
 async fn a_harness_is_installed_when_there_is_no_synapse_of_the_apps_own_to_compare_with() {
     let s = Shape::new();
     let theirs = program(&s.at("theirs"));
-    put(&s.home.join(".claude/settings.json"), &claude(&theirs));
     let env = environment(&s.home, &[("PATH", "")]);
-    let result = inspect_integrations(&env, &versions(&[]), &[]).await;
+    let result = inspect(&env, &[hooked(Harness::Claude, &theirs)], &versions(&[])).await;
     assert_eq!(result.bundled.hook, None);
     assert_eq!(result.harnesses[0].state, IntegrationState::Installed);
 }
@@ -606,10 +608,9 @@ async fn a_harness_with_a_newer_synapse_is_newer_and_its_version_is_read_from_th
         &s.at("node_modules/@imunitic/synapse-x/package.json"),
         r#"{"name":"@imunitic/synapse-x","version":"0.18.0"}"#,
     );
-    put(&s.home.join(".claude/settings.json"), &claude(&installed));
     let env = environment(&s.home, &[("PATH", &mine.to_string_lossy())]);
     let v = versions(&[(mine.join(format!("synapse{EXE}")), "0.0.0-dev")]);
-    let result = inspect_integrations(&env, &v, &[]).await;
+    let result = inspect(&env, &[hooked(Harness::Claude, &installed)], &v).await;
     assert_eq!(result.harnesses[0].state, IntegrationState::Newer);
     assert_eq!(result.harnesses[0].version.as_deref(), Some("0.18.0"));
 }
@@ -623,9 +624,8 @@ async fn a_package_json_that_is_not_one_of_synapses_is_not_read() {
         &s.at("other/package.json"),
         r#"{"name":"something","version":"9.9.9"}"#,
     );
-    put(&s.home.join(".claude/settings.json"), &claude(&installed));
     let env = environment(&s.home, &[("PATH", &s.path_of("mine"))]);
-    let result = inspect_integrations(&env, &versions(&[]), &[]).await;
+    let result = inspect(&env, &[hooked(Harness::Claude, &installed)], &versions(&[])).await;
     assert_eq!(result.harnesses[0].state, IntegrationState::Different);
     assert_eq!(result.harnesses[0].version, None);
 }
@@ -662,11 +662,11 @@ async fn the_program_is_run_for_its_version_and_one_that_is_not_there_has_none()
     );
     // The app's own `synapse` says what it says.
     let env = environment(dir.path(), &[("PATH", &dir.path().to_string_lossy())]);
-    let result = inspect_integrations(&env, &VersionOf::program(), &[]).await;
+    let result = inspect(&env, &[], &VersionOf::program()).await;
     assert_eq!(result.bundled.version.as_deref(), Some("3.4.5-rc1"));
     let none = environment(dir.path(), &[("PATH", "")]);
     assert_eq!(
-        inspect_integrations(&none, &VersionOf::program(), &[])
+        inspect(&none, &[], &VersionOf::program())
             .await
             .bundled
             .version,

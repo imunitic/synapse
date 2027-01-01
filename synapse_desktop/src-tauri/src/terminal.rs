@@ -7,6 +7,7 @@ use crate::cli::cli_environment;
 use crate::config::load_config;
 use crate::dispatch::HostError;
 use crate::environment::{expand_home, join_paths, Environment};
+use crate::harness::{harness_run, HARNESS_PARTS};
 use crate::inject::{plan_harness_tab, plan_shell, InjectDeps, SessionPlan};
 use crate::messages::{Harness, TerminalInfo, TerminalKind, TerminalStartParams};
 use crate::pty::{EndSignal, OnEvent, Pty, PtyEvent, SpawnOptions, SpawnPty};
@@ -97,25 +98,36 @@ fn same_sink(a: &Arc<dyn Sink>, b: &Arc<dyn Sink>) -> bool {
 /// which only sends a link, is given instead.
 const OF_THE_PAGE: [&str; 1] = ["SYNAPSE_DESKTOP_TOKEN"];
 
-/// What a harness sets for the programs it starts, which tells one of them that it is inside another
-/// session, and how to reach that session. A terminal of the app is a session of its own, so it does not
-/// have them.
-const OF_ANOTHER_SESSION: [&str; 12] = [
-    "CLAUDECODE",
-    "CLAUDE_CODE_CHILD_SESSION",
-    "CLAUDE_CODE_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ATTENDED",
-    "CLAUDE_CODE_MESSAGING_SOCKET",
-    "CLAUDE_CODE_MESSAGING_TOKEN",
-    "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_CODE_EXECPATH",
-    "CLAUDE_PID",
+/// What the app sets for the programs of a session. A terminal is a session of its own, so it does
+/// not have them from another, nor the ones a harness sets for the programs it starts.
+const OF_ANOTHER_SESSION: [&str; 3] = [
     // Set by the app for its harness tabs only; a host started by an agent has it too.
     "SYNAPSE_DESKTOP_AGENT",
     // Given by the host to its own tabs; a host started in one of another app has them too.
     "SYNAPSE_DESKTOP_RUNS",
     "SYNAPSE_DESKTOP_RUNS_TOKEN",
 ];
+
+/// Whether the variable tells a program that it is inside another session.
+fn of_another_session(name: &str) -> bool {
+    OF_ANOTHER_SESSION.contains(&name)
+        || HARNESS_PARTS.iter().any(|parts| {
+            harness_run(parts.harness)
+                .tracking
+                .session_variables
+                .contains(&name)
+        })
+}
+
+/// The harness whose tab a kind of session is; none for the other kinds.
+fn harness_of(kind: TerminalKind) -> Option<Harness> {
+    match kind {
+        TerminalKind::Claude => Some(Harness::Claude),
+        TerminalKind::Codex => Some(Harness::Codex),
+        TerminalKind::Opencode => Some(Harness::Opencode),
+        TerminalKind::Shell | TerminalKind::Pipeline | TerminalKind::Attach => None,
+    }
+}
 
 type Planning = Pin<Box<dyn Future<Output = Result<SessionPlan, String>> + Send>>;
 
@@ -141,11 +153,9 @@ pub fn default_plan(deps: InjectDeps) -> PlanFn {
             if kind == TerminalKind::Pipeline || kind == TerminalKind::Attach {
                 return Ok(plan_pipeline());
             }
-            tokio::task::spawn_blocking(move || match kind {
-                TerminalKind::Shell => plan_shell(&deps).map(|shell| shell.plan),
-                TerminalKind::Claude => plan_harness_tab(Harness::Claude, &deps),
-                TerminalKind::Codex => plan_harness_tab(Harness::Codex, &deps),
-                _ => plan_harness_tab(Harness::Opencode, &deps),
+            tokio::task::spawn_blocking(move || match harness_of(kind) {
+                Some(harness) => plan_harness_tab(harness, &deps),
+                None => plan_shell(&deps).map(|shell| shell.plan),
             })
             .await
             .map_err(|e| e.to_string())?
@@ -236,7 +246,7 @@ pub(crate) fn draw_run_id() -> String {
 }
 
 /// A version 4 UUID, in lower case.
-fn uuid() -> String {
+pub(crate) fn uuid() -> String {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).expect("the system gives random bytes");
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -405,43 +415,11 @@ async fn prepare(
             sessions_dir.to_string_lossy().to_string(),
         );
     }
-    match (kind, &params.resume) {
-        (TerminalKind::Claude, resume) => {
-            // A session of a name of our own, so that its file is known before it exists; a session
-            // that is resumed has its own, and its file is the one that grows.
-            let id = resume.clone().unwrap_or_else(uuid);
-            args.extend(if resume.is_none() {
-                ["--session-id".to_string(), id.clone()]
-            } else {
-                ["--resume".to_string(), id.clone()]
-            });
-            let (key, cwd) = (id.clone(), cwd.clone());
-            follow = Some(Box::new(move |watcher| {
-                watcher.register(
-                    &key,
-                    registration(RegisteredHarness::Claude, Some(key.clone()), &cwd, None),
-                );
-            }));
-        }
-        (TerminalKind::Opencode, resume) => {
-            // A session of an id of our own, which OpenCode makes when there is none: its messages are
-            // asked for by it. The same flag continues a session that is there.
-            let id = resume
-                .clone()
-                .unwrap_or_else(|| format!("ses_{}", random_hex(10)));
-            args.extend(["--session".to_string(), id.clone()]);
-            let cwd = cwd.clone();
-            follow = Some(Box::new(move |watcher| {
-                watcher.register(
-                    &id,
-                    registration(RegisteredHarness::Opencode, Some(id.clone()), &cwd, None),
-                );
-            }));
-        }
-        (TerminalKind::Codex, Some(resume)) => {
-            args.extend(["resume".to_string(), resume.clone()]);
-        }
-        _ => {}
+    let harness = harness_of(kind);
+    let tracking = harness.map(|harness| harness_run(harness).tracking);
+    let tab = tracking.map(|tracking| (tracking.tab_session)(params.resume.as_deref()));
+    if let Some(tab) = &tab {
+        args.extend(tab.args.iter().cloned());
     }
     let mut execution_id = None;
     if let (TerminalKind::Attach, Some(id)) = (kind, &params.execution_id) {
@@ -511,9 +489,7 @@ async fn prepare(
     };
     let mut env: BTreeMap<String, String> = cli_environment(&base, &config)
         .into_iter()
-        .filter(|(name, _)| {
-            !OF_ANOTHER_SESSION.contains(&name.as_str()) && !OF_THE_PAGE.contains(&name.as_str())
-        })
+        .filter(|(name, _)| !of_another_session(name) && !OF_THE_PAGE.contains(&name.as_str()))
         .collect();
     env.extend(plan.env.clone());
     env.extend(extra);
@@ -527,10 +503,7 @@ async fn prepare(
     }
     // A harness is given the `PATH` of the login shell, so the folder of its wrapper is put first
     // on that one. A shell's plan has its own `PATH`.
-    if matches!(
-        kind,
-        TerminalKind::Claude | TerminalKind::Codex | TerminalKind::Opencode
-    ) {
+    if harness.is_some() {
         if let Some(folder) = plan.env.get("SYNAPSE_SHIM_DIR") {
             let path = env.get("PATH").cloned().unwrap_or_default();
             let folders: Vec<&String> = [folder, &path]
@@ -543,20 +516,17 @@ async fn prepare(
     env.insert("TERM".into(), "xterm-256color".into());
     env.insert("COLORTERM".into(), "truecolor".into());
     ensure_utf8_locale(&mut env);
-    if kind == TerminalKind::Codex {
-        let home = env
-            .get("CODEX_HOME")
+    if let (Some(tracking), Some(tab)) = (tracking, tab) {
+        let home = tab
+            .home_variable
+            .and_then(|name| env.get(name))
             .filter(|home| !home.is_empty())
             .cloned();
-        let session_id = params.resume.clone();
         let cwd = cwd.clone();
         follow = Some(Box::new(move |watcher| {
-            let id = session_id
-                .clone()
-                .unwrap_or_else(|| format!("codex-{}", random_hex(3)));
             watcher.register(
-                &id,
-                registration(RegisteredHarness::Codex, session_id, &cwd, home),
+                &tab.id,
+                registration(tracking.registered_as, tab.session_id, &cwd, home),
             );
         }));
     }

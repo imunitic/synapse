@@ -4,9 +4,10 @@
 use crate::cli::{CliRun, CliRunner};
 use crate::dispatch::HostError;
 use crate::environment::{join_paths, split_paths, Environment};
+use crate::harness::{parse_list, HarnessState, LIST_ARGS};
 use crate::login_path::{resolve_path, LIMIT};
 use crate::messages::{
-    AppConfig, BundledSynapse, CliBinary, Counts, Diagnosis, DoctorFinding, Harness, Integration,
+    AppConfig, BundledSynapse, CliBinary, Counts, Diagnosis, DoctorFinding, Integration,
     IntegrationState, Integrations,
 };
 use std::collections::BTreeMap;
@@ -455,56 +456,6 @@ pub fn find_pipeline_root(environment: &Environment, bundled: &[PathBuf]) -> Opt
         .and_then(|c| dunce::canonicalize(c).ok())
 }
 
-fn hook_in(command: &serde_json::Value) -> Option<String> {
-    let program = command.as_str()?.split(' ').next()?;
-    let name = program.replace('\\', "/");
-    let name = name.rsplit('/').next().unwrap_or("");
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    (name == HOOK_NAME).then(|| program.to_string())
-}
-
-fn first_hook_of(hooks: &serde_json::Value) -> Option<String> {
-    for groups in hooks.as_object()?.values() {
-        for group in groups.as_array().into_iter().flatten() {
-            for hook in group
-                .get("hooks")
-                .and_then(|h| h.as_array())
-                .into_iter()
-                .flatten()
-            {
-                if let Some(found) = hook.get("command").and_then(hook_in) {
-                    return Some(found);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// The hook program the harness runs, as its configuration names it.
-pub fn hook_of(harness: Harness, home: &Path) -> Option<String> {
-    if harness == Harness::Opencode {
-        let text = std::fs::read_to_string(home.join(".config/opencode/plugin/synapse.js"))
-            .unwrap_or_default();
-        let literal = regex::Regex::new(r#"SYNAPSE_HOOK_BIN\s*\|\|\s*("(?:[^"\\]|\\.)*")"#)
-            .unwrap()
-            .captures(&text)?
-            .get(1)?
-            .as_str()
-            .to_string();
-        let path: String = serde_json::from_str(&literal).ok()?;
-        return (path != "__SYNAPSE_HOOK_BIN__").then_some(path);
-    }
-    let file = if harness == Harness::Claude {
-        home.join(".claude/settings.json")
-    } else {
-        home.join(".codex/hooks.json")
-    };
-    let json: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
-    first_hook_of(json.get("hooks")?)
-}
-
 struct Parsed {
     numbers: [u64; 3],
     pre: Option<String>,
@@ -596,12 +547,12 @@ async fn bundled(
 }
 
 async fn integration(
-    harness: Harness,
+    listed: HarnessState,
     have: &BundledSynapse,
-    environment: &Environment,
     version_of: &VersionOf,
 ) -> Integration {
-    let Some(hook) = hook_of(harness, &environment.home) else {
+    let HarnessState { harness, hook, .. } = listed;
+    let Some(hook) = hook else {
         return Integration {
             harness,
             state: IntegrationState::Absent,
@@ -640,20 +591,28 @@ async fn integration(
     }
 }
 
-/// What each harness has installed of Synapse, and the Synapse this app would install. `roots` are
-/// the folders the app is bundled with.
+/// What each harness has installed of Synapse, as `synapse harness list` says, and the Synapse this
+/// app would install. `roots` are the folders the app is bundled with.
 pub async fn inspect_integrations(
+    config: AppConfig,
+    runner: &CliRunner,
     environment: &Environment,
     version_of: &VersionOf,
     roots: &[PathBuf],
-) -> Integrations {
-    let have = bundled(environment, version_of, roots).await;
+) -> Result<Integrations, HostError> {
+    let mut run = CliRun::new(CliBinary::Synapse, &LIST_ARGS, config);
+    run.env = BTreeMap::from([(
+        "HOME".to_string(),
+        environment.home.to_string_lossy().into_owned(),
+    )]);
+    let (have, answer) = tokio::join!(bundled(environment, version_of, roots), runner.run(run));
+    let listed = parse_list(answer).map_err(|e| HostError::unavailable(e.to_string()))?;
     let mut harnesses = Vec::new();
-    for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
-        harnesses.push(integration(harness, &have, environment, version_of).await);
+    for harness in listed {
+        harnesses.push(integration(harness, &have, version_of).await);
     }
-    Integrations {
+    Ok(Integrations {
         bundled: have,
         harnesses,
-    }
+    })
 }

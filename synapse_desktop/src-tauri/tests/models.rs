@@ -10,11 +10,16 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use support::environment;
 use synapse_desktop_host::config::is_model_name;
+use synapse_desktop_host::harness::claude::models::{claude_catalog, parse_claude_models};
+use synapse_desktop_host::harness::codex::models::codex_catalog;
+use synapse_desktop_host::harness::opencode::models::{
+    connected_providers, opencode_catalog, parse_opencode_models,
+};
+use synapse_desktop_host::harness::parts::HarnessParts;
+use synapse_desktop_host::harness::HARNESS_PARTS;
 use synapse_desktop_host::messages::{Harness, ModelCatalog, ModelOption};
 use synapse_desktop_host::models::{
-    claude_catalog, codex_catalog, connected_providers, model_cache_file, opencode_catalog,
-    parse_claude_models, parse_opencode_models, read_models, ModelStore, ProgramOutput,
-    ProgramRunner,
+    model_cache_file, read_models, read_models_from, ModelStore, ProgramOutput, ProgramRunner,
 };
 use synapse_desktop_host::status::LoginPath;
 use synapse_desktop_host::time::iso_millis;
@@ -637,4 +642,32 @@ fn the_models_are_kept_in_the_folder_of_caches_else_the_cache_folder_of_the_home
         model_cache_file(&without),
         std::path::PathBuf::from("/h/.cache/synapse-desktop/models.json")
     );
+}
+
+#[tokio::test]
+async fn a_harness_that_lists_no_models_is_skipped_nothing_is_run_and_a_name_can_be_typed() {
+    let ran = Arc::new(AtomicUsize::new(0));
+    let count = ran.clone();
+    let runner = ProgramRunner::new(move |_, _, _| {
+        count.fetch_add(1, Ordering::SeqCst);
+        async { ok("") }
+    });
+    let without = HARNESS_PARTS.map(|parts| HarnessParts {
+        models: None,
+        ..parts
+    });
+    let catalog = read_models_from(
+        Harness::Codex,
+        &without,
+        &runner,
+        &environment(Path::new("/h"), &[]),
+        &login(None),
+    )
+    .await;
+    assert!(catalog.models.is_empty());
+    assert_eq!(
+        catalog.note.as_deref(),
+        Some("Codex could not list its models. Type a name instead.")
+    );
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
 }

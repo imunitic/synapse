@@ -366,22 +366,23 @@ package body Synapse.Hooks.Stop_Nudge is
          return;
       end if;
       declare
-         Payload : constant Common.Payload    := Common.Read (Env);
-         Sid     : constant Common.Maybe_Text :=
-           Common.Str (Payload, "session_id");
+         Payload : Common.Payload            := Common.Read (Env, Harness);
+         Sid     : constant Unbounded_String :=
+           Common.Event (Payload).Session;
          Session : constant Brain_Support.Maybe_Session :=
-           Brain_Support.Session_Of (Env, Payload, Harness);
+           Brain_Support.Session_Of (Env, Common.Event (Payload), Harness);
          Done    : constant Tick_Result       :=
            Tick
              (Env, To_String (Home.Value),
-              (if Sid.Found then To_String (Sid.Value) else "default"),
+              (if Length (Sid) > 0 then To_String (Sid) else "default"),
               Session);
       begin
          if Done.Stand_Due then
             Brain_Support.Start_Stand (Env, Session.Value);
          end if;
          if Done.Due then
-            Common.Emit_Context (Env, "Stop", To_String (Done.Nudge));
+            Common.Emit_Context
+              (Env, Payload, "Stop", To_String (Done.Nudge));
          end if;
       end;
    end Run;

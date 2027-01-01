@@ -2,6 +2,7 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
@@ -67,136 +68,6 @@ package body Synapse.Hooks.Common.Tests is
    end Feed;
 
    function Quote (Text : String) return String is ("""" & Text & """");
-
-   procedure The_Payload_Gives_Its_String_Fields (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Feed
-        (F,
-         "{""prompt"": ""hi"", ""cwd"": """", ""n"": 1, ""tool_input"": {""file_path"": ""/a/b.ext"", ""n"": 2}}");
-      declare
-         P : constant Common.Payload := Common.Read (Env (F));
-      begin
-         Assert
-           (Common.Str (P, "prompt").Found
-            and then To_String (Common.Str (P, "prompt").Value) = "hi",
-            "a string");
-         Assert (not Common.Str (P, "cwd").Found, "an empty one is none");
-         Assert (not Common.Str (P, "n").Found, "a number is none");
-         Assert (not Common.Str (P, "missing").Found, "an absent one");
-         Assert
-           (To_String (Common.Nested (P, "tool_input", "file_path").Value) =
-            "/a/b.ext",
-            "a nested one");
-         Assert
-           (not Common.Nested (P, "tool_input", "n").Found, "a nested number");
-         Assert (not Common.Nested (P, "nope", "x").Found, "an absent object");
-      end;
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end The_Payload_Gives_Its_String_Fields;
-
-   procedure A_Payload_That_Is_Not_An_Object_Has_No_Fields
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Feed (F, "not json");
-      Assert
-        (not Common.Str (Common.Read (Env (F)), "prompt").Found, "garbage");
-      Feed (F, "[1, 2]");
-      Assert
-        (not Common.Str (Common.Read (Env (F)), "prompt").Found, "an array");
-      Feed (F, "");
-      Assert (not Common.Str (Common.Read (Env (F)), "prompt").Found, "empty");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end A_Payload_That_Is_Not_An_Object_Has_No_Fields;
-
-   procedure The_Tool_S_File_Comes_From_Whichever_Field_Names_It
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Feed (F, "{""tool_input"": {""file_path"": ""/a/b.ml""}}");
-      Assert
-        (To_String (Common.Tool_File (Common.Read (Env (F))).Value) =
-         "/a/b.ml",
-         "file_path");
-      Feed (F, "{""tool_response"": {""filePath"": ""/a/c.ml""}}");
-      Assert
-        (To_String (Common.Tool_File (Common.Read (Env (F))).Value) =
-         "/a/c.ml",
-         "filePath");
-      Feed
-        (F,
-         "{""tool_input"": {""file_path"": ""/first.ml""}, ""tool_response"": {""filePath"": ""/second.ml""}}");
-      Assert
-        (To_String (Common.Tool_File (Common.Read (Env (F))).Value) =
-         "/first.ml",
-         "file_path wins");
-      Feed (F, "{}");
-      Assert (not Common.Tool_File (Common.Read (Env (F))).Found, "none");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end The_Tool_S_File_Comes_From_Whichever_Field_Names_It;
-
-   procedure An_Apply_Patch_Names_Its_File_Relative_To_The_Payload_S_Cwd
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Feed
-        (F,
-         "{""cwd"": ""/repo"", ""tool_input"": {""command"": ""*** Begin Patch\n*** Update File: lib/calc.ml\n@@\n-old\n+new\n*** End Patch""}}");
-      Assert
-        (To_String (Common.Tool_File (Common.Read (Env (F))).Value) =
-         "/repo/lib/calc.ml",
-         "update");
-      Feed
-        (F,
-         "{""cwd"": ""/repo"", ""tool_input"": {""command"": ""*** Begin Patch\n*** Add File: brand/new.txt\n+content\n*** End Patch""}}");
-      Assert
-        (To_String (Common.Tool_File (Common.Read (Env (F))).Value) =
-         "/repo/brand/new.txt",
-         "add");
-      Feed
-        (F,
-         "{""cwd"": ""/repo"", ""tool_input"": {""command"": ""*** Begin Patch\n*** Update File: /elsewhere/calc.ml\n*** End Patch""}}");
-      Assert
-        (To_String (Common.Tool_File (Common.Read (Env (F))).Value) =
-         "/elsewhere/calc.ml",
-         "absolute stays");
-      Feed
-        (F,
-         "{""cwd"": ""/repo"", ""tool_input"": {""command"": ""*** Begin Patch\n*** Delete File: gone.ml\n*** End Patch""}}");
-      Assert
-        (not Common.Tool_File (Common.Read (Env (F))).Found,
-         "a delete names none");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end An_Apply_Patch_Names_Its_File_Relative_To_The_Payload_S_Cwd;
 
    procedure The_Vault_Is_A_Configured_Directory (T : in out Test_Cases_Class)
    is
@@ -387,15 +258,17 @@ package body Synapse.Hooks.Common.Tests is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
       F   : aliased Fixture;
+      To  : Common.Payload :=
+        Common.Read (Env (F), Synapse.Brain.Agents.Unknown);
    begin
-      Common.Emit_Context (Env (F), "Stop", "hello");
+      Common.Emit_Context (Env (F), To, "Stop", "hello");
       Assert
         (F.Console.Out_Text =
          "{""hookSpecificOutput"":{""hookEventName"":""Stop"",""additionalContext"":""hello""}}" &
          LF,
          "the line: " & F.Console.Out_Text);
       F.Console.Clear;
-      Common.Emit_Context (Env (F), "Stop", "");
+      Common.Emit_Context (Env (F), To, "Stop", "");
       Assert (F.Console.Out_Text = "", "nothing for an empty text");
       Remove (Dir);
    exception
@@ -433,79 +306,14 @@ package body Synapse.Hooks.Common.Tests is
          raise;
    end A_JSON_String_Escapes_What_It_Must;
 
-   --  What Shell_Result makes of a sample payload of a harness.
-   function Result_Of (Sample : String) return Common.Tool_Result is
-      F : aliased Fixture;
-   begin
-      Feed
-        (F,
-         Synapse.Adapters.File_Bytes.Read
-           ("fixtures/brain/hooks/" & Sample & ".json", 100_000));
-      return Common.Shell_Result (Common.Read (Env (F)));
-   end Result_Of;
-
-   procedure Assert_Result
-     (Sample, Command, Text : String; Failed : Boolean := False)
-   is
-      Got : constant Common.Tool_Result := Result_Of (Sample);
-   begin
-      Assert
-        (To_String (Got.Command) = Command,
-         Sample & ", the command: " & To_String (Got.Command));
-      Assert
-        (To_String (Got.Text) = Text,
-         Sample & ", the text: " & To_String (Got.Text));
-      Assert (Got.Failed = Failed, Sample & ", failed");
-   end Assert_Result;
-
-   procedure A_Shell_Result_Is_Read_From_Each_Harness
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Missing : constant String :=
-        "ls: no-such-file: No such file or directory";
-   begin
-      Assert_Result ("claude-PreToolUse", "echo hello-ok", "");
-      Assert_Result ("claude-PostToolUse", "echo hello-ok", "hello-ok");
-      Assert_Result
-        ("claude-PostToolUseFailure", "ls no-such-file",
-         "Exit code 1" & LF & Missing, Failed => True);
-      Assert_Result ("codex-PreToolUse", "echo hello-ok", "");
-      Assert_Result ("codex-PostToolUse", "echo hello-ok", "hello-ok" & LF);
-      --  Codex does not say that it failed.
-      Assert_Result
-        ("codex-PostToolUse-failed", "ls no-such-file", Missing & LF);
-      Assert_Result ("claude-UserPromptSubmit", "", "");
-   end A_Shell_Result_Is_Read_From_Each_Harness;
-
-   procedure Output_And_Error_Come_On_Lines_Of_Their_Own
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-
-      function Text_For (Output, Errors : String) return String is
-         F : aliased Fixture;
-      begin
-         Feed
-           (F,
-            "{""tool_response"": {""stdout"": " & Common.Json_String (Output) &
-            ", ""stderr"": " & Common.Json_String (Errors) & "}}");
-         return
-           To_String (Common.Shell_Result (Common.Read (Env (F))).Text);
-      end Text_For;
-   begin
-      Assert (Text_For ("a", "b") = "a" & LF & "b", "a line feed between");
-      Assert (Text_For ("a" & LF, "b") = "a" & LF & "b", "only one");
-      Assert (Text_For ("", "b") = "b", "only an error");
-      Assert (Text_For ("", "") = "", "neither");
-   end Output_And_Error_Come_On_Lines_Of_Their_Own;
-
    procedure A_Denial_Goes_Out_With_Its_Reason (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
-      F : aliased Fixture;
+      F  : aliased Fixture;
+      To : Common.Payload :=
+        Common.Read (Env (F), Synapse.Brain.Agents.Unknown);
    begin
-      Common.Emit_Denial (Env (F), "say ""why""" & LF & "again");
+      Common.Emit_Denial (Env (F), To, "say ""why""" & LF & "again");
       Assert
         (F.Console.Out_Text =
          "{""hookSpecificOutput"":{""hookEventName"":""PreToolUse""," &
@@ -546,18 +354,6 @@ package body Synapse.Hooks.Common.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, The_Payload_Gives_Its_String_Fields'Access,
-         "The payload gives its string fields");
-      Register_Routine
-        (T, A_Payload_That_Is_Not_An_Object_Has_No_Fields'Access,
-         "A payload that is not an object has no fields");
-      Register_Routine
-        (T, The_Tool_S_File_Comes_From_Whichever_Field_Names_It'Access,
-         "The tool's file comes from whichever field names it");
-      Register_Routine
-        (T, An_Apply_Patch_Names_Its_File_Relative_To_The_Payload_S_Cwd'Access,
-         "An apply_patch names its file relative to the payload's cwd");
-      Register_Routine
         (T, The_Vault_Is_A_Configured_Directory'Access,
          "The vault is a configured directory");
       Register_Routine
@@ -582,12 +378,6 @@ package body Synapse.Hooks.Common.Tests is
       Register_Routine
         (T, A_JSON_String_Escapes_What_It_Must'Access,
          "A JSON string escapes what it must");
-      Register_Routine
-        (T, A_Shell_Result_Is_Read_From_Each_Harness'Access,
-         "A shell result is read from each harness");
-      Register_Routine
-        (T, Output_And_Error_Come_On_Lines_Of_Their_Own'Access,
-         "Output and error come on lines of their own");
       Register_Routine
         (T, A_Denial_Goes_Out_With_Its_Reason'Access,
          "A denial goes out with its reason");

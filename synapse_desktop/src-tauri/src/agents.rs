@@ -6,8 +6,9 @@
 
 use crate::cli::{CliRun, CliRunner};
 use crate::dispatch::HostError;
-use crate::efforts::model_args;
 use crate::environment::{program_path, split_paths, Environment};
+use crate::harness::harness_run;
+use crate::harness::parts::NoteAsk;
 use crate::inject::{plan_session, InjectDeps, SessionPlan};
 use crate::messages::{
     AppConfig, CliBinary, CliResult, DefinitionKind, DefinitionName, Harness, NoteEdit, NoteKind,
@@ -15,7 +16,6 @@ use crate::messages::{
 };
 use crate::status::{find_content_root, find_pipeline_root};
 use regex::Regex;
-use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -252,85 +252,9 @@ impl AgentRunner {
 }
 
 /// The headless session of a harness that can read and answer but not change anything or run
-/// anything. Codex and OpenCode have no flag for added instructions, so those go in front of the
-/// prompt.
+/// anything.
 pub fn agent_command(run: &AgentRun) -> Command {
-    let together = format!("{}\n\n{}", run.system, run.prompt);
-    let model_and_effort = || model_args(run.harness, run.model.as_deref(), run.effort.as_deref());
-    let strings = |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
-    match run.harness {
-        Harness::Claude => Command {
-            program: "claude".into(),
-            args: [
-                strings(&[
-                    "-p",
-                    "--output-format",
-                    if run.on_line.is_some() {
-                        "stream-json"
-                    } else {
-                        "text"
-                    },
-                ]),
-                if run.on_line.is_some() {
-                    strings(&["--verbose"])
-                } else {
-                    Vec::new()
-                },
-                strings(&[
-                    "--no-session-persistence",
-                    "--permission-mode",
-                    "dontAsk",
-                    "--tools",
-                    "",
-                    "--append-system-prompt",
-                    &run.system,
-                ]),
-                model_and_effort(),
-            ]
-            .concat(),
-            env: BTreeMap::new(),
-            stdin: run.prompt.clone(),
-        },
-        Harness::Codex => Command {
-            program: "codex".into(),
-            args: [
-                strings(&["exec"]),
-                if run.on_line.is_some() {
-                    strings(&["--json"])
-                } else {
-                    Vec::new()
-                },
-                strings(&["--ephemeral", "--skip-git-repo-check", "-s", "read-only"]),
-                model_and_effort(),
-            ]
-            .concat(),
-            env: BTreeMap::new(),
-            stdin: together,
-        },
-        Harness::Opencode => Command {
-            program: "opencode".into(),
-            args: [
-                strings(&["run", "--standalone"]),
-                if run.on_line.is_some() {
-                    strings(&["--format", "json"])
-                } else {
-                    Vec::new()
-                },
-                strings(&["--auto", "--archived"]),
-                model_and_effort(),
-                vec![together],
-            ]
-            .concat(),
-            env: BTreeMap::from([(
-                "OPENCODE_CONFIG_CONTENT".to_string(),
-                json!({ "permission": {
-                    "edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny",
-                } })
-                .to_string(),
-            )]),
-            stdin: String::new(),
-        },
-    }
+    (harness_run(run.harness).launch.answer_command)(run)
 }
 
 /// The text of the skill that comes with `synapse-pipeline`: it sits in the package next to the
@@ -672,8 +596,8 @@ fn kind_instructions(kind: NoteKind) -> &'static str {
     }
 }
 
-/// Claude Code and OpenCode run a command only when the whole of it is allowed, so the session is told
-/// which commands those are. Codex runs anything inside its sandbox.
+/// What a harness that runs a command only when the whole of it is allowed is told about the
+/// commands.
 const COMMAND_RULES: &str = "Only these commands work in this session: synapse, ls, cat, head, tail, grep, sort and wc. Run one command in each Bash call: do not chain commands with ;, && or ||, do not use cd or echo, and write paths out in full, with ~ and not a variable.";
 
 /// How input is given to the synapse program in a session that may only write through it.
@@ -718,10 +642,10 @@ pub fn project_paragraph(
 }
 
 fn command_rules(harness: Harness) -> Vec<String> {
-    if harness == Harness::Codex {
-        vec![]
-    } else {
+    if harness_run(harness).launch.allows_only_listed_commands {
         vec![COMMAND_RULES.to_string(), String::new()]
+    } else {
+        vec![]
     }
 }
 
@@ -744,7 +668,7 @@ pub fn edit_prompt(path: &str, description: &str, harness: Harness) -> String {
         String::new(),
     ];
     lines.extend(command_rules(harness));
-    lines.push(if harness == Harness::Claude {
+    lines.push(if harness_run(harness).launch.writes_from_files {
         WORK_FILE_RULE.into()
     } else {
         HERE_DOCUMENT_RULE.into()
@@ -834,7 +758,7 @@ pub fn note_prompt_with(
     lines.extend(what_to_write(kind, schema));
     lines.push(String::new());
     lines.extend(command_rules(harness));
-    lines.push(if harness == Harness::Claude {
+    lines.push(if harness_run(harness).launch.writes_from_files {
         NEW_NOTE_FILE_RULE.into()
     } else {
         "Give a note's text to `synapse vault-write <path>`, and a query to `synapse vault-search`, on standard input as a here-document, not through cat, echo or <<<: the synapse program is the only thing that may write here. When the note is in a top-level folder that Index.md does not list, add the folder to Index.md as the skill says, with `synapse vault-patch` or `synapse vault-write`.".into()
@@ -848,88 +772,12 @@ pub fn note_prompt_with(
     lines.join("\n")
 }
 
-/// The read-only commands the skills chain the synapse program with.
-const HELPERS: [&str; 7] = ["ls", "head", "tail", "cat", "grep", "sort", "wc"];
-
-/// The files the skills keep their lists in, which a session may read.
-const LIST_FILES: [&str; 2] = ["~/.config/synapse/**", "~/.claude/synapse-*.conf"];
-
-/// The only list a session may add to: the tag vocabulary. A project is chosen by a person, since it
-/// names the folder and the prefix of every note after it, so `synapse-projects.conf` is read and never
-/// changed here.
-const TAG_FILES: [&str; 2] = [
-    "~/.config/synapse/synapse-tag-vocabulary.conf",
-    "~/.claude/synapse-tag-vocabulary.conf",
-];
-
-/// What a Claude Code session may use: the skills, the Synapse program with the read-only commands,
-/// reading the files the skills keep their lists in and adding to the tag vocabulary. A command that
-/// chains one of these with anything else is refused whole, and anything else is refused, not asked.
-pub fn note_tools() -> String {
-    let mut tools: Vec<String> = vec!["Skill".into(), "Read".into()];
-    tools.extend(LIST_FILES.iter().map(|f| format!("Read({f})")));
-    tools.push("Bash(synapse *)".into());
-    tools.extend(HELPERS.iter().map(|c| format!("Bash({c} *)")));
-    tools.extend(TAG_FILES.iter().map(|f| format!("Edit({f})")));
-    // The files of the session's own folder, which is empty and removed when the session ends.
-    tools.push("Edit(./**)".into());
-    tools.join(",")
-}
-
-/// The same for OpenCode: a command is allowed by its start, and all else is denied.
-pub fn opencode_permission() -> serde_json::Value {
-    let mut bash = serde_json::Map::new();
-    bash.insert("*".into(), json!("deny"));
-    bash.insert("synapse *".into(), json!("allow"));
-    for command in HELPERS {
-        bash.insert(format!("{command} *"), json!("allow"));
-    }
-    let mut edit = serde_json::Map::new();
-    edit.insert("*".into(), json!("deny"));
-    for file in TAG_FILES {
-        edit.insert(file.into(), json!("allow"));
-    }
-    json!({ "bash": bash, "edit": edit, "webfetch": "deny" })
-}
-
 /// What a session may do: write notes as the skills say, or only read and search the vault, as the
 /// session that fills in the input of a run does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     Write,
     Read,
-}
-
-/// The three vault commands that read and search.
-const READ_COMMANDS: [&str; 4] = [
-    "synapse vault-search-text *",
-    "synapse vault-list",
-    "synapse vault-list *",
-    "synapse vault-read *",
-];
-
-/// What a Claude Code session that only reads may use: the three vault commands that read and search,
-/// and nothing else, no skill, no file and no edit.
-pub fn read_tools() -> String {
-    READ_COMMANDS
-        .iter()
-        .map(|c| format!("Bash({c})"))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-/// The same for OpenCode: those commands, and every other command and every edit denied.
-pub fn opencode_read_permission() -> serde_json::Value {
-    json!({
-        "bash": {
-            "*": "deny",
-            "synapse vault-search-text *": "allow",
-            "synapse vault-list*": "allow",
-            "synapse vault-read *": "allow",
-        },
-        "edit": { "*": "deny" },
-        "webfetch": "deny",
-    })
 }
 
 /// What the session is told after the prompt: where its folder is, written out, since the edit tool
@@ -948,11 +796,8 @@ pub fn session_prompt(prompt: &str, folder: &Path) -> String {
 }
 
 /// The headless session of a harness for a note, with what the session plan adds to load Synapse.
-/// Claude Code and OpenCode are held to the commands above. Codex runs in its sandbox, which writes
-/// only to its working folder and the folders in `writable`, where the vault and the skills' files are,
-/// and has no network. With `stream` the harness prints each event as a JSON line.
-/// A read session is held to the commands that read and search the vault, and Codex to its read-only
-/// sandbox.
+/// With `stream` the harness prints each event as a JSON line. A read session is held to reading
+/// and searching the vault.
 // Each argument is a separate choice of the caller; the server's noteCommand takes the same list.
 #[allow(clippy::too_many_arguments)]
 pub fn note_command(
@@ -965,110 +810,15 @@ pub fn note_command(
     stream: bool,
     access: Access,
 ) -> Command {
-    let reading = access == Access::Read;
-    let strings = |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
-    let model_and_effort = || model_args(harness, model, effort);
-    match harness {
-        Harness::Claude => {
-            // The folder of the Synapse package, when it is loaded for the session, is there to be
-            // read: its skills and the schemas the vault holds notes to.
-            // A read session reads no file at all.
-            let tools = match plan.env.get("SYNAPSE_CONTENT_ROOT") {
-                _ if reading => read_tools(),
-                None => note_tools(),
-                Some(root) => format!("{},Read({root}/**)", note_tools()),
-            };
-            Command {
-                program: plan.command.clone(),
-                args: [
-                    strings(&["-p", "--output-format"]),
-                    // Streamed, every event is printed as a line, which needs --verbose.
-                    strings(if stream {
-                        &["stream-json", "--verbose"]
-                    } else {
-                        &["text"]
-                    }),
-                    strings(&[
-                        "--no-session-persistence",
-                        "--permission-mode",
-                        "dontAsk",
-                        "--allowedTools",
-                    ]),
-                    vec![tools],
-                    plan.args.clone(),
-                    model_and_effort(),
-                ]
-                .concat(),
-                env: BTreeMap::new(),
-                stdin: prompt.to_string(),
-            }
-        }
-        Harness::Codex => Command {
-            program: plan.command.clone(),
-            args: [
-                strings(&["exec"]),
-                if stream {
-                    strings(&["--json"])
-                } else {
-                    Vec::new()
-                },
-                strings(&[
-                    "--ephemeral",
-                    "--skip-git-repo-check",
-                    "-s",
-                    if reading {
-                        "read-only"
-                    } else {
-                        "workspace-write"
-                    },
-                    "-c",
-                    "approval_policy=\"never\"",
-                ]),
-                if reading {
-                    vec![]
-                } else {
-                    writable
-                        .iter()
-                        .flat_map(|d| ["--add-dir".to_string(), d.clone()])
-                        .collect()
-                },
-                plan.args.clone(),
-                model_and_effort(),
-                strings(&["-"]),
-            ]
-            .concat(),
-            env: BTreeMap::new(),
-            stdin: prompt.to_string(),
-        },
-        Harness::Opencode => Command {
-            program: plan.command.clone(),
-            args: [
-                strings(&["run", "--standalone"]),
-                if stream {
-                    strings(&["--format", "json"])
-                } else {
-                    Vec::new()
-                },
-                strings(&["--auto", "--archived"]),
-                plan.args.clone(),
-                model_and_effort(),
-                vec![prompt.to_string()],
-            ]
-            .concat(),
-            env: BTreeMap::from([(
-                "OPENCODE_CONFIG_CONTENT".to_string(),
-                json!({
-                    "permission": if reading {
-                        opencode_read_permission()
-                    } else {
-                        opencode_permission()
-                    }
-                })
-                .to_string(),
-            )]),
-            stdin: String::new(),
-        },
-    }
+    (harness_run(harness).launch.note_command)(&NoteAsk {
+        plan,
+        prompt,
+        writable,
+        model,
+        effort,
+        stream,
+        access,
+    })
 }
 
 /// One run of a headless session that writes in the vault.
@@ -1166,44 +916,14 @@ impl NoteSession {
     }
 }
 
-/// The final text of a session that printed its events as JSON lines, empty when there is none: for
-/// Claude the text of the last `result` event; for Codex the text of the last completed
-/// `agent_message` item; for OpenCode the `text` parts of the last message, joined.
+/// The final text of a session that printed its events as JSON lines, empty when there is none.
 pub fn stream_text(harness: Harness, stdout: &str) -> String {
     let events: Vec<serde_json::Value> = stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .filter(|event| event.is_object())
         .collect();
-    let text_of = |value: Option<&serde_json::Value>| {
-        value.and_then(|v| v.as_str()).unwrap_or("").to_string()
-    };
-    match harness {
-        Harness::Claude => events
-            .iter()
-            .rev()
-            .find(|e| e["type"] == "result")
-            .map(|e| text_of(e.get("result")))
-            .unwrap_or_default(),
-        Harness::Codex => events
-            .iter()
-            .rev()
-            .find(|e| e["type"] == "item.completed" && e["item"]["type"] == "agent_message")
-            .map(|e| text_of(e["item"].get("text")))
-            .unwrap_or_default(),
-        Harness::Opencode => {
-            let mut message = serde_json::Value::Null;
-            let mut answer = String::new();
-            for event in events.iter().filter(|e| e["type"] == "text") {
-                if event["part"]["messageID"] != message {
-                    message = event["part"]["messageID"].clone();
-                    answer.clear();
-                }
-                answer.push_str(&text_of(event["part"].get("text")));
-            }
-            answer
-        }
-    }
+    (harness_run(harness).launch.final_text)(&events)
 }
 
 fn last_line(text: &str) -> String {

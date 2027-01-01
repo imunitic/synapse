@@ -1,10 +1,11 @@
-with Ada.Characters.Handling;
-with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with GNAT.OS_Lib;
 
+with Synapse.Core.Harnesses;
 with Synapse.Core.JSON;
+with Synapse.Harness.Pipeline_Registry;
+with Synapse.Pipeline.Model_Lists;
 with Synapse.Pipeline.Harnesses;
 
 package body Synapse.Pipeline.Commands.Requirements is
@@ -18,8 +19,8 @@ package body Synapse.Pipeline.Commands.Requirements is
 
    --  The program of a harness, which is also how an export writes the
    --  harness.
-   function Program_Of (Kind : Harnesses.Harness_Kind) return String is
-     (Ada.Characters.Handling.To_Lower (Harnesses.Name_Of (Kind)));
+   function Program_Of (Kind : Harnesses.Harness_Kind) return String
+     renames Synapse.Core.Harnesses.Program_Of;
 
    --  Text in double quotes, with control characters escaped: what an export
    --  from somewhere else says may not break a line or reach a terminal as
@@ -78,23 +79,25 @@ package body Synapse.Pipeline.Commands.Requirements is
       return False;
    end Is_Installed;
 
-   --  The models OpenCode lists. Done is False when it is not installed or
-   --  cannot say.
-   procedure List_Opencode_Models
-     (Env : Environment; Models : out Lists.Set; Done : out Boolean)
+   --  The models the program of Kind lists. Done is False when it is not
+   --  installed or cannot say.
+   procedure List_Models
+     (Env    : Environment;
+      Kind   : Harnesses.Harness_Kind;
+      Lister : Model_Lists.Lister'Class;
+      Models : out Lists.Set;
+      Done   : out Boolean)
    is
-      Program : constant String := Program_Of (Harnesses.Opencode);
-      Args    : Lists.Vector;
+      Program : constant String := Program_Of (Kind);
    begin
       Models := Lists.Sets.Empty_Set;
       Done := False;
       if not Is_Installed (Env, Program) then
          return;
       end if;
-      Args.Append (To_Unbounded_String ("models"));
       declare
          Ended : constant Process_Runner.Result :=
-           Env.Runner.Run (Program, Args, (others => <>));
+           Env.Runner.Run (Program, Lister.Arguments, (others => <>));
       begin
          if Process_Runner.Succeeded (Ended) then
             for Line of Parts (To_String (Ended.Output), LF) loop
@@ -110,7 +113,7 @@ package body Synapse.Pipeline.Commands.Requirements is
    exception
       when Process_Runner.Process_Failure =>
          Done := False;
-   end List_Opencode_Models;
+   end List_Models;
 
    --  Items in alphabetical order and once, since an export from somewhere
    --  else may repeat one.
@@ -147,27 +150,54 @@ package body Synapse.Pipeline.Commands.Requirements is
       end Check_Harness;
 
       procedure Check_Models (Models : Lists.Set) is
-         function Is_Opencode (Model : String) return Boolean is
-           (Ada.Strings.Fixed.Index (Model, "/") > 0);
+         function Lister_For
+           (Kind : Harnesses.Harness_Kind)
+            return access constant Model_Lists.Lister'Class
+         renames Synapse.Harness.Pipeline_Registry.Model_Lister_For;
 
-         Listed    : Lists.Set;
-         Can_List  : Boolean := False;
+         Listed    : array (Harnesses.Harness_Kind) of Lists.Set;
+         Can_List  : array (Harnesses.Harness_Kind) of Boolean :=
+           [others => False];
          Unchecked : Unbounded_String;
+
+         function Claims
+           (Kind : Harnesses.Harness_Kind; Model : String) return Boolean
+         is
+            Lister : constant access constant Model_Lists.Lister'Class :=
+              Lister_For (Kind);
+         begin
+            return Lister /= null and then Lister.Claims (Model);
+         end Claims;
       begin
-         if (for some Model of Models => Is_Opencode (Model)) then
-            List_Opencode_Models (Env, Listed, Can_List);
-         end if;
-         for Model of Models loop
-            if not (Can_List and then Is_Opencode (Model)) then
-               Append
-                 (Unchecked,
-                  (if Length (Unchecked) = 0 then "" else ", ")
-                  & Quoted (Model));
-            elsif not Listed.Contains (Model) then
-               Warn
-                 ("opencode does not list the model " & Quoted (Model)
-                  & " here, and the pipeline uses it");
+         for Kind in Harnesses.Harness_Kind loop
+            if (for some Model of Models => Claims (Kind, Model)) then
+               List_Models
+                 (Env, Kind, Lister_For (Kind).all, Listed (Kind),
+                  Can_List (Kind));
             end if;
+         end loop;
+         for Model of Models loop
+            declare
+               Checked : Boolean := False;
+            begin
+               for Kind in Harnesses.Harness_Kind loop
+                  if Can_List (Kind) and then Claims (Kind, Model) then
+                     Checked := True;
+                     if not Listed (Kind).Contains (Model) then
+                        Warn
+                          (Program_Of (Kind) & " does not list the model "
+                           & Quoted (Model)
+                           & " here, and the pipeline uses it");
+                     end if;
+                  end if;
+               end loop;
+               if not Checked then
+                  Append
+                    (Unchecked,
+                     (if Length (Unchecked) = 0 then "" else ", ")
+                     & Quoted (Model));
+               end if;
+            end;
          end loop;
          if Length (Unchecked) > 0 then
             Warn

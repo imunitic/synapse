@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CliResult, Harness, NoteKind, Project } from '../shared/transport.ts'
 import type { SessionPlan } from './inject.ts'
-import { modelArgs } from './harness-args.ts'
+import type { SessionEvent } from './harness/parts.ts'
+import { HARNESS_RUNS } from './harness/registry.ts'
 import { HostError } from '../shared/dispatch.ts'
 import type { ErrorCode } from '../shared/protocol.ts'
 import { sendInput } from './stdin.ts'
@@ -32,8 +33,7 @@ const KIND_INSTRUCTIONS: Record<NoteKind, string> = {
   design: 'a design note: use the synapse-design-note skill',
 }
 
-// Claude Code and OpenCode run a command only when the whole of it is allowed, so the
-// session is told which commands those are. Codex runs anything inside its sandbox.
+// For a harness that runs a command only when the whole of it is allowed.
 const COMMAND_RULES =
   'Only these commands work in this session: synapse, ls, cat, head, tail, grep, sort and wc. Run one command in each Bash call: do not chain commands with ;, && or ||, do not use cd or echo, and write paths out in full, with ~ and not a variable.'
 
@@ -87,8 +87,8 @@ export function editPrompt(path: string, description: string, harness: Harness):
     '',
     'Follow the synapse-vault skill, and for a task note the synapse-task skill: a checklist moves the status up to REVIEW and never to DONE. Change only what the description asks for, and change no other note. Change text inside the note with `synapse vault-edit`, which replaces one exact piece of text that occurs once in the note. Use `synapse vault-patch` to add to a section, replace a whole section or set a frontmatter field. Write the whole note again with `synapse vault-write` only when most of it changes, keeping every frontmatter field, section, link and line you were not asked to change. Never change `schema`, `note_id`, `task_id`, `created` or `project`, and set `updated` from `synapse now`.',
     '',
-    ...(harness === 'Codex' ? [] : [COMMAND_RULES, '']),
-    harness === 'Claude' ? WORK_FILE_RULE : HERE_DOCUMENT_RULE,
+    ...(HARNESS_RUNS[harness].allowsOnlyListedCommands ? [COMMAND_RULES, ''] : []),
+    HARNESS_RUNS[harness].writesFromFiles ? WORK_FILE_RULE : HERE_DOCUMENT_RULE,
     '',
     'When the note is changed, end your reply with the line EDITED. If you cannot change it, or the description asks for what you may not do, end with one line that starts with FAILED: and says why.',
     '',
@@ -152,8 +152,8 @@ export function notePrompt(
     '',
     ...whatToWrite(kind, schema),
     '',
-    ...(harness === 'Codex' ? [] : [COMMAND_RULES, '']),
-    harness === 'Claude'
+    ...(HARNESS_RUNS[harness].allowsOnlyListedCommands ? [COMMAND_RULES, ''] : []),
+    HARNESS_RUNS[harness].writesFromFiles
       ? NEW_NOTE_FILE_RULE
       : "Give a note's text to `synapse vault-write <path>`, and a query to `synapse vault-search`, on standard input as a here-document, not through cat, echo or <<<: the synapse program is the only thing that may write here. When the note is in a top-level folder that Index.md does not list, add the folder to Index.md as the skill says, with `synapse vault-patch` or `synapse vault-write`.",
     '',
@@ -165,78 +165,9 @@ export function notePrompt(
   ].join('\n')
 }
 
-// The read-only commands the skills chain the synapse program with.
-const HELPERS = ['ls', 'head', 'tail', 'cat', 'grep', 'sort', 'wc']
-
-// The files the skills keep their lists in, which a session may read.
-const LIST_FILES = ['~/.config/synapse/**', '~/.claude/synapse-*.conf']
-
-// The only list a session may add to: the tag vocabulary. A project is chosen by a
-// person, since it names the folder and the prefix of every note after it, so
-// `synapse-projects.conf` is read and never changed here.
-const TAG_FILES = [
-  '~/.config/synapse/synapse-tag-vocabulary.conf',
-  '~/.claude/synapse-tag-vocabulary.conf',
-]
-
-// What a Claude Code session may use: the skills, the Synapse program with the
-// read-only commands, reading the files the skills keep their lists in, adding to
-// the tag vocabulary, and editing the files of its own folder, which is empty and
-// removed when the session ends. A command that chains one of these with anything
-// else is refused whole, and anything else is refused, not asked.
-export const NOTE_TOOLS = [
-  'Skill',
-  'Read',
-  ...LIST_FILES.map((file) => `Read(${file})`),
-  'Bash(synapse *)',
-  ...HELPERS.map((command) => `Bash(${command} *)`),
-  ...TAG_FILES.map((file) => `Edit(${file})`),
-  'Edit(./**)',
-].join(',')
-
-// The same for OpenCode: a command is allowed by its start, and all else is denied.
-export const OPENCODE_PERMISSION: {
-  bash: Record<string, string>
-  edit: Record<string, string>
-  webfetch: string
-} = {
-  bash: {
-    '*': 'deny',
-    'synapse *': 'allow',
-    ...Object.fromEntries(HELPERS.map((command) => [`${command} *`, 'allow'])),
-  },
-  edit: { '*': 'deny', ...Object.fromEntries(TAG_FILES.map((file) => [file, 'allow'])) },
-  webfetch: 'deny',
-}
-
 // What a session may do: write notes as the skills say, or only read and search the vault, as the
 // session that fills in the input of a run does.
 export type Access = 'write' | 'read'
-
-// What a Claude Code session that only reads may use: the three vault commands that read and
-// search, and nothing else, no skill, no file and no edit.
-export const READ_TOOLS = [
-  'Bash(synapse vault-search-text *)',
-  'Bash(synapse vault-list)',
-  'Bash(synapse vault-list *)',
-  'Bash(synapse vault-read *)',
-].join(',')
-
-// The same for OpenCode: those commands, and every other command and every edit denied.
-export const OPENCODE_READ_PERMISSION: {
-  bash: Record<string, string>
-  edit: Record<string, string>
-  webfetch: string
-} = {
-  bash: {
-    '*': 'deny',
-    'synapse vault-search-text *': 'allow',
-    'synapse vault-list*': 'allow',
-    'synapse vault-read *': 'allow',
-  },
-  edit: { '*': 'deny' },
-  webfetch: 'deny',
-}
 
 // The arguments, variables and input a headless session is started with.
 export interface NoteCommand {
@@ -246,12 +177,8 @@ export interface NoteCommand {
   stdin: string
 }
 
-// The headless session of each harness, with what the session plan adds to load
-// Synapse. Claude Code and OpenCode are held to the commands above. Codex runs in
-// its sandbox, which writes only to its working folder and the folders in
-// `writable`, where the vault and the skills' files are, and has no network. A read
-// session is held to the commands that read and search the vault, and Codex to its
-// read-only sandbox.
+// The headless session of a harness that writes a note or only reads the vault, with what the
+// session plan adds to load Synapse.
 export function noteCommand(
   harness: Harness,
   plan: SessionPlan,
@@ -262,70 +189,15 @@ export function noteCommand(
   stream = false,
   access: Access = 'write',
 ): NoteCommand {
-  const reading = access === 'read'
-  switch (harness) {
-    case 'Claude':
-      return {
-        args: [
-          '-p',
-          '--output-format',
-          ...(stream ? ['stream-json', '--verbose'] : ['text']),
-          '--no-session-persistence',
-          '--permission-mode',
-          'dontAsk',
-          '--allowedTools',
-          // The folder of the Synapse package, when it is loaded for the session, is
-          // there to be read: its skills and the schemas the vault holds notes to.
-          reading
-            ? READ_TOOLS
-            : plan.env.SYNAPSE_CONTENT_ROOT === undefined
-              ? NOTE_TOOLS
-              : `${NOTE_TOOLS},Read(${plan.env.SYNAPSE_CONTENT_ROOT}/**)`,
-          ...plan.args,
-          ...modelArgs(harness, model, effort),
-        ],
-        env: {},
-        stdin: prompt,
-      }
-    case 'Codex':
-      return {
-        args: [
-          'exec',
-          ...(stream ? ['--json'] : []),
-          '--ephemeral',
-          '--skip-git-repo-check',
-          '-s',
-          reading ? 'read-only' : 'workspace-write',
-          '-c',
-          'approval_policy="never"',
-          ...(reading ? [] : writable.flatMap((dir) => ['--add-dir', dir])),
-          ...plan.args,
-          ...modelArgs(harness, model, effort),
-          '-',
-        ],
-        env: {},
-        stdin: prompt,
-      }
-    case 'Opencode':
-      return {
-        args: [
-          'run',
-          '--standalone',
-          ...(stream ? ['--format', 'json'] : []),
-          '--auto',
-          '--archived',
-          ...plan.args,
-          ...modelArgs(harness, model, effort),
-          prompt,
-        ],
-        env: {
-          OPENCODE_CONFIG_CONTENT: JSON.stringify({
-            permission: reading ? OPENCODE_READ_PERMISSION : OPENCODE_PERMISSION,
-          }),
-        },
-        stdin: '',
-      }
-  }
+  return HARNESS_RUNS[harness].noteCommand({
+    plan,
+    prompt,
+    writable,
+    model,
+    effort,
+    stream,
+    access,
+  })
 }
 
 // One headless session that writes in the vault.
@@ -368,20 +240,14 @@ export function sessionPrompt(prompt: string, folder: string): string {
   return `${folderSentence(folder)}\n\n${prompt}`
 }
 
-type Event = Record<string, unknown>
-
-function member(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null ? (value as Event)[key] : undefined
-}
-
 // The JSON objects among the lines of a transcript, in order; any other line is skipped.
-function eventsOf(stdout: string): Event[] {
-  const events: Event[] = []
+function eventsOf(stdout: string): SessionEvent[] {
+  const events: SessionEvent[] = []
   for (const line of stdout.split('\n')) {
     try {
       const event: unknown = JSON.parse(line)
       if (typeof event === 'object' && event !== null && !Array.isArray(event)) {
-        events.push(event as Event)
+        events.push(event as SessionEvent)
       }
     } catch {
       // Not an event: the line is skipped.
@@ -390,40 +256,9 @@ function eventsOf(stdout: string): Event[] {
   return events
 }
 
-// The final text of a session that printed its events as JSON lines, '' when there is none: for
-// Claude the text of the last `result` event; for Codex the text of the last completed
-// `agent_message` item; for OpenCode the `text` parts of the last message, joined.
+// The final text of a session that printed its events as JSON lines, '' when there is none.
 export function streamText(harness: Harness, stdout: string): string {
-  const events = eventsOf(stdout)
-  switch (harness) {
-    case 'Claude': {
-      const result = events.findLast((event) => event.type === 'result')
-      return typeof result?.result === 'string' ? result.result : ''
-    }
-    case 'Codex': {
-      const done = events.findLast(
-        (event) =>
-          event.type === 'item.completed' && member(event.item, 'type') === 'agent_message',
-      )
-      const text = member(done?.item, 'text')
-      return typeof text === 'string' ? text : ''
-    }
-    case 'Opencode': {
-      let message: unknown = null
-      let answer = ''
-      for (const event of events) {
-        if (event.type !== 'text') continue
-        const from = member(event.part, 'messageID')
-        if (from !== message) {
-          message = from
-          answer = ''
-        }
-        const text = member(event.part, 'text')
-        if (typeof text === 'string') answer += text
-      }
-      return answer
-    }
-  }
+  return HARNESS_RUNS[harness].finalText(eventsOf(stdout))
 }
 
 // Hands over each complete non-empty line of the chunks written to it, and the last line,

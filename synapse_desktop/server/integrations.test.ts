@@ -2,19 +2,22 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { compareVersions, hookOf, inspectIntegrations, versionOfProgram } from './integrations.ts'
+import { listAnswer } from './harness/list-answer.ts'
+import { HarnessesUnlisted, type HarnessState } from './harness/registry.ts'
+import { compareVersions, inspectIntegrations, versionOfProgram } from './integrations.ts'
+import type { Harness } from '../shared/transport.ts'
 
 let dir: string
-let home: string
+// What the stand-in for `synapse` says of the harnesses that have it installed.
+let installed: HarnessState[]
 let bin: string
 
 const EXE = process.platform === 'win32' ? '.exe' : ''
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'synapse-desktop-integrations-'))
-  home = join(dir, 'home')
+  installed = []
   bin = join(dir, 'bin')
-  await mkdir(home, { recursive: true })
   await mkdir(bin, { recursive: true })
 })
 
@@ -35,52 +38,11 @@ async function program(where: string): Promise<string> {
   return join(where, 'synapse-hook' + EXE)
 }
 
-function claude(hook: string): string {
-  return JSON.stringify({
-    hooks: {
-      Stop: [{ hooks: [{ type: 'command', command: 'other-tool stop' }] }],
-      SessionStart: [{ hooks: [{ type: 'command', command: `${hook} session-start` }] }],
-    },
-  })
+function has(harness: Harness, hook: string | null): void {
+  installed.push({ harness, installed: true, hook })
 }
 
-describe('the hook a harness runs', () => {
-  it('is read from the settings of Claude Code, whatever else is there', async () => {
-    expect(await hookOf('Claude', home)).toBeNull()
-    await put(join(home, '.claude', 'settings.json'), claude('/opt/synapse/bin/synapse-hook'))
-    expect(await hookOf('Claude', home)).toBe('/opt/synapse/bin/synapse-hook')
-  })
-
-  it('is read from the hooks of Codex', async () => {
-    await put(join(home, '.codex', 'hooks.json'), claude('/c/bin/synapse-hook'))
-    expect(await hookOf('Codex', home)).toBe('/c/bin/synapse-hook')
-  })
-
-  it('is read from the plugin of OpenCode, where the path is baked in', async () => {
-    await put(
-      join(home, '.config', 'opencode', 'plugin', 'synapse.js'),
-      'const HOOK_BIN = process.env.SYNAPSE_HOOK_BIN || "/o/bin/synapse-hook"\n',
-    )
-    expect(await hookOf('Opencode', home)).toBe('/o/bin/synapse-hook')
-  })
-
-  it('is not found in a plugin that was never given one, or in files that are not JSON', async () => {
-    await put(
-      join(home, '.config', 'opencode', 'plugin', 'synapse.js'),
-      'const HOOK_BIN = process.env.SYNAPSE_HOOK_BIN || "__SYNAPSE_HOOK_BIN__"\n',
-    )
-    expect(await hookOf('Opencode', home)).toBeNull()
-    await put(join(home, '.claude', 'settings.json'), '{ not json')
-    expect(await hookOf('Claude', home)).toBeNull()
-    await put(join(home, '.claude', 'settings.json'), '{"hooks":{"Stop":"nope"}}')
-    expect(await hookOf('Claude', home)).toBeNull()
-  })
-
-  it('is a program named synapse-hook and not one that only ends so', async () => {
-    await put(join(home, '.claude', 'settings.json'), claude('/x/not-synapse-hook'))
-    expect(await hookOf('Claude', home)).toBeNull()
-  })
-})
+const synapse = () => Promise.resolve(listAnswer(...installed))
 
 describe('what each harness has', () => {
   const versions: Record<string, string> = {}
@@ -91,12 +53,25 @@ describe('what each harness has', () => {
     for (const key of Object.keys(versions)) delete versions[key]
   })
 
+  it('fails when synapse does not list the harnesses', async () => {
+    const failing = () => Promise.resolve({ code: 1, stdout: '', stderr: 'no home' })
+    await expect(
+      inspectIntegrations({ env: { PATH: '' }, synapse: failing, versionOf }),
+    ).rejects.toThrow(HarnessesUnlisted)
+  })
+
+  it('is absent when Synapse is installed with no hook program named', async () => {
+    has('Opencode', null)
+    const result = await inspectIntegrations({ env: { PATH: '' }, synapse, versionOf })
+    expect(result.harnesses[2]).toMatchObject({ state: 'absent', hook: null })
+  })
+
   it('is absent with no hook, and says what the app would install', async () => {
     const mine = await program(join(dir, 'mine'))
     versions[join(dir, 'mine', 'synapse' + EXE)] = '1.2.0'
     const result = await inspectIntegrations({
       env: { PATH: join(dir, 'mine') },
-      home,
+      synapse,
       versionOf,
     })
     expect(result.bundled).toMatchObject({ hook: mine, version: '1.2.0' })
@@ -112,9 +87,13 @@ describe('what each harness has', () => {
     const other = await program(join(dir, 'other'))
     versions[join(dir, 'mine', 'synapse' + EXE)] = '1.2.0'
     versions[join(dir, 'other', 'synapse' + EXE)] = '1.2.0'
-    await put(join(home, '.claude', 'settings.json'), claude(mine))
-    await put(join(home, '.codex', 'hooks.json'), claude(other))
-    const result = await inspectIntegrations({ env: { PATH: join(dir, 'mine') }, home, versionOf })
+    has('Claude', mine)
+    has('Codex', other)
+    const result = await inspectIntegrations({
+      env: { PATH: join(dir, 'mine') },
+      synapse,
+      versionOf,
+    })
     expect(result.harnesses.find((h) => h.harness === 'Claude')).toMatchObject({
       state: 'current',
       hook: mine,
@@ -128,21 +107,25 @@ describe('what each harness has', () => {
     const old = await program(join(dir, 'old'))
     versions[join(dir, 'mine', 'synapse' + EXE)] = '1.2.0'
     versions[join(dir, 'old', 'synapse' + EXE)] = '1.0.0'
-    await put(join(home, '.claude', 'settings.json'), claude(old))
-    const result = await inspectIntegrations({ env: { PATH: join(dir, 'mine') }, home, versionOf })
+    has('Claude', old)
+    const result = await inspectIntegrations({
+      env: { PATH: join(dir, 'mine') },
+      synapse,
+      versionOf,
+    })
     expect(result.harnesses[0]).toMatchObject({ state: 'different', version: '1.0.0' })
   })
 
   it('is broken when the hook it names is not there', async () => {
-    await put(join(home, '.claude', 'settings.json'), claude(join(dir, 'gone', 'synapse-hook')))
-    const result = await inspectIntegrations({ env: { PATH: '' }, home, versionOf })
+    has('Claude', join(dir, 'gone', 'synapse-hook'))
+    const result = await inspectIntegrations({ env: { PATH: '' }, synapse, versionOf })
     expect(result.harnesses[0]).toMatchObject({ state: 'broken', version: null })
   })
 
   it("is installed when there is no Synapse of the app's own to compare with", async () => {
     const theirs = await program(join(dir, 'theirs'))
-    await put(join(home, '.claude', 'settings.json'), claude(theirs))
-    const result = await inspectIntegrations({ env: { PATH: '' }, home, versionOf })
+    has('Claude', theirs)
+    const result = await inspectIntegrations({ env: { PATH: '' }, synapse, versionOf })
     expect(result.bundled.hook).toBeNull()
     expect(result.harnesses[0]?.state).toBe('installed')
   })
@@ -187,10 +170,10 @@ describe('a harness with a newer Synapse than the app has', () => {
       join(dir, 'node_modules', '@imunitic', 'synapse-x', 'package.json'),
       JSON.stringify({ name: '@imunitic/synapse-x', version: '0.18.0' }),
     )
-    await put(join(home, '.claude', 'settings.json'), claude(installed))
+    has('Claude', installed)
     const result = await inspectIntegrations({
       env: { PATH: join(dir, 'mine') },
-      home,
+      synapse,
       versionOf: (p) => Promise.resolve(p.startsWith(join(dir, 'mine')) ? '0.0.0-dev' : null),
     })
     expect(result.harnesses[0]).toMatchObject({ state: 'newer', version: '0.18.0' })
@@ -203,10 +186,10 @@ describe('a harness with a newer Synapse than the app has', () => {
       join(dir, 'other', 'package.json'),
       JSON.stringify({ name: 'something', version: '9.9.9' }),
     )
-    await put(join(home, '.claude', 'settings.json'), claude(installed))
+    has('Claude', installed)
     const result = await inspectIntegrations({
       env: { PATH: join(dir, 'mine') },
-      home,
+      synapse,
       versionOf: () => Promise.resolve(null),
     })
     expect(result.harnesses[0]).toMatchObject({ state: 'different', version: null })

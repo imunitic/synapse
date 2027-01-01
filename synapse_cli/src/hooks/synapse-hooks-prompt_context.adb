@@ -62,12 +62,12 @@ package body Synapse.Hooks.Prompt_Context is
 
    procedure Tell_What_Fits
      (Env     : Environment;
-      Payload : Common.Payload;
+      Payload : in out Common.Payload;
       Harness : Synapse.Brain.Agents.Harness_Kind)
    is
-      Prompt : constant Common.Maybe_Text := Common.Str (Payload, "prompt");
+      Prompt : constant Unbounded_String := Common.Event (Payload).Prompt;
       Found  : constant Brain_Support.Maybe_Session :=
-        Brain_Support.Session_Of (Env, Payload, Harness);
+        Brain_Support.Session_Of (Env, Common.Event (Payload), Harness);
    begin
       if not Found.Found then
          return;
@@ -76,15 +76,16 @@ package body Synapse.Hooks.Prompt_Context is
          Known : constant Synapse.Brain.Store.Opened :=
            Brain_Support.Open (Found.Value);
       begin
-         if Prompt.Found then
+         if Length (Prompt) > 0 then
             Common.Emit_Context
               (Env,
+               Payload,
                "UserPromptSubmit",
                Brain_Support.Look_Up
                  (Env,
                   Found.Value,
                   Known,
-                  To_String (Prompt.Value),
+                  To_String (Prompt),
                   Synapse.Brain.Neither));
          end if;
          Brain_Support.Nap_If_Due (Env, Found.Value, Known);
@@ -98,11 +99,12 @@ package body Synapse.Hooks.Prompt_Context is
          return;
       end if;
       declare
-         Payload : constant Common.Payload    := Common.Read (Env);
-         Cwd     : constant Common.Maybe_Text := Common.Str (Payload, "cwd");
+         Payload : Common.Payload            := Common.Read (Env, Harness);
+         Cwd     : constant Unbounded_String :=
+           Common.Event (Payload).Directory;
       begin
          if Needs_Refresh
-             (Env, (if Cwd.Found then To_String (Cwd.Value) else "."))
+             (Env, (if Length (Cwd) > 0 then To_String (Cwd) else "."))
          then
             declare
                Started : Boolean;

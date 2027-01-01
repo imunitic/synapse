@@ -13,7 +13,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { after, beforeEach, test: nodeTest } = require("node:test");
 
-const PLUGIN = path.join(__dirname, "..", "packages", "synapse", "harness", "opencode", "plugin", "synapse.js");
+const PLUGIN = path.join(__dirname, "..", "harness", "opencode", "assets", "plugin", "synapse.js");
 const SAMPLES = path.join(__dirname, "..", "tests", "unit", "fixtures", "brain", "hooks");
 const DIRECTORY = path.resolve("/work/project");
 

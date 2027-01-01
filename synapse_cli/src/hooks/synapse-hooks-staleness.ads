@@ -1,3 +1,4 @@
+with Synapse.Brain.Agents;
 with Synapse.Hooks.Common;
 
 --  `staleness`: PostToolUse on a write or an edit. It reports the tracked
@@ -14,8 +15,10 @@ with Synapse.Hooks.Common;
 --  any repository, no index, or nothing changed.
 package Synapse.Hooks.Staleness is
 
-   --  Runs the `staleness` hook on the payload on standard input.
-   procedure Run (Env : Environment);
+   --  Runs the `staleness` hook on the payload on standard input. Harness is
+   --  the one that runs the hook.
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 
    --  The context for an edit of Raw_File, or none when nothing should be
    --  said.

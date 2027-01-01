@@ -1,12 +1,13 @@
-// What starting a terminal takes: where it runs, the program the plan gives and the arguments each
-// harness is started with. The sessions that hold what it starts are in terminal-sessions.ts.
+// What starting a terminal takes: where it runs, the program the plan gives and the arguments its
+// harness adds for a session. The sessions that hold what it starts are in terminal-sessions.ts.
 
 import { spawn } from 'node:child_process'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 import * as nodePty from '@lydell/node-pty'
+import { harnessSchema } from '../shared/calls.ts'
 import { HostError } from '../shared/dispatch.ts'
 import type { TerminalStartParams } from '../shared/terminal.ts'
 import type { TerminalKind } from '../shared/transport.ts'
@@ -15,6 +16,7 @@ import { selectionArgs } from '../shared/selection.ts'
 import { askLoginShell, harnessEnvironment } from './doctor.ts'
 import { expandHome } from './home.ts'
 import { loadConfig } from './config-store.ts'
+import { HARNESS_RUNS, systemSynapse } from './harness/registry.ts'
 import { planHarnessTab, planShell, type InjectDeps, type SessionPlan } from './inject.ts'
 import type { Environment } from './roots.ts'
 import type { Watcher, watchTranscripts } from './transcripts.ts'
@@ -132,10 +134,12 @@ function planPipeline(): SessionPlan {
 
 // What the plans of the harnesses are made from.
 export function injectDeps(environment: Environment): InjectDeps {
+  const home = environment.home || homedir()
   return {
     env: environment.env,
-    home: environment.home || homedir(),
+    home,
     dataDir: injectedDir(environment),
+    synapse: systemSynapse(environment.env, home),
   }
 }
 
@@ -156,15 +160,7 @@ export function defaultPlan(environment: Environment): TerminalDeps['plan'] {
 const OF_THE_PAGE = ['SYNAPSE_DESKTOP_TOKEN']
 
 const OF_ANOTHER_SESSION = [
-  'CLAUDECODE',
-  'CLAUDE_CODE_CHILD_SESSION',
-  'CLAUDE_CODE_SESSION_ID',
-  'CLAUDE_CODE_SESSION_ATTENDED',
-  'CLAUDE_CODE_MESSAGING_SOCKET',
-  'CLAUDE_CODE_MESSAGING_TOKEN',
-  'CLAUDE_CODE_ENTRYPOINT',
-  'CLAUDE_CODE_EXECPATH',
-  'CLAUDE_PID',
+  ...Object.values(HARNESS_RUNS).flatMap((run) => run.sessionVariables),
   // Set by the app for its harness tabs only; a host started by an agent has it too.
   'SYNAPSE_DESKTOP_AGENT',
   // Given by the host to its own tabs; a host started in one of another app has them too.
@@ -247,24 +243,10 @@ export async function prepare(
   // The commands of a shell note the runs they start in this folder.
   const extra: Record<string, string> =
     message.kind === 'Shell' ? { SYNAPSE_SESSIONS_DIR: sessionsDir } : {}
-  if (message.kind === 'Claude') {
-    // A session of a name of our own, so that its file is known before it exists; a session that
-    // is resumed has its own, and its file is the one that grows.
-    const id = message.resume ?? randomUUID()
-    args = [...args, ...(message.resume === undefined ? ['--session-id', id] : ['--resume', id])]
-    follow = (watcher) =>
-      watcher.register(id, { harness: 'claude', sessionId: id, cwd, startedAt: Date.now() })
-  } else if (message.kind === 'Opencode') {
-    // A session of an id of our own, which OpenCode makes when there is none: its messages
-    // are asked for by it.
-    // The same flag continues a session that is there.
-    const id = message.resume ?? `ses_${randomBytes(10).toString('hex')}`
-    args = [...args, '--session', id]
-    follow = (watcher) =>
-      watcher.register(id, { harness: 'opencode', sessionId: id, cwd, startedAt: Date.now() })
-  } else if (message.kind === 'Codex' && message.resume !== undefined) {
-    args = [...args, 'resume', message.resume]
-  }
+  const started = harnessSchema.safeParse(message.kind)
+  const harness = started.success ? HARNESS_RUNS[started.data] : null
+  const tab = harness?.tabSession(message.resume) ?? null
+  if (tab !== null) args = [...args, ...tab.args]
   let executionId: string | undefined
   if (message.kind === 'Attach' && message.executionId !== undefined) {
     if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
@@ -335,15 +317,13 @@ export async function prepare(
         : undefined) ?? 'PATH'
     env[name] = [wrappers, env[name]].filter(Boolean).join(delimiter)
   }
-  if (message.kind === 'Codex') {
-    const sessionId = message.resume
+  if (harness !== null && tab !== null) {
     follow = (watcher) =>
-      watcher.register(sessionId ?? `codex-${randomBytes(3).toString('hex')}`, {
-        harness: 'codex',
-        sessionId,
+      watcher.register(tab.id, {
+        harness: harness.registeredAs,
         cwd,
-        home: env.CODEX_HOME || undefined,
         startedAt: Date.now(),
+        ...tab.registration(env),
       })
   }
   let pty: Pty

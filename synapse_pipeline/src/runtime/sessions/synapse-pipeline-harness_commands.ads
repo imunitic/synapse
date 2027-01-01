@@ -1,9 +1,11 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.JSON;
 with Synapse.Core.Results;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Permission_Levels;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Process;
 with Synapse.Pipeline.Sessions;
@@ -13,11 +15,8 @@ with Synapse.Pipeline.Sessions;
 --  process of that harness amounts to. Pure, so each harness is covered with
 --  the output it really writes.
 --
---  Permission levels become what the harness can enforce: Claude's permission
---  modes and tool set, Codex's sandbox modes, and OpenCode's permission
---  settings. Which program a harness is run as, and where its output is found,
---  is the only place a harness is told from another: each harness is one type
---  implementing `Headless`.
+--  Each harness is one type implementing `Headless`, and turns a permission
+--  level into what it can enforce. This package holds what they share.
 --
 --  A session can be kept, so that a step that asks a person can be continued:
 --  `Resume` is the command that continues a kept session headless with the
@@ -63,7 +62,7 @@ package Synapse.Pipeline.Harness_Commands is
    type Session_Mode is record
       Kept    : Boolean := False;  --  the harness keeps the session
       Session : Ada.Strings.Unbounded.Unbounded_String;
-      --  the id to give it, for Claude
+      --  the id to give it, if it takes one
       May_Ask : Boolean := False;  --  the question form is offered
    end record;
 
@@ -103,34 +102,41 @@ package Synapse.Pipeline.Harness_Commands is
      (Kind : Harnesses.Harness_Kind) return not null access constant
      Headless'Class;
 
-   --  Adds the arguments that give Claude Code the permission mode for the
-   --  level of Step. A read-only step has the mode of a workspace-write one.
-   procedure Add_Claude_Permissions
-     (Into : in out Synapse.Core.Text_Lists.Vector; Step : Resolved.Step);
-
-   --  Adds the arguments that ask Step's harness for Step's model and effort:
-   --  Claude `--model M --effort E`, Codex
-   --  `-m M -c model_reasoning_effort="E"`, OpenCode `-m M#E`.
-   --  Adds nothing for what the step does not name.
-   procedure Add_Model_And_Effort
-     (Into : in out Synapse.Core.Text_Lists.Vector; Step : Resolved.Step);
-
-   --  The model reference OpenCode is given: Step's model, then "#" and its
-   --  effort when it names one. Only called when Step names a model.
-   function Opencode_Model (Step : Resolved.Step) return String;
-
-   --  The name of the sandbox Codex gives Step for the level of its
-   --  permissions. A read-only step has the sandbox of a workspace-write one.
-   function Codex_Sandbox (Step : Resolved.Step) return String;
-
-   --  The configuration an OpenCode session of Step is given in
-   --  OPENCODE_CONFIG_CONTENT: the permissions of its level and, when
-   --  With_Model is set and the step names one, its model. Empty when there is
-   --  nothing to set.
-   function Opencode_Config
-     (Step : Resolved.Step; With_Model : Boolean) return String;
-
    --  Whether a harness's message says a quota or a rate limit was reached.
    function Is_Quota_Message (Text : String) return Boolean;
+
+   ---------------------------------------------------------------------------
+   --  What the harnesses build their commands and read their output with
+   ---------------------------------------------------------------------------
+
+   procedure Add (Into : in out Synapse.Core.Text_Lists.Vector; Item : String);
+
+   --  The permission level of Item; the default one when it names none.
+   function Level_Of
+     (Item : Resolved.Step) return Permission_Levels.Level;
+
+   --  The failure Message tells of: a quota when Quota_Status is set or the
+   --  message says so, an execution error otherwise.
+   function Failed_With
+     (Message : String; Quota_Status : Boolean := False) return Reply;
+
+   --  A process of Name that ended without a usable answer, said by how it
+   --  ended.
+   function Ended_Badly
+     (Name : String; Ended : Session_Process.Process_Outcome) return Reply;
+
+   --  Said, with the session id Session.
+   function With_Session (Said : Reply; Session : String) return Reply;
+
+   --  The text of member Key of the first event in Output of type Kind that
+   --  has it, or of any event when Kind is empty. Empty when none has it.
+   function First_Member (Output, Kind, Key : String) return String;
+
+   --  The count in member Key of Item; 0 when there is none.
+   function Count_Member
+     (Item : Synapse.Core.JSON.Value; Key : String) return Natural;
+
+   --  A + B, no higher than Natural'Last.
+   function Sum (A, B : Natural) return Natural;
 
 end Synapse.Pipeline.Harness_Commands;

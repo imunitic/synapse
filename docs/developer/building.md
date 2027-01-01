@@ -10,7 +10,7 @@ How to build Synapse from source, test it and send a change. How the parts fit t
 | [Alire](https://alire.ada.dev) (`alr`) | The Ada programs. It fetches GNAT, gprbuild, AUnit and GNATprove on first use. |
 | [just](https://just.systems) | The task runner. Every command below is a recipe of the `justfile`. |
 | A C compiler | The grammars of the code index, which are native libraries built on first use. |
-| Node 24 or later, with npm | The desktop app, the npm package checks and rendering the diagrams. |
+| Node 24 or later, with npm | Building (`just build`), the desktop app, the npm package checks and rendering the diagrams. |
 | A Rust toolchain (`rustup`) | The desktop app's Rust host. `synapse_desktop/rust-toolchain.toml` fixes the version. |
 | Python 3.11 or later | The validator of the skills, which `just npm-check` downloads on its first run. |
 | [mdBook](https://rust-lang.github.io/mdBook/) 0.5.4 | Building the documentation site. |

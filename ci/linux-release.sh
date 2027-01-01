@@ -76,7 +76,7 @@ echo "build on ubuntu:24.04"
     curl -fsSL -o /tmp/alr.zip "https://github.com/alire-project/alire/releases/download/v${ALIRE_VERSION}/alr-${ALIRE_VERSION}-bin-${ALIRE_ARCH}-linux.zip"
     (cd /tmp && unzip -q alr.zip && install -m755 bin/alr /usr/local/bin/alr)
     mkdir -p /sysroot && tar -xzf /out/sysroot.tgz -C /sysroot
-    mkdir -p /work && cd /src/repo && tar --exclude=obj --exclude=bin -cf - synapse synapse_cli synapse_pipeline | tar -xf - -C /work
+    mkdir -p /work && cd /src/repo && tar --exclude=obj --exclude=bin -cf - synapse synapse_cli synapse_pipeline harness | tar -xf - -C /work
     cd /work/synapse_cli
     alr -n toolchain --select "gnat_native=${GNAT_VERSION}" "gprbuild=${GPRBUILD_VERSION}"
     SYNAPSE_USE_SYSROOT=yes SYNAPSE_SYSROOT=/sysroot alr -n build --release

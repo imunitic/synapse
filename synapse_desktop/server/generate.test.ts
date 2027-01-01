@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { GenerateRequest } from '../shared/transport.ts'
 import { handleMessage, type Context } from './calls.ts'
 import {
-  agentCommand,
   findPipelineSkill,
   findSchemaReference,
   findVaultSkill,
@@ -268,63 +267,6 @@ describe('what the agent is given for a schema', () => {
     const found = await findSchemaReference({ SYNAPSE_CONTENT_ROOT: pkg, PATH: '' })
     expect(found.noteSchema).toContain('# Vault note schemas')
     expect(found.example).toContain('Schema Vault_Task_Note')
-  })
-})
-
-describe('agentCommand', () => {
-  const run = { system: 'RULES', prompt: 'ASK' }
-
-  it('gives Claude the instructions as a system prompt and no tools', () => {
-    const made = agentCommand({ ...run, harness: 'Claude' })
-    expect(made.program).toBe('claude')
-    expect(made.args).toEqual(
-      expect.arrayContaining(['--tools', '', '--append-system-prompt', 'RULES']),
-    )
-    expect(made.stdin).toBe('ASK')
-  })
-
-  it('puts the instructions before the prompt for Codex, in a read-only sandbox', () => {
-    const made = agentCommand({ ...run, harness: 'Codex' })
-    expect(made.args).toEqual(['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only'])
-    expect(made.stdin).toBe('RULES\n\nASK')
-  })
-
-  it('denies OpenCode every tool that changes or reaches out', () => {
-    const made = agentCommand({ ...run, harness: 'Opencode' })
-    expect(made.args.at(-1)).toBe('RULES\n\nASK')
-    expect(JSON.parse(made.env.OPENCODE_CONFIG_CONTENT ?? '')).toEqual({
-      permission: { edit: 'deny', bash: 'deny', webfetch: 'deny', external_directory: 'deny' },
-    })
-  })
-})
-
-describe('agentCommand with a line handler', () => {
-  const run = { system: 'RULES', prompt: 'ASK' }
-  const onLine = (): void => undefined
-
-  it('has Claude print stream-json, with --verbose, only when given a line handler', () => {
-    const streaming = agentCommand({ ...run, harness: 'Claude', onLine }).args
-    expect(streaming).toEqual(
-      expect.arrayContaining(['--output-format', 'stream-json', '--verbose']),
-    )
-    const plain = agentCommand({ ...run, harness: 'Claude' }).args
-    expect(plain).toEqual(expect.arrayContaining(['--output-format', 'text']))
-    expect(plain).not.toContain('--verbose')
-  })
-
-  it('has Codex print JSON events after exec, and OpenCode with --format json, only when given one', () => {
-    const codex = agentCommand({ ...run, harness: 'Codex', onLine }).args
-    expect(codex.slice(0, 2)).toEqual(['exec', '--json'])
-    const plainCodex = agentCommand({ ...run, harness: 'Codex' }).args
-    expect(plainCodex).not.toContain('--json')
-    expect(codex.filter((arg) => arg !== '--json')).toEqual(plainCodex)
-
-    const opencode = agentCommand({ ...run, harness: 'Opencode', onLine }).args
-    const at = opencode.indexOf('--format')
-    expect(opencode.slice(at, at + 2)).toEqual(['--format', 'json'])
-    const plainOpencode = agentCommand({ ...run, harness: 'Opencode' }).args
-    expect(plainOpencode).not.toContain('--format')
-    expect(opencode.filter((_, i) => i !== at && i !== at + 1)).toEqual(plainOpencode)
   })
 })
 
@@ -622,74 +564,6 @@ describe('generateDefinition', () => {
       await expect(define(bad, context)).rejects.toMatchObject({
         code: 'bad_request',
       })
-    }
-  })
-})
-
-describe('the model of a headless session', () => {
-  const run = { system: 'sys', prompt: 'p' }
-
-  it('is given to each harness by its own flag', () => {
-    const model = 'some/model'
-    expect(agentCommand({ ...run, harness: 'Claude', model }).args.slice(-2)).toEqual([
-      '--model',
-      model,
-    ])
-    expect(agentCommand({ ...run, harness: 'Codex', model }).args).toEqual(
-      expect.arrayContaining(['-m', model]),
-    )
-    const opencode = agentCommand({ ...run, harness: 'Opencode', model }).args
-    expect(opencode.slice(0, 6)).toEqual([
-      'run',
-      '--standalone',
-      '--auto',
-      '--archived',
-      '-m',
-      model,
-    ])
-    // The prompt is still the last argument, after the flag.
-    expect(opencode.at(-1)).toContain('p')
-  })
-
-  it('is left to the harness when there is none', () => {
-    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
-      const args = agentCommand({ ...run, harness }).args
-      expect(args).not.toContain('--model')
-      expect(args).not.toContain('-m')
-    }
-  })
-})
-
-describe('the effort of a headless session', () => {
-  const run = { system: 'sys', prompt: 'p' }
-
-  it('Claude is given --effort', () => {
-    const args = agentCommand({ ...run, harness: 'Claude', model: 'opus', effort: 'high' }).args
-    expect(args.slice(-4)).toEqual(['--model', 'opus', '--effort', 'high'])
-  })
-
-  it('Codex is given model_reasoning_effort', () => {
-    const args = agentCommand({ ...run, harness: 'Codex', model: 'gpt-x', effort: 'xhigh' }).args
-    expect(args.slice(-4)).toEqual(['-m', 'gpt-x', '-c', 'model_reasoning_effort="xhigh"'])
-  })
-
-  it('OpenCode is given model#variant', () => {
-    const args = agentCommand({
-      ...run,
-      harness: 'Opencode',
-      model: 'prov/model',
-      effort: 'high',
-    }).args
-    expect(args.slice(4, 6)).toEqual(['-m', 'prov/model#high'])
-    expect(args.at(-1)).toContain('p')
-  })
-
-  it('no effort adds no argument', () => {
-    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
-      const args = agentCommand({ ...run, harness, model: 'm' }).args
-      expect(args).not.toContain('--effort')
-      expect(args.join(' ')).not.toContain('model_reasoning_effort')
-      expect(args).toContain('m')
     }
   })
 })

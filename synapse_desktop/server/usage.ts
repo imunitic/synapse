@@ -3,20 +3,21 @@
 // then fails keeps its figures, marked `stale`. The Rust host does the same in
 // `src-tauri/src/usage.rs`.
 
+import { execFile } from 'node:child_process'
 import type { UsageEvent, UsageReading } from '../shared/usage.ts'
 import { loadConfig } from './config-store.ts'
 import type { Environment } from './roots.ts'
 import { findExecutable } from './inject.ts'
-import { readClaudeUsage, runProgram } from './usage-claude.ts'
-import { readCodexUsage, spawnCodex } from './usage-codex.ts'
-import { readOpencodeUsage } from './usage-opencode.ts'
+import { NO_BRAIN } from './harness-args.ts'
+import type { HarnessParts, UsageHost } from './harness/parts.ts'
+import { HARNESS_PARTS } from './harness/registry.ts'
 
 export const USAGE_INTERVAL_MS = 300_000
 export const USAGE_NUDGE_QUIET_MS = 30_000
 
 // Where the readings come from and how often they are taken.
 export interface UsageOptions {
-  providers: Array<() => Promise<UsageReading>> // Claude, Codex, Opencode, in that order
+  providers: Array<() => Promise<UsageReading>> // one for each harness, in their order
   intervalMs?: number // default 300_000
   nudgeQuietMs?: number // default 30_000
 }
@@ -95,36 +96,56 @@ export function createUsage(options: UsageOptions): Usage {
   }
 }
 
-// The three providers as they read this machine: programs on the host's PATH, run in the work
+// Runs a program with nothing on stdin, in `cwd`; rejects when it cannot be started or takes
+// longer than `timeoutMs`. With `path`, that is its PATH: the one it was found on, so that what it
+// starts in turn, such as `npx`, is found as well. The brain is kept out.
+export function runProgram(
+  program: string,
+  args: string[],
+  options: { cwd: string; timeoutMs: number; path?: string },
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const path = options.path === undefined ? {} : { PATH: options.path }
+    const env = { ...process.env, ...path, ...NO_BRAIN }
+    const child = execFile(
+      program,
+      args,
+      { cwd: options.cwd, env, timeout: options.timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error === null) return resolve({ code: 0, stdout, stderr })
+        if (error.killed) {
+          return reject(new Error(`timed out after ${options.timeoutMs / 1000} seconds`))
+        }
+        if (typeof error.code === 'number') return resolve({ code: error.code, stdout, stderr })
+        reject(error)
+      },
+    )
+    child.stdin?.end()
+  })
+}
+
+// The providers as they read this machine: programs on the host's PATH, run in the work
 // directory, or the home folder when none is set.
 export function systemProviders(
   environment: Environment,
   configFile: string,
+  harnesses: readonly HarnessParts[] = HARNESS_PARTS,
 ): UsageOptions['providers'] {
   const path = environment.env.PATH ?? ''
-  const findProgram = (name: string) => findExecutable(name, path)
-  // A program is run with the PATH it was found on.
-  const run: typeof runProgram = (program, args, options) =>
-    runProgram(program, args, { ...options, path })
-  const spawnOnPath = (program: string, args: string[]) => spawnCodex(program, args, path)
-  const workDir = async () => {
-    try {
-      const { workDir } = await loadConfig(configFile, environment)
-      return workDir ?? environment.home
-    } catch {
-      return environment.home
-    }
+  const host: UsageHost = {
+    findProgram: (name) => findExecutable(name, path),
+    // A program is run with the PATH it was found on.
+    run: (program, args, options) => runProgram(program, args, { ...options, path }),
+    workDir: async () => {
+      try {
+        const { workDir } = await loadConfig(configFile, environment)
+        return workDir ?? environment.home
+      } catch {
+        return environment.home
+      }
+    },
+    path,
+    now: () => new Date(),
   }
-  const now = () => new Date()
-  return [
-    () => readClaudeUsage({ findProgram, run, workDir, now }),
-    () =>
-      readCodexUsage({
-        findProgram,
-        spawn: spawnOnPath,
-        clientVersion: process.env.npm_package_version ?? '0.0.0',
-        now,
-      }),
-    () => readOpencodeUsage({ findProgram, run, workDir, now }),
-  ]
+  return harnesses.flatMap(({ usage }) => (usage ? [() => usage(host)] : []))
 }

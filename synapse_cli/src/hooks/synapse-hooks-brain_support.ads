@@ -29,7 +29,7 @@ package Synapse.Hooks.Brain_Support is
       --  The id the harness gave the session, "" when the payload has none.
       Id       : Unbounded_String;
 
-      --  The project of the payload's `cwd`.
+      --  The project of the session's working directory.
       Topic    : Unbounded_String;
    end record;
 
@@ -44,14 +44,14 @@ package Synapse.Hooks.Brain_Support is
       end case;
    end record;
 
-   --  The session P comes from. None when the harness is Unknown, the brain
+   --  The session Event comes from. None when the harness is Unknown, the brain
    --  is off, there is no work directory or anything fails. None for a
    --  subagent either: a pipeline that runs inside a session runs its steps
    --  as subagents, and steps get no brain. A session is there before the
    --  brain knows anything; Open tells whether it does.
    function Session_Of
      (Env     : Environment;
-      P       : Common.Payload;
+      Event   : Common.Hook_Event;
       Harness : Synapse.Brain.Agents.Harness_Kind) return Maybe_Session;
 
    --  S as `synapse brain` takes it, as in `claude:<id>`.

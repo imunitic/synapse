@@ -9,6 +9,7 @@ use crate::cli::{cli_environment, CliRun};
 use crate::dispatch::HostError;
 use crate::efforts::{choice_of, RunChoice};
 use crate::families::{line_publisher, Context};
+use crate::harness::harness_run;
 use crate::messages::{AgentRunParams, AppConfig, CliBinary, CliResult, Harness};
 use crate::note_runs::NoteRunHandle;
 use regex::Regex;
@@ -19,8 +20,8 @@ use tokio::sync::oneshot;
 /// How the agent may reach the vault: only through the commands that read and search it.
 const VAULT_RULE: &str = "To turn a description of a note into its name, use only `synapse vault-search-text <words>`, `synapse vault-list` and `synapse vault-read <path>`. Write nothing.";
 
-/// Claude Code and OpenCode run a command only when the whole of it is allowed, so the session is
-/// told how to run them. Codex runs in its read-only sandbox.
+/// What a harness that runs a command only when the whole of it is allowed is told about the
+/// commands.
 const READ_COMMAND_RULES: &str = "Only these three commands work in this session. Run one command in each Bash call: do not chain commands with ;, && or ||, do not pipe them, and do not use cd or echo.";
 
 const CLOSING: &str =
@@ -74,7 +75,7 @@ pub fn run_input_prompt(
     }
     lines.push(VAULT_RULE.into());
     lines.push(String::new());
-    if harness != Harness::Codex {
+    if harness_run(harness).launch.allows_only_listed_commands {
         lines.push(READ_COMMAND_RULES.into());
         lines.push(String::new());
     }

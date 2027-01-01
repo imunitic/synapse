@@ -122,10 +122,11 @@ package body Synapse.Hooks.After_Command is
    --  Records the uses and looks the command up, unless it is one of the
    --  brain itself.
    procedure Answer
-     (Env    : Environment;
-      S      : Brain_Support.Session;
-      Event  : String;
-      Result : Common.Tool_Result)
+     (Env     : Environment;
+      Payload : in out Common.Payload;
+      S       : Brain_Support.Session;
+      Event   : String;
+      Result  : Common.Tool_Result)
    is
       Command : constant String := To_String (Result.Command);
       Opened  : Text_Lists.Vector;
@@ -175,6 +176,7 @@ package body Synapse.Hooks.After_Command is
          Record_Uses;
          Common.Emit_Context
            (Env,
+            Payload,
             Event,
             Brain_Support.Look_Up
               (Env,
@@ -189,19 +191,22 @@ package body Synapse.Hooks.After_Command is
 
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
-      Payload : constant Common.Payload := Common.Read (Env);
-      Result  : constant Common.Tool_Result := Common.Shell_Result (Payload);
-      Event   : constant Common.Maybe_Text :=
-        Common.Str (Payload, "hook_event_name");
+      Payload : Common.Payload := Common.Read (Env, Harness);
+      Event   : constant Common.Hook_Event := Common.Event (Payload);
       Found   : constant Brain_Support.Maybe_Session :=
-        Brain_Support.Session_Of (Env, Payload, Harness);
+        Brain_Support.Session_Of (Env, Event, Harness);
    begin
-      if Found.Found and then Result.Command /= "" then
+      if Found.Found and then Length (Event.Command) > 0 then
          Answer
            (Env,
+            Payload,
             Found.Value,
-            (if Event.Found then To_String (Event.Value) else "PostToolUse"),
-            Result);
+            (if Length (Event.Event_Name) > 0
+             then To_String (Event.Event_Name)
+             else "PostToolUse"),
+            (Command => Event.Command,
+             Text    => Event.Result_Text,
+             Failed  => Event.Failed));
       end if;
    exception
       when others =>

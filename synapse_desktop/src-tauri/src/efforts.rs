@@ -1,8 +1,9 @@
-//! The efforts each harness offers, the arguments that ask a harness for a model and an effort, and
-//! the harness, model and effort an agent run of the app uses. The same values and rules as the Node
-//! host's `shared/efforts.ts`, `server/harness-args.ts` and `choiceOf` in `server/calls.ts`.
+//! The efforts each harness offers and the harness, model and effort an agent run of the app uses.
+//! The same values and rules as the Node host's `shared/efforts.ts` and `choiceOf` in
+//! `server/calls.ts`.
 
 use crate::dispatch::HostError;
+use crate::harness::harness_run;
 use crate::messages::{AppConfig, Harness};
 use regex::Regex;
 use std::sync::OnceLock;
@@ -48,41 +49,6 @@ pub fn is_effort_for(harness: Harness, effort: &str) -> bool {
     }
 }
 
-/// The arguments that ask a harness for a model and an effort: Claude `--model M --effort E`, Codex
-/// `-m M -c model_reasoning_effort="E"`, OpenCode `-m M#E`. Nothing for what is absent. OpenCode
-/// takes the variant only as part of a model, so an effort without one adds nothing; `choice_of`
-/// refuses that case before it gets here.
-pub fn model_args(harness: Harness, model: Option<&str>, effort: Option<&str>) -> Vec<String> {
-    let pair = |flag: &str, value: Option<String>| -> Vec<String> {
-        value
-            .into_iter()
-            .flat_map(|v| [flag.to_string(), v])
-            .collect()
-    };
-    match harness {
-        Harness::Claude => [
-            pair("--model", model.map(String::from)),
-            pair("--effort", effort.map(String::from)),
-        ]
-        .concat(),
-        Harness::Codex => [
-            pair("-m", model.map(String::from)),
-            pair(
-                "-c",
-                effort.map(|e| format!("model_reasoning_effort=\"{e}\"")),
-            ),
-        ]
-        .concat(),
-        Harness::Opencode => pair(
-            "-m",
-            model.map(|m| match effort {
-                Some(e) => format!("{m}#{e}"),
-                None => m.to_string(),
-            }),
-        ),
-    }
-}
-
 /// The harness, model and effort an agent run of the app uses.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunChoice {
@@ -92,8 +58,8 @@ pub struct RunChoice {
 }
 
 /// The harness, model and effort of a request: what it names, else the defaults of the config. An
-/// effort the harness does not offer is refused. OpenCode takes its variant only as part of a model,
-/// so without one a request's own effort is refused and a default one is dropped.
+/// effort the harness does not offer is refused. Where an effort needs a model, without one a
+/// request's own effort is refused and a default one is dropped.
 pub fn choice_of(
     harness: Option<Harness>,
     model: Option<&String>,
@@ -116,11 +82,13 @@ pub fn choice_of(
             )));
         }
     }
-    if harness == Harness::Opencode && model.is_none() && chosen.is_some() {
-        if effort.is_some() {
-            return Err(HostError::bad_request("an OpenCode variant needs a model"));
+    if let Some(why) = harness_run(harness).launch.effort_needs_model {
+        if model.is_none() && chosen.is_some() {
+            if effort.is_some() {
+                return Err(HostError::bad_request(why));
+            }
+            chosen = None;
         }
-        chosen = None;
     }
     Ok(RunChoice {
         harness,
@@ -132,46 +100,6 @@ pub fn choice_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn claude_is_given_the_model_then_the_effort() {
-        assert_eq!(
-            model_args(Harness::Claude, Some("opus"), Some("high")),
-            ["--model", "opus", "--effort", "high"]
-        );
-        assert_eq!(
-            model_args(Harness::Claude, None, Some("high")),
-            ["--effort", "high"]
-        );
-    }
-
-    #[test]
-    fn codex_is_given_the_effort_as_a_config_value() {
-        assert_eq!(
-            model_args(Harness::Codex, Some("gpt-x"), Some("xhigh")),
-            ["-m", "gpt-x", "-c", "model_reasoning_effort=\"xhigh\""]
-        );
-        assert_eq!(
-            model_args(Harness::Codex, None, Some("xhigh")),
-            ["-c", "model_reasoning_effort=\"xhigh\""]
-        );
-    }
-
-    #[test]
-    fn opencode_is_given_the_variant_as_part_of_the_model() {
-        assert_eq!(
-            model_args(Harness::Opencode, Some("prov/model"), Some("high")),
-            ["-m", "prov/model#high"]
-        );
-        assert!(model_args(Harness::Opencode, None, Some("high")).is_empty());
-    }
-
-    #[test]
-    fn neither_a_model_nor_an_effort_adds_no_argument() {
-        for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
-            assert!(model_args(harness, None, None).is_empty());
-        }
-    }
 
     #[test]
     fn claude_offers_its_five_efforts() {

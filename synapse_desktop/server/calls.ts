@@ -18,6 +18,7 @@ import {
 } from './cli.ts'
 import { expandConfigPaths, expandHome } from './home.ts'
 import { findContentRoot } from './inject.ts'
+import { HARNESS_RUNS, HarnessesUnlisted } from './harness/registry.ts'
 import { inspectIntegrations, versionOfProgram } from './integrations.ts'
 import { loadConfig, loadStoredConfig, saveConfig } from './config-store.ts'
 import {
@@ -194,8 +195,8 @@ interface AgentChoice {
 }
 
 // The harness, model and effort of a request: what it names, else the defaults of the config.
-// An effort the harness does not offer is refused. OpenCode takes its variant only as part of a
-// model, so without one a request's own effort is refused and a default one is dropped.
+// An effort the harness does not offer is refused. Where an effort needs a model, without one a
+// request's own effort is refused and a default one is dropped.
 function choiceOf(
   request: {
     harness?: Harness | undefined
@@ -210,9 +211,10 @@ function choiceOf(
   if (effort !== undefined && !isEffortFor(harness, effort)) {
     throw new HostError('bad_request', `${harness} does not offer effort '${effort}'`)
   }
-  if (harness === 'Opencode' && model === undefined && effort !== undefined) {
+  const needsModel = HARNESS_RUNS[harness].effortNeedsModel
+  if (needsModel !== undefined && model === undefined && effort !== undefined) {
     if (request.effort !== undefined) {
-      throw new HostError('bad_request', 'an OpenCode variant needs a model')
+      throw new HostError('bad_request', needsModel)
     }
     effort = undefined
   }
@@ -778,11 +780,17 @@ const handlers: Handlers = {
 
   async integrations(_params, context) {
     const config = await loadConfig(context.configFile, context.environment)
-    return inspectIntegrations({
-      env: cliEnvironment(context.environment.env, config),
-      home: context.environment.home,
-      versionOf: versionOfProgram,
-    })
+    const { home } = context.environment
+    try {
+      return await inspectIntegrations({
+        env: cliEnvironment(context.environment.env, config),
+        synapse: (args) => context.runCli({ binary: 'synapse', args, config, env: { HOME: home } }),
+        versionOf: versionOfProgram,
+      })
+    } catch (error) {
+      if (error instanceof HarnessesUnlisted) throw new HostError('unavailable', error.message)
+      throw error
+    }
   },
 }
 

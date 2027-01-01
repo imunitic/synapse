@@ -44,6 +44,7 @@ on:
       - ".github/workflows/release.yml"
       - "cliff.toml"
       - "ci/**"
+      - "harness/**"
       - "synapse/**"
       - "synapse_cli/**"
       - "synapse_pipeline/**"
@@ -238,6 +239,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      - name: Put the harness files into the package
+        run: node ci/copy-harness-assets.cjs
 
       # One version, ten packages, the platform packages first so each main
       # package's optional dependencies already resolve. A version already on

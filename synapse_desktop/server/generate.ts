@@ -7,7 +7,7 @@ import { access, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { CliResult, GenerateRequest, Harness } from '../shared/transport.ts'
-import { modelArgs } from './harness-args.ts'
+import { HARNESS_RUNS } from './harness/registry.ts'
 import { findContentRoot } from './inject.ts'
 import { lineSplitter, streamText } from './note-agent.ts'
 import { sendInput } from './stdin.ts'
@@ -51,78 +51,9 @@ export interface AgentCommand {
 }
 
 // The headless session of a harness that can read and answer but not change
-// anything or run anything. Codex and OpenCode have no flag for added
-// instructions, so those go in front of the prompt.
-export function agentCommand({
-  harness,
-  model,
-  effort,
-  system,
-  prompt,
-  onLine,
-}: AgentRun): AgentCommand {
-  const together = `${system}\n\n${prompt}`
-  switch (harness) {
-    case 'Claude':
-      return {
-        program: 'claude',
-        args: [
-          '-p',
-          '--output-format',
-          onLine === undefined ? 'text' : 'stream-json',
-          ...(onLine === undefined ? [] : ['--verbose']),
-          '--no-session-persistence',
-          '--permission-mode',
-          'dontAsk',
-          '--tools',
-          '',
-          '--append-system-prompt',
-          system,
-          ...modelArgs(harness, model, effort),
-        ],
-        env: {},
-        stdin: prompt,
-      }
-    case 'Codex':
-      return {
-        program: 'codex',
-        args: [
-          'exec',
-          ...(onLine === undefined ? [] : ['--json']),
-          '--ephemeral',
-          '--skip-git-repo-check',
-          '-s',
-          'read-only',
-          ...modelArgs(harness, model, effort),
-        ],
-        env: {},
-        stdin: together,
-      }
-    case 'Opencode':
-      return {
-        program: 'opencode',
-        args: [
-          'run',
-          '--standalone',
-          ...(onLine === undefined ? [] : ['--format', 'json']),
-          '--auto',
-          '--archived',
-          ...modelArgs(harness, model, effort),
-          together,
-        ],
-        env: {
-          OPENCODE_CONFIG_CONTENT: JSON.stringify({
-            permission: {
-              edit: 'deny',
-              bash: 'deny',
-              webfetch: 'deny',
-              external_directory: 'deny',
-            },
-          }),
-        },
-        stdin: '',
-      }
-  }
+// anything or run anything.
+export function agentCommand({ harness, ...run }: AgentRun): AgentCommand {
+  return HARNESS_RUNS[harness].answerCommand(run)
 }
 
 // A non-zero exit is a result, not an error. The session runs in an empty

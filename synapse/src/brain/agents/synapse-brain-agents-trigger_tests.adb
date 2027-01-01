@@ -5,6 +5,8 @@ with Synapse.Brain.Texts;
 
 package body Synapse.Brain.Agents.Trigger_Tests is
 
+   use type Harness_Kind;
+
    use type Conversations.Turn_Kind;
 
    LF : constant Character := Character'Val (10);

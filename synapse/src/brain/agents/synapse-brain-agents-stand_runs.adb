@@ -18,6 +18,7 @@ with Synapse.Core.Options;
 package body Synapse.Brain.Agents.Stand_Runs is
 
    use Ada.Strings.Unbounded;
+   use type Harness_Kind;
    use type Experiences.Experience_Kind;
    use type Store.State;
 

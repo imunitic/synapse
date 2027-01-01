@@ -6,6 +6,7 @@ with AUnit.Assertions;
 package body Synapse.Pipeline.Selections.Tests is
 
    use AUnit.Assertions;
+   use type Harnesses.Harness_Kind;
    use Ada.Strings.Unbounded;
    use Synapse.Pipeline.Harnesses;
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { BUS_PATH, TOKEN_HEADER } from '../shared/constants.ts'
 import { hostMessageSchema, type HostMessage } from '../shared/protocol.ts'
+import { listAnswer } from './harness/list-answer.ts'
 import { attachBus } from './bus.ts'
 import { createSessions } from './terminal-sessions.ts'
 import { NotStartedHere, RunNotStarted } from './runs.ts'
@@ -58,7 +59,7 @@ beforeEach(async () => {
       noteSession: () => Promise.reject(new Error('not used')),
       noteRuns: createNoteRuns(),
       openFile: () => Promise.reject(new Error('not used')),
-      runCli: () => Promise.resolve({ code: 0, stdout: 'ok', stderr: '' }),
+      runCli: () => Promise.resolve(listAnswer()),
     },
     report: () => undefined,
   })

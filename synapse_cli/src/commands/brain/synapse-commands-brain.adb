@@ -36,6 +36,7 @@ with Synapse.Commands.Brain_Support;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Turn_Counts;
 with Synapse.Core.JSON;
+with Synapse.Harness.Registry;
 with Synapse.Ports.Process_Runner;
 
 package body Synapse.Commands.Brain is
@@ -2012,11 +2013,11 @@ package body Synapse.Commands.Brain is
 
    --  The model of a harness.
    type Harness_Model
-     (Runner  : not null access Synapse.Ports.Process_Runner.Runner'Class;
-      Harness : Models.Asked_Harness)
+     (Runner : not null access Synapse.Ports.Process_Runner.Runner'Class)
    is
      limited new Sleeps.Model with record
-      Root : Unbounded_String;
+      Harness : Models.Asked_Harness;
+      Root    : Unbounded_String;
    end record;
 
    overriding
@@ -2030,10 +2031,12 @@ package body Synapse.Commands.Brain is
    procedure Keep_The_Brain_Out (Harness : Models.Asked_Harness) is
    begin
       Synapse.Adapters.Child_Environment.Set ("SYNAPSE_BRAIN", "off");
-      if Harness = Agents.Opencode then
+      for Item of
+        Synapse.Harness.Registry.Caller_For (Harness.Value).Environment
+      loop
          Synapse.Adapters.Child_Environment.Set
-           ("OPENCODE_CONFIG_CONTENT", Models.Opencode_Settings);
-      end if;
+           (To_String (Item.Name), To_String (Item.Value));
+      end loop;
    end Keep_The_Brain_Out;
 
    function Run_Deep_Sleep
@@ -2044,7 +2047,7 @@ package body Synapse.Commands.Brain is
 
       Vault : Vault_Source.Vault_Source;
       Ok    : Boolean;
-      Model : Harness_Model (Env.Runner, Harness);
+      Model : Harness_Model (Env.Runner);
       Ended : Sleeps.Outcome;
    begin
       Sleep_Lightly_First (Env, Set);
@@ -2052,6 +2055,7 @@ package body Synapse.Commands.Brain is
       if not Ok then
          return Failure (Env, "there is no vault");
       end if;
+      Model.Harness := Harness;
       Model.Root := +Root_Of (Env);
       Keep_The_Brain_Out (Harness);
       Ended :=
@@ -2098,9 +2102,10 @@ package body Synapse.Commands.Brain is
            Failure (Env, "switched off (SYNAPSE_BRAIN_STAND_TURNS is 0)");
       end if;
       declare
-         Model : Harness_Model (Env.Runner, Harness);
+         Model : Harness_Model (Env.Runner);
          Ended : Stand_Runs.Outcome;
       begin
+         Model.Harness := Harness;
          Model.Root := +Root_Of (Env);
          Keep_The_Brain_Out (Harness);
          Ended :=
@@ -2242,9 +2247,7 @@ package body Synapse.Commands.Brain is
             return Run_Light_Sleep (Env, Set);
          elsif Sub = "sleep" and then Count = 3
            and then Args (2) = "--harness"
-           and then
-             Agents.Harness_Of (To_String (Args (3)))
-             in Models.Asked_Harness
+           and then Agents.Harness_Of (To_String (Args (3))).Found
          then
             return
               (if Why_Not_Deep (Set) /= ""

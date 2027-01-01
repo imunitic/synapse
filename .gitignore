@@ -7,6 +7,8 @@ out/
 # time (or a local hand-test does the same); never checked into source.
 packages/synapse/platforms/*/bin/
 packages/synapse-pipeline/platforms/*/bin/
+# The copy of harness/<name>/assets/ that ci/copy-harness-assets.cjs writes.
+/packages/synapse/harness/
 job.txt
 zig-tags.tsv
 # Personal, machine-local Claude Code instructions -- never shared, never

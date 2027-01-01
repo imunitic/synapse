@@ -14,6 +14,7 @@ with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Declared;
 with Synapse.Commands.Enumerate;
 with Synapse.Commands.Frontmatter;
+with Synapse.Commands.Harness;
 with Synapse.Commands.Index;
 with Synapse.Commands.Refs;
 with Synapse.Commands.Schema;
@@ -75,6 +76,7 @@ package body Synapse.Commands.Dispatch is
    Frontmatter_Name         : aliased constant String := "frontmatter";
    Config_Name              : aliased constant String := "config";
    Configure_Name           : aliased constant String := "configure";
+   Harness_Name             : aliased constant String := "harness";
    Brain_Name               : aliased constant String := "brain";
    Personality_Name         : aliased constant String := "personality";
    Work_Dir_Name            : aliased constant String := "work-dir";
@@ -100,6 +102,7 @@ package body Synapse.Commands.Dispatch is
      (Frontmatter_Name'Access, Frontmatter.Run'Access),
      (Config_Name'Access, Config.Run'Access),
      (Configure_Name'Access, Configure.Run'Access),
+     (Harness_Name'Access, Harness.Run'Access),
      (Brain_Name'Access, Brain.Run'Access),
      (Personality_Name'Access, Personality.Run'Access),
      (Work_Dir_Name'Access, Work_Dir.Run'Access),

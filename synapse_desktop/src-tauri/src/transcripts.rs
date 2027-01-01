@@ -4,15 +4,14 @@
 //! harness.
 
 use crate::environment::Environment;
-use crate::history::codex_session_file;
-use crate::status::find_executable;
-use serde::Deserialize;
+use crate::harness::harness_run;
+use crate::harness::parts::{Changed, Conversation, Pending};
+use crate::messages::Harness;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -46,12 +45,30 @@ pub struct TranscriptEvents {
 }
 
 /// The harness a registration names.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RegisteredHarness {
     Claude,
     Codex,
     Opencode,
+}
+
+impl RegisteredHarness {
+    /// The name, which is also the name of the harness's program.
+    pub(crate) fn name(self) -> String {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|name| name.as_str().map(String::from))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn harness(self) -> Harness {
+        match self {
+            RegisteredHarness::Claude => Harness::Claude,
+            RegisteredHarness::Codex => Harness::Codex,
+            RegisteredHarness::Opencode => Harness::Opencode,
+        }
+    }
 }
 
 /// A run that is to be followed: where it started and when, and what names its file.
@@ -84,10 +101,8 @@ pub trait TranscriptWatcher: Send + Sync {
     fn stop(&self);
 }
 
-type Exporting = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
-
 /// How an OpenCode session is read: it is a program to run, not a file.
-pub type ExportSession = Arc<dyn Fn(Registration, String) -> Exporting + Send + Sync>;
+pub type ExportSession = Arc<dyn Fn(Registration, String) -> Pending<Option<String>> + Send + Sync>;
 
 /// What following the conversations of one terminal takes.
 #[derive(Clone)]
@@ -123,19 +138,25 @@ pub type WatchFactory = Arc<dyn Fn(WatchOptions) -> Arc<dyn TranscriptWatcher> +
 /// The factory of the watchers that read the files.
 pub fn file_watchers(environment: Environment) -> WatchFactory {
     Arc::new(move |mut options| {
-        // OpenCode is run to read its session, with the PATH of the app's environment: the process
-        // of an app opened from the Dock has only the system's short one.
+        // A program is run to read an exported session, with the PATH of the app's environment:
+        // the process of an app opened from the Dock has only the system's short one.
         if options.export_session.is_none() {
-            let environment = environment.clone();
-            options.export_session = Some(Arc::new(move |registration, id| {
-                Box::pin(export_opencode_session(
-                    environment.clone(),
-                    registration,
-                    id,
-                )) as Exporting
-            }));
+            options.export_session = Some(export_with(environment.clone()));
         }
         watch_transcripts(options) as Arc<dyn TranscriptWatcher>
+    })
+}
+
+/// Reads an exported session the way its harness does; none for a harness that keeps a file.
+fn export_with(environment: Environment) -> ExportSession {
+    Arc::new(move |registration: Registration, id| {
+        match harness_run(registration.harness.harness())
+            .tracking
+            .conversation
+        {
+            Conversation::Export { read, .. } => read(environment.clone(), registration, id),
+            Conversation::File(_) => Box::pin(async { None }),
+        }
     })
 }
 
@@ -146,7 +167,7 @@ struct Follow {
     offset: u64,
     /// The part of a last line that is not finished.
     partial: String,
-    /// OpenCode keeps no file to follow. Each message as it was last sent, by its id.
+    /// An exported session has no file to follow. Each message as it was last sent, by its id.
     sent: BTreeMap<String, String>,
     exported_at: Option<Instant>,
 }
@@ -154,178 +175,7 @@ struct Follow {
 const MAX_LINES: usize = 200;
 const MAX_CHARS: usize = 512 * 1024;
 /// A session file written a little before the registration still belongs to it.
-const SLACK_MS: i64 = 2000;
-
-/// The file of a Claude session: `<config>/projects/<folder of the project>/<id>.jsonl`, in whichever
-/// folder it is.
-fn claude_file(registration: &Registration, default_home: &Path) -> Option<PathBuf> {
-    let id = registration.session_id.as_ref()?;
-    let projects = registration
-        .config_dir
-        .as_ref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_home.join(".claude"))
-        .join("projects");
-    for folder in fs::read_dir(projects).into_iter().flatten().flatten() {
-        let file = folder.path().join(format!("{id}.jsonl"));
-        if file.is_file() {
-            return Some(file);
-        }
-    }
-    None
-}
-
-/// How much of the end of a session file is read to see the folder its last lines were written in.
-const TAIL_BYTES: u64 = 256 * 1024;
-
-/// Whether a line near the end of the file was written by a run in `cwd`.
-fn written_in(path: &Path, cwd: &str) -> bool {
-    let Ok(mut file) = fs::File::open(path) else {
-        return false;
-    };
-    let size = file.metadata().map(|m| m.len()).unwrap_or(0);
-    if file
-        .seek(SeekFrom::Start(size.saturating_sub(TAIL_BYTES)))
-        .is_err()
-    {
-        return false;
-    }
-    let mut buffer = Vec::new();
-    let _ = file.take(TAIL_BYTES).read_to_end(&mut buffer);
-    String::from_utf8_lossy(&buffer).lines().rev().any(|line| {
-        serde_json::from_str::<serde_json::Value>(line)
-            .is_ok_and(|value| value["cwd"].as_str() == Some(cwd))
-    })
-}
-
-/// The file of a Claude session resumed without its id (`--continue`, the picker, a name): of the
-/// session files of every project, one written to since the run started, that no other run here has,
-/// and whose last lines were written in the run's folder. The newest of them, when there are more.
-fn resumed_claude_file(
-    registration: &Registration,
-    default_home: &Path,
-    taken: &BTreeSet<PathBuf>,
-) -> Option<PathBuf> {
-    let projects = registration
-        .config_dir
-        .as_ref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_home.join(".claude"))
-        .join("projects");
-    let mut found: Vec<(PathBuf, i64)> = Vec::new();
-    for folder in fs::read_dir(projects).into_iter().flatten().flatten() {
-        for entry in fs::read_dir(folder.path()).into_iter().flatten().flatten() {
-            let file = entry.path();
-            if file.extension().is_none_or(|e| e != "jsonl") || taken.contains(&file) {
-                continue;
-            }
-            let Ok(info) = entry.metadata() else {
-                continue;
-            };
-            let modified = info.modified().map(millis).unwrap_or(0);
-            if !info.is_file() || modified < registration.started_at - SLACK_MS {
-                continue;
-            }
-            if written_in(&file, &registration.cwd) {
-                found.push((file, modified));
-            }
-        }
-    }
-    found.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
-    found.into_iter().next().map(|(file, _)| file)
-}
-
-fn first_line(path: &Path) -> String {
-    let Ok(file) = fs::File::open(path) else {
-        return String::new();
-    };
-    let mut buffer = Vec::new();
-    let _ = file.take(64 * 1024).read_to_end(&mut buffer);
-    String::from_utf8_lossy(&buffer)
-        .split('\n')
-        .next()
-        .unwrap_or("")
-        .to_string()
-}
-
-/// The newest day folders of the sessions of a Codex home, as paths.
-fn recent_days(sessions: &Path) -> Vec<PathBuf> {
-    let sorted = |dir: &Path| -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-            .collect();
-        names.sort();
-        names.reverse();
-        names
-    };
-    let mut days = Vec::new();
-    for year in sorted(sessions) {
-        for month in sorted(&sessions.join(&year)) {
-            for day in sorted(&sessions.join(&year).join(&month)) {
-                days.push(sessions.join(&year).join(&month).join(day));
-                if days.len() >= 3 {
-                    return days;
-                }
-            }
-        }
-    }
-    days
-}
-
-fn millis(time: std::time::SystemTime) -> i64 {
-    crate::time::millis(time)
-}
-
-/// Find a resumed session by id. A new session is found by where and when the run started.
-fn codex_file(
-    registration: &Registration,
-    default_home: &Path,
-    taken: &BTreeSet<PathBuf>,
-) -> Option<PathBuf> {
-    let sessions = registration
-        .home
-        .as_ref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_home.join(".codex"))
-        .join("sessions");
-    if let Some(id) = &registration.session_id {
-        return codex_session_file(&sessions, id);
-    }
-    let mut found: Vec<(PathBuf, i64)> = Vec::new();
-    for day in recent_days(&sessions) {
-        for entry in fs::read_dir(&day).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !name.starts_with("rollout-") || !name.ends_with(".jsonl") {
-                continue;
-            }
-            let file = entry.path();
-            if taken.contains(&file) {
-                continue;
-            }
-            let Ok(info) = fs::metadata(&file) else {
-                continue;
-            };
-            let modified = info.modified().map(millis).unwrap_or(0);
-            if modified < registration.started_at - SLACK_MS {
-                continue;
-            }
-            // A file that is not begun is looked at again.
-            let Ok(meta) = serde_json::from_str::<serde_json::Value>(&first_line(&file)) else {
-                continue;
-            };
-            if meta["payload"]["cwd"].as_str() == Some(registration.cwd.as_str()) {
-                let born = info.created().map(millis).unwrap_or(modified);
-                found.push((file, born));
-            }
-        }
-    }
-    found.sort_by_key(|(_, born)| *born);
-    found.into_iter().next().map(|(file, _)| file)
-}
+pub(crate) const SLACK_MS: i64 = 2000;
 
 /// New complete lines of the file after the offset, and where the next read starts.
 fn read_more(file: &Path, follow: &mut Follow) -> std::io::Result<(Vec<String>, u64)> {
@@ -353,56 +203,6 @@ fn read_more(file: &Path, follow: &mut Follow) -> std::io::Result<(Vec<String>, 
             .collect(),
         size,
     ))
-}
-
-/// The session of OpenCode as JSON, or none when it cannot be exported, as before its first message,
-/// when it is not there yet.
-pub async fn export_opencode_session(
-    environment: Environment,
-    registration: Registration,
-    id: String,
-) -> Option<String> {
-    let path = environment.env.get("PATH").map_or("", String::as_str);
-    let program = find_executable("opencode", path).unwrap_or_else(|| PathBuf::from("opencode"));
-    let mut command = tokio::process::Command::new(program);
-    command
-        .envs(&environment.env)
-        .args(["session", "export", &id, "--standalone"])
-        .current_dir(&registration.cwd)
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(15), command.output())
-        .await
-        .ok()?
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).to_string())
-}
-
-/// The messages of an exported session that are new, or are not as they were when they were last sent,
-/// each as a line. `sent` is brought up to date.
-pub fn changed_messages(exported: &str, sent: &mut BTreeMap<String, String>) -> Vec<String> {
-    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(exported) else {
-        return vec![];
-    };
-    let Some(messages) = parsed.get("messages").and_then(|m| m.as_array()) else {
-        return vec![];
-    };
-    let mut lines = Vec::new();
-    for message in messages {
-        let Some(id) = message.get("id").and_then(|i| i.as_str()) else {
-            continue;
-        };
-        let line = message.to_string();
-        if sent.get(id) == Some(&line) {
-            continue;
-        }
-        sent.insert(id.to_string(), line.clone());
-        lines.push(line);
-    }
-    lines
 }
 
 fn batches(lines: &[String]) -> Vec<Vec<String>> {
@@ -444,45 +244,14 @@ fn source_harness(harness: RegisteredHarness) -> SourceHarness {
     }
 }
 
-/// The `settings.json` in a Claude run's folder of Claude; null when it cannot be read.
-fn claude_settings(registration: &Registration, default_home: &Path) -> serde_json::Value {
-    let settings = registration
-        .config_dir
-        .as_ref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_home.join(".claude"))
-        .join("settings.json");
-    fs::read_to_string(settings)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or(serde_json::Value::Null)
-}
-
-/// The effort and the model a Claude run was started with: the ones its registration names, else
-/// `effortLevel` and `model` of the `settings.json` in its folder of Claude, else none. The file is
-/// only read when the registration lacks one of them.
-fn claude_start(
-    registration: &Registration,
-    default_home: &Path,
-) -> (Option<String>, Option<String>) {
-    let (effort, model) = (registration.effort.clone(), registration.model.clone());
-    if effort.is_some() && model.is_some() {
-        return (effort, model);
-    }
-    let settings = claude_settings(registration, default_home);
-    let setting = |key: &str| settings.get(key)?.as_str().map(str::to_string);
-    (
-        effort.or_else(|| setting("effortLevel")),
-        model.or_else(|| setting("model")),
-    )
-}
-
 impl FileWatcher {
     fn add(&self, id: &str, registration: Registration) {
-        let (effort, model) = match registration.harness {
-            RegisteredHarness::Claude => claude_start(&registration, &self.options.home),
-            _ => (None, None),
-        };
+        let (effort, model) = harness_run(registration.harness.harness())
+            .tracking
+            .started_with
+            .map_or((None, None), |started| {
+                started(&registration, &self.options.home)
+            });
         let source = Source {
             id: id.to_string(),
             harness: source_harness(registration.harness),
@@ -532,9 +301,9 @@ impl FileWatcher {
         }
     }
 
-    /// The messages of an OpenCode session that are new or have changed since the last look, which is
-    /// taken no more often than the export can be run.
-    async fn poll_opencode(&self, index: usize) {
+    /// The messages of an exported session that are new or have changed since the last look, which
+    /// is taken no more often than the export can be run.
+    async fn poll_export(&self, index: usize, changed: Changed) {
         let (registration, session_id, id) = {
             let mut state = self.state.lock().unwrap();
             let follow = &mut state.follows[index];
@@ -550,16 +319,11 @@ impl FileWatcher {
             };
             (follow.registration.clone(), session_id, follow.id.clone())
         };
-        let export = self.options.export_session.clone().unwrap_or_else(|| {
-            let environment = Environment::from_process();
-            Arc::new(move |registration, id| {
-                Box::pin(export_opencode_session(
-                    environment.clone(),
-                    registration,
-                    id,
-                )) as Exporting
-            })
-        });
+        let export = self
+            .options
+            .export_session
+            .clone()
+            .unwrap_or_else(|| export_with(Environment::from_process()));
         let Some(exported) = export(registration, session_id).await else {
             return;
         };
@@ -568,7 +332,7 @@ impl FileWatcher {
         }
         let lines = {
             let mut state = self.state.lock().unwrap();
-            changed_messages(&exported, &mut state.follows[index].sent)
+            changed(&exported, &mut state.follows[index].sent)
         };
         for batch in batches(&lines) {
             (self.options.events.on_lines)(id.clone(), batch);
@@ -592,10 +356,13 @@ impl FileWatcher {
             let harness = self.state.lock().unwrap().follows[index]
                 .registration
                 .harness;
-            if harness == RegisteredHarness::Opencode {
-                self.poll_opencode(index).await;
-                continue;
-            }
+            let find = match harness_run(harness.harness()).tracking.conversation {
+                Conversation::Export { changed, .. } => {
+                    self.poll_export(index, changed).await;
+                    continue;
+                }
+                Conversation::File(find) => find,
+            };
             let (id, lines) = {
                 let mut state = self.state.lock().unwrap();
                 let taken: BTreeSet<PathBuf> = state
@@ -605,13 +372,7 @@ impl FileWatcher {
                     .collect();
                 let follow = &mut state.follows[index];
                 if follow.file.is_none() {
-                    follow.file = if harness != RegisteredHarness::Claude {
-                        codex_file(&follow.registration, &self.options.home, &taken)
-                    } else if follow.registration.session_id.is_some() {
-                        claude_file(&follow.registration, &self.options.home)
-                    } else {
-                        resumed_claude_file(&follow.registration, &self.options.home, &taken)
-                    };
+                    follow.file = find(&follow.registration, &self.options.home, &taken);
                 }
                 let Some(file) = follow.file.clone() else {
                     continue;

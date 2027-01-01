@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Harnesses;
 with Synapse.Core.JSON;
 with Synapse.Core.JSON_Indent;
 with Synapse.Pipeline.Commands.Usage;
@@ -21,10 +22,10 @@ package body Synapse.Pipeline.Commands.Configure is
    Manifest : constant String := ".synapse-pipeline-managed.json";
 
    --  The folder a harness reads skills from, under the home directory.
-   function Skills_Folder (Home, Harness : String) return String is
-     (if Harness = "claude" then Home & "/.claude/skills"
-      elsif Harness = "codex" then Home & "/.codex/skills"
-      else Home & "/.config/opencode/skill");
+   function Skills_Folder
+     (Home : String; Harness : Synapse.Core.Harnesses.Harness_Kind)
+      return String is
+     (Home & "/" & Synapse.Core.Harnesses.Skills_Folder_Of (Harness));
 
    --  Whether a name from a manifest is one directory directly in the skills
    --  folder, so that a manifest cannot point anywhere else.
@@ -79,13 +80,15 @@ package body Synapse.Pipeline.Commands.Configure is
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
    begin
       if Natural (Args.Length) /= 1
-        or else To_String (Args.First_Element) not in
-                "claude" | "codex" | "opencode"
+        or else not Synapse.Core.Harnesses.Find_By_Program
+                      (To_String (Args.First_Element)).Found
       then
          return Usage_Error (Env, Usage);
       end if;
       declare
-         Harness : constant String := To_String (Args.First_Element);
+         Harness : constant Synapse.Core.Harnesses.Harness_Kind :=
+           Synapse.Core.Harnesses.Find_By_Program
+             (To_String (Args.First_Element)).Value;
          Home    : constant Synapse.Ports.Variables.Maybe_Value :=
            Env.Vars.Get ("HOME");
          Root    : constant Synapse.Ports.Variables.Maybe_Value :=

@@ -371,12 +371,7 @@ package body Synapse.Hooks.Session_Start is
    function Record_Start
      (Env     : Environment;
       S       : Brain_Support.Session;
-      Payload : Common.Payload) return Boolean
-   is
-      Source     : constant Common.Maybe_Text :=
-        Common.Str (Payload, "source");
-      Transcript : constant Common.Maybe_Text :=
-        Common.Str (Payload, "transcript_path");
+      Event   : Common.Hook_Event) return Boolean is
    begin
       return
         Brain_Support.Add
@@ -385,11 +380,8 @@ package body Synapse.Hooks.Session_Start is
              (Entries.Item'
                 (Kind       => Entries.Episode_Began,
                  Cleared    =>
-                   Source.Found
-                   and then To_String (Source.Value) in "clear" | "compact",
-                 Trace      =>
-                   (if Transcript.Found then Transcript.Value
-                    else Null_Unbounded_String),
+                   To_String (Event.Start_Source) in "clear" | "compact",
+                 Trace      => Event.Transcript_Path,
                  others     => <>),
               1));
    end Record_Start;
@@ -475,12 +467,12 @@ package body Synapse.Hooks.Session_Start is
    function Begin_Session
      (Env     : Environment;
       S       : Brain_Support.Session;
-      Payload : Common.Payload) return Common.Maybe_Text
+      Event   : Common.Hook_Event) return Common.Maybe_Text
    is
       --  Read before the start is recorded: the entry alone would make a
       --  brain.
       Opened   : constant Synapse.Brain.Store.Opened := Brain_Support.Open (S);
-      Recorded : constant Boolean := Record_Start (Env, S, Payload);
+      Recorded : constant Boolean := Record_Start (Env, S, Event);
    begin
       if Recorded
         or else Opened.State /= Synapse.Brain.Store.Ready
@@ -503,27 +495,31 @@ package body Synapse.Hooks.Session_Start is
 
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
-      Payload : constant Common.Payload              := Common.Read (Env);
-      Cwd     : constant Common.Maybe_Text           :=
-        Common.Str (Payload, "cwd");
+      Payload : Common.Payload := Common.Read (Env, Harness);
+      Event   : constant Common.Hook_Event := Common.Event (Payload);
       Session : constant Brain_Support.Maybe_Session :=
-        Brain_Support.Session_Of (Env, Payload, Harness);
+        Brain_Support.Session_Of (Env, Event, Harness);
    begin
       --  Detached, so this never waits on the network; `vault-pull` itself
       --  does nothing without a vault, a git backend or a remote.
       Stop_Nudge.Spawn_Pull (Env);
       declare
          Brain : constant Common.Maybe_Text :=
-           (if Session.Found then Begin_Session (Env, Session.Value, Payload)
+           (if Session.Found then Begin_Session (Env, Session.Value, Event)
             else (Found => False));
          Text  : constant Common.Maybe_Text :=
            Build
-             (Env, (if Cwd.Found then To_String (Cwd.Value) else "."), Brain,
+             (Env,
+              (if Length (Event.Directory) > 0
+               then To_String (Event.Directory)
+               else "."),
+              Brain,
               (if Session.Found then Character_Part (Session.Value)
                else (Found => False)));
       begin
          if Text.Found then
-            Common.Emit_Context (Env, "SessionStart", To_String (Text.Value));
+            Common.Emit_Context
+              (Env, Payload, "SessionStart", To_String (Text.Value));
          end if;
       end;
    end Run;

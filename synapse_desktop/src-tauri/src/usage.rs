@@ -2,20 +2,20 @@
 //! publishes it on the `usage` topic. The same shape as `shared/usage.ts`. The usage is read every 5
 //! minutes while a client watches, and nothing is read while none is subscribed; a provider that
 //! read well once and then fails keeps its figures, marked `Stale`. The Node host does the same in
-//! `server/usage.ts`.
+//! `server/usage.ts`. Each harness says how its usage is read in its module under `harness/`.
 
-use crate::environment::Environment;
+use crate::environment::{Environment, NO_BRAIN};
+use crate::harness::parts::{HarnessParts, Pending, UsageHost};
+use crate::harness::HARNESS_PARTS;
 use crate::login_path::{resolve_path, Source, LIMIT};
 use crate::messages::Harness;
 use crate::status::{find_executable, LoginPath};
-use crate::usage_claude::{read_claude_usage, run_program, ClaudeUsageDeps, Pending, RunOutput};
-use crate::usage_codex::{read_codex_usage, spawn_codex, CodexChild, CodexUsageDeps};
-use crate::usage_opencode::{read_opencode_usage, OpencodeUsageDeps};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+use tokio::io::AsyncReadExt;
 
 /// `Ok`: read just now. `Stale`: the last good figures, kept after a read failed. The other three
 /// say why there is no figure at all.
@@ -91,6 +91,58 @@ pub struct UsageEvent {
 pub const USAGE_INTERVAL: Duration = Duration::from_secs(300);
 pub const USAGE_NUDGE_QUIET: Duration = Duration::from_secs(30);
 
+/// What a program that ran printed, and its exit code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunOutput {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Runs a program with nothing on stdin, in `cwd` and with `path` as its PATH; an error when it
+/// cannot be started or takes longer than `timeout`, and then it is killed. The PATH is the one the
+/// program was found on: an app opened from Finder or the Dock has only the system's short one, and
+/// what the program starts in turn, such as `npx`, would not be found on it. The brain is kept out.
+pub fn run_program(
+    program: PathBuf,
+    args: Vec<String>,
+    cwd: PathBuf,
+    path: String,
+    timeout: Duration,
+) -> Pending<Result<RunOutput, String>> {
+    Box::pin(async move {
+        let mut child = tokio::process::Command::new(program)
+            .args(args)
+            .current_dir(cwd)
+            .env("PATH", path)
+            .env(NO_BRAIN.0, NO_BRAIN.1)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let mut stdout = child.stdout.take().ok_or_else(|| "no stdout".to_string())?;
+        let mut stderr = child.stderr.take().ok_or_else(|| "no stderr".to_string())?;
+        let work = async {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let (read_out, read_err) =
+                tokio::join!(stdout.read_to_end(&mut out), stderr.read_to_end(&mut err));
+            read_out.and(read_err).map_err(|e| e.to_string())?;
+            let status = child.wait().await.map_err(|e| e.to_string())?;
+            Ok(RunOutput {
+                code: status.code().unwrap_or(1),
+                stdout: String::from_utf8_lossy(&out).to_string(),
+                stderr: String::from_utf8_lossy(&err).to_string(),
+            })
+        };
+        match tokio::time::timeout(timeout, work).await {
+            Ok(done) => done,
+            Err(_) => Err(format!("timed out after {} seconds", timeout.as_secs())),
+        }
+    })
+}
+
 /// Reads one harness's usage now.
 pub type Provider = Arc<dyn Fn() -> Pending<UsageReading> + Send + Sync>;
 /// Given each event that is published.
@@ -98,7 +150,7 @@ pub type UsagePush = Arc<dyn Fn(UsageEvent) + Send + Sync>;
 
 /// What reading the usage takes.
 pub struct UsageOptions {
-    /// Claude, Codex, Opencode, in that order.
+    /// One for each harness that has usage, in the order of the harnesses.
     pub providers: Vec<Provider>,
     pub interval: Duration,
     pub nudge_quiet: Duration,
@@ -114,12 +166,22 @@ impl UsageOptions {
         }
     }
 
-    /// The three providers as they read this machine: programs on the PATH of the login shell and
-    /// the host's own, run in the work directory, or the home folder when none is set.
+    /// The providers as they read this machine: programs on the PATH of the login shell and the
+    /// host's own, run in the work directory, or the home folder when none is set.
     pub fn system(
         environment: Environment,
         config_file: PathBuf,
         login_path: LoginPath,
+    ) -> UsageOptions {
+        UsageOptions::system_from(environment, config_file, login_path, &HARNESS_PARTS)
+    }
+
+    /// `system` for these harnesses; one with no usage has no provider.
+    pub fn system_from(
+        environment: Environment,
+        config_file: PathBuf,
+        login_path: LoginPath,
+        harnesses: &[HarnessParts],
     ) -> UsageOptions {
         let machine = Arc::new(Machine {
             environment,
@@ -128,25 +190,19 @@ impl UsageOptions {
             path: tokio::sync::OnceCell::new(),
             unanswered: Mutex::default(),
         });
-        let claude: Provider = {
-            let machine = machine.clone();
-            Arc::new(move || {
+        let providers = harnesses
+            .iter()
+            .filter_map(|parts| parts.usage)
+            .map(|read| {
                 let machine = machine.clone();
-                Box::pin(async move { read_claude_usage(&machine.deps().await).await })
+                let provider: Provider = Arc::new(move || {
+                    let machine = machine.clone();
+                    Box::pin(async move { read(Arc::new(machine.deps().await)).await })
+                });
+                provider
             })
-        };
-        let codex: Provider = {
-            let machine = machine.clone();
-            Arc::new(move || {
-                let machine = machine.clone();
-                Box::pin(async move { read_codex_usage(&machine.deps().await).await })
-            })
-        };
-        let opencode: Provider = Arc::new(move || {
-            let machine = machine.clone();
-            Box::pin(async move { read_opencode_usage(&machine.deps().await).await })
-        });
-        UsageOptions::new(vec![claude, codex, opencode])
+            .collect();
+        UsageOptions::new(providers)
     }
 }
 
@@ -201,7 +257,7 @@ impl Usage {
         Usage::new(UsageOptions::new(vec![]))
     }
 
-    /// The usage of the three harnesses on this machine.
+    /// The usage of the harnesses on this machine.
     pub fn system(environment: Environment, config_file: PathBuf, login_path: LoginPath) -> Usage {
         Usage::new(UsageOptions::system(environment, config_file, login_path))
     }
@@ -410,64 +466,25 @@ struct SystemDeps {
     work_dir: PathBuf,
 }
 
-impl SystemDeps {
-    fn work_dir_now(&self) -> Pending<PathBuf> {
+impl UsageHost for SystemDeps {
+    fn find_program(&self, name: &str) -> Option<PathBuf> {
+        find_executable(name, &self.path)
+    }
+    fn run(
+        &self,
+        program: PathBuf,
+        args: Vec<String>,
+        cwd: PathBuf,
+        timeout: Duration,
+    ) -> Pending<Result<RunOutput, String>> {
+        run_program(program, args, cwd, self.path.clone(), timeout)
+    }
+    fn work_dir(&self) -> Pending<PathBuf> {
         let work_dir = self.work_dir.clone();
         Box::pin(async move { work_dir })
     }
-}
-
-impl ClaudeUsageDeps for SystemDeps {
-    fn find_program(&self, name: &str) -> Option<PathBuf> {
-        find_executable(name, &self.path)
-    }
-    fn run(
-        &self,
-        program: PathBuf,
-        args: Vec<String>,
-        cwd: PathBuf,
-        timeout: Duration,
-    ) -> Pending<Result<RunOutput, String>> {
-        run_program(program, args, cwd, self.path.clone(), timeout)
-    }
-    fn work_dir(&self) -> Pending<PathBuf> {
-        self.work_dir_now()
-    }
-    fn now(&self) -> SystemTime {
-        SystemTime::now()
-    }
-}
-
-impl CodexUsageDeps for SystemDeps {
-    fn find_program(&self, name: &str) -> Option<PathBuf> {
-        find_executable(name, &self.path)
-    }
-    fn spawn(&self, program: PathBuf, args: Vec<String>) -> Result<CodexChild, String> {
-        spawn_codex(program, args, self.path.clone())
-    }
-    fn client_version(&self) -> String {
-        env!("CARGO_PKG_VERSION").to_string()
-    }
-    fn now(&self) -> SystemTime {
-        SystemTime::now()
-    }
-}
-
-impl OpencodeUsageDeps for SystemDeps {
-    fn find_program(&self, name: &str) -> Option<PathBuf> {
-        find_executable(name, &self.path)
-    }
-    fn run(
-        &self,
-        program: PathBuf,
-        args: Vec<String>,
-        cwd: PathBuf,
-        timeout: Duration,
-    ) -> Pending<Result<RunOutput, String>> {
-        run_program(program, args, cwd, self.path.clone(), timeout)
-    }
-    fn work_dir(&self) -> Pending<PathBuf> {
-        self.work_dir_now()
+    fn path(&self) -> String {
+        self.path.clone()
     }
     fn now(&self) -> SystemTime {
         SystemTime::now()

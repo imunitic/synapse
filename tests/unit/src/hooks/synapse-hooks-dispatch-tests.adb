@@ -18,6 +18,8 @@ package body Synapse.Hooks.Dispatch.Tests is
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
+   type Every is array (1 .. 4) of Agents.Harness_Kind;
+
    use Ada.Strings.Unbounded;
    use Synapse.Test_Environment;
    use Synapse.Test_Scratch;
@@ -129,11 +131,13 @@ package body Synapse.Hooks.Dispatch.Tests is
       use type Agents.Harness_Kind;
       F : aliased Fixture;
    begin
-      for H in Agents.Harness_Kind loop
+      for H of Every'[Agents.Unknown, Agents.Claude, Agents.Codex,
+                      Agents.Opencode]
+      loop
          Assert
            (Harness_In
               (Args ("stop-nudge", "--harness", Agents.Image (H))) = H,
-            H'Image);
+            Agents.Image (H));
       end loop;
       Assert
         (Harness_In (Args) = Agents.Unknown

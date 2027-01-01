@@ -61,6 +61,12 @@ for (const program of programs) {
   chmodSync(target, 0o755)
 }
 
+// The package's harness files are a copy that is written here, not checked in.
+const assets = spawnSync(process.execPath, [join(repo, 'ci', 'copy-harness-assets.cjs')], {
+  stdio: 'inherit',
+})
+if (assets.status !== 0) process.exit(assets.status ?? 1)
+
 // What a package holds that is not its Node launcher: its skills, harness files and templates.
 const launcher = new Set(['bin', 'lib', 'platforms', 'package.json'])
 for (const name of ['synapse', 'synapse-pipeline']) {

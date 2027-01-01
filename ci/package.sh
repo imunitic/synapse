@@ -56,7 +56,9 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# The packages, copied so the checkout is never written to.
+# The packages, copied so that the npm work leaves the checkout as it is. The
+# harness files are written into the package first.
+node ci/copy-harness-assets.cjs
 cp -R packages/synapse "$work/pkg"
 mkdir -p "$work/pkg/platforms/$plat/bin"
 cp "synapse_cli/bin/synapse$exe" "synapse_cli/bin/synapse-hook$exe" "$work/pkg/platforms/$plat/bin/"

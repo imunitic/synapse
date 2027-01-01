@@ -13,13 +13,13 @@ package body Synapse.Hooks.Brain_Support is
 
    function Session_Of
      (Env     : Environment;
-      P       : Common.Payload;
+      Event   : Common.Hook_Event;
       Harness : Synapse.Brain.Agents.Harness_Kind) return Maybe_Session
    is
       S : Session;
    begin
       if Harness = Synapse.Brain.Agents.Unknown
-        or else Common.Str (P, "agent_id").Found
+        or else Event.Subagent
       then
          return (Found => False);
       end if;
@@ -28,20 +28,15 @@ package body Synapse.Hooks.Brain_Support is
       if not S.Settings.Enabled or else S.Root = "" then
          return (Found => False);
       end if;
-      declare
-         Id  : constant Common.Maybe_Text := Common.Str (P, "session_id");
-         Cwd : constant Common.Maybe_Text := Common.Str (P, "cwd");
-      begin
-         S.Harness := Harness;
-         if Id.Found then
-            S.Id := Id.Value;
-         end if;
-         S.Topic :=
-           To_Unbounded_String
-             (Synapse.Adapters.Projects.Project_At
-                (Env.Vars.all,
-                 (if Cwd.Found then To_String (Cwd.Value) else ".")));
-      end;
+      S.Harness := Harness;
+      S.Id := Event.Session;
+      S.Topic :=
+        To_Unbounded_String
+          (Synapse.Adapters.Projects.Project_At
+             (Env.Vars.all,
+              (if Length (Event.Directory) > 0
+               then To_String (Event.Directory)
+               else ".")));
       return (Found => True, Value => S);
    exception
       when others =>

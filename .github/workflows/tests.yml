@@ -52,7 +52,7 @@ jobs:
             if grep -qE "$1" <<<"$files"; then echo true; else echo false; fi
           }
           both='^justfile$|^\.github/workflows/tests\.yml$'
-          ada=$(changed "$both|^(synapse|synapse_cli|synapse_pipeline|testdata|tests/unit|tools|ucd)/")
+          ada=$(changed "$both|^(synapse|synapse_cli|synapse_pipeline|harness|testdata|tests/unit|tools|ucd)/")
           rust=$(changed "$both|^synapse_desktop/(src-tauri/|rust-toolchain\.toml$)")
           printf 'ada=%s\nrust=%s\n' "$ada" "$rust" | tee -a "$GITHUB_OUTPUT"
 
