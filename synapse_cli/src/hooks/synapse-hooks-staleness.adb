@@ -282,19 +282,22 @@ package body Synapse.Hooks.Staleness is
          return (Found => False);
    end Build;
 
-   procedure Run (Env : Environment) is
-      Payload : constant Common.Payload    := Common.Read (Env);
-      File    : constant Common.Maybe_Text := Common.Tool_File (Payload);
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
+      Payload : Common.Payload            := Common.Read (Env, Harness);
+      File    : constant Unbounded_String :=
+        Common.Event (Payload).Edited_File;
    begin
-      if not File.Found then
+      if Length (File) = 0 then
          return;
       end if;
       declare
          Text : constant Common.Maybe_Text :=
-           Build (Env, To_String (File.Value));
+           Build (Env, To_String (File));
       begin
          if Text.Found then
-            Common.Emit_Context (Env, "PostToolUse", To_String (Text.Value));
+            Common.Emit_Context
+              (Env, Payload, "PostToolUse", To_String (Text.Value));
          end if;
       end;
    end Run;

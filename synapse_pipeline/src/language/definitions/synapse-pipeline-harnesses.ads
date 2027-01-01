@@ -1,27 +1,29 @@
 with Ada.Strings.Unbounded;
 
-with Synapse.Core.Options;
+with Synapse.Core.Harnesses;
 with Synapse.Core.Results;
 with Synapse.Ports.Variables;
 
---  The harnesses a step can run on: the three agent programs Synapse supports.
---  A closed set, so that a name in a definition is checked against it and
---  nothing about a harness is looked up by a string.
+--  The harnesses a step can run on: the core's closed set of agent programs,
+--  so that a name in a definition is checked against it and nothing about a
+--  harness is looked up by a string.
 
 package Synapse.Pipeline.Harnesses is
 
    --  An agent program a step can run on.
-   type Harness_Kind is (Claude, Codex, Opencode);
+   subtype Harness_Kind is Synapse.Core.Harnesses.Harness_Kind;
+
+   function Claude return Harness_Kind renames Synapse.Core.Harnesses.Claude;
+   function Codex return Harness_Kind renames Synapse.Core.Harnesses.Codex;
+   function Opencode return Harness_Kind
+     renames Synapse.Core.Harnesses.Opencode;
 
    --  A harness or none.
-   package Kind_Options is new Synapse.Core.Options (Harness_Kind);
+   package Kind_Options renames Synapse.Core.Harnesses.Kind_Options;
 
    --  The name as a definition writes it, such as `Claude`.
-   function Name_Of (Kind : Harness_Kind) return String is
-     (case Kind is
-        when Claude   => "Claude",
-        when Codex    => "Codex",
-        when Opencode => "Opencode");
+   function Name_Of (Kind : Harness_Kind) return String
+     renames Synapse.Core.Harnesses.Name_Of;
 
    --  The harness a name stands for, or nothing. Names are exact: `claude`
    --  is not `Claude`.

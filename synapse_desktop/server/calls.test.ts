@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Params, Result } from '../shared/messages.ts'
 import { defaultHomeLayout, statusCard } from '../shared/calls.ts'
 import { handleMessage, type CallMessage, type Context } from './calls.ts'
+import { listAnswer } from './harness/list-answer.ts'
 import type { CliRun } from './cli.ts'
 import { NotStartedHere, RecordsRefused, RunNotStarted } from './runs.ts'
 import { HostError } from '../shared/dispatch.ts'
@@ -105,8 +106,23 @@ describe('the messages of the host', () => {
   })
 
   it('says what each harness has installed', async () => {
+    cliResult = listAnswer({ harness: 'Codex', installed: true, hook: '/gone/synapse-hook' })
     const answer = await ask('integrations', {})
-    expect(answer.harnesses.map((h) => h.harness)).toEqual(['Claude', 'Codex', 'Opencode'])
+    expect(answer.harnesses.map((h) => [h.harness, h.state])).toEqual([
+      ['Claude', 'absent'],
+      ['Codex', 'broken'],
+      ['Opencode', 'absent'],
+    ])
+    expect(cliCalls).toMatchObject([
+      { binary: 'synapse', args: ['harness', 'list', '--json'], env: { HOME: dir } },
+    ])
+  })
+
+  it('says that the harnesses could not be listed', async () => {
+    cliResult = { code: 1, stdout: '', stderr: 'no home' }
+    const error = await failure(ask('integrations', {}))
+    expect(error.code).toBe('unavailable')
+    expect(error.message).toContain('no home')
   })
 
   it('keeps what config.set stores', async () => {

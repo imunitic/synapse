@@ -1,3 +1,4 @@
+with Synapse.Core.Harnesses;
 with Synapse.Core.JSON;
 with Synapse.Core.UTF8;
 with Synapse.Pipeline.Envelopes;
@@ -13,7 +14,6 @@ package body Synapse.Pipeline.Process_Runners is
 
    use Ada.Strings.Unbounded;
    use type Escalations.Reply_Kind;
-   use type Harnesses.Harness_Kind;
 
    package Commands renames Harness_Commands;
 
@@ -153,11 +153,12 @@ package body Synapse.Pipeline.Process_Runners is
         and then not Request.After_Quota
         and then not Request.Instructions.Found;
 
-      --  The id a new kept session is given. Only Claude takes one; the
-      --  other harnesses give their own, and until then there is none.
+      --  The id a new kept session is given, for a harness that takes one;
+      --  the others give their own, and until then there is none.
       Drawn     : constant String :=
         (if Keeps and then not Continues
-           and then Harness = Harnesses.Claude
+           and then Synapse.Core.Harnesses.Descriptor_Of (Harness)
+                      .Can.Caller_Session_Id
          then Support.New_Id else "");
 
       --  The harness's id for the session, once it is known.

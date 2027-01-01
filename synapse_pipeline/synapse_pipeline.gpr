@@ -8,7 +8,9 @@ project Synapse_Pipeline is
       "src/language/definitions", "src/runtime/engine",
       "src/runtime/sessions", "src/runtime/inspection", "src/adapters/system",
       "src/adapters/fakes", "src/platform/" & Synapse_Platform.Os,
-      "src/apps", "config/");
+      "src/apps", "config/",
+      "../harness/registry/pipeline", "../harness/claude/pipeline",
+      "../harness/codex/pipeline", "../harness/opencode/pipeline");
    for Object_Dir use "obj/" & Synapse_Pipeline_Config.Build_Profile;
    for Create_Missing_Dirs use "True";
    for Exec_Dir use "bin";

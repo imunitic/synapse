@@ -30,7 +30,7 @@
 #   about to push               just check
 #
 # Needs Alire (`alr`) on PATH; it fetches GNAT, gprbuild, AUnit and GNATprove
-# itself on first use. `npm-check` needs Python 3.11 or later. `just --list` shows the comment line immediately above
+# itself on first use. `build` needs Node; `npm-check` needs Python 3.11 or later. `just --list` shows the comment line immediately above
 # a recipe.
 
 # Every build passes `-m` to gprbuild, which then recompiles a unit only when
@@ -105,8 +105,12 @@ json-suite:
     cp "$work/JSONTestSuite-{{ json_suite_commit }}/test_parsing/"* "$dest/"
     echo "json suite {{ json_suite_commit }} ok"
 
+# Copy each harness's hooks file or plugin from harness/<name>/assets/ into the npm package, the content root of this checkout.
+harness-assets:
+    node ci/copy-harness-assets.cjs
+
 # Build the programs with the validation profile (contracts checked at runtime, library included) into synapse_cli/bin/ and synapse_pipeline/bin/.
-build:
+build: harness-assets
     cd synapse_cli && alr -n build --profiles='*=validation' -- -m
     cd synapse_pipeline && alr -n build --profiles='*=validation' -- -m
 
@@ -183,18 +187,19 @@ docs-check:
     ./docs/user/check-screenshots.sh
     node ci/check-doc-links.cjs
 
-# Verify the npm package actually includes every shipped schema document, that every shipped skill passes the Agent Skills reference validator (needs Python 3.11) and the frontmatter check, and the checks' own tests.
-npm-check:
+# Verify the npm package actually includes every shipped schema document, that every shipped skill passes the Agent Skills reference validator (needs Python 3.11) and the frontmatter check, that no harness is referred to from outside its folder and the registry, and the checks' own tests.
+npm-check: harness-assets
     #!/usr/bin/env bash
     set -euo pipefail
     out="$(npm pack --dry-run --json ./packages/synapse)"
-    for f in schema/vault-note/v1.synapse schema/vault-design-note/v1.synapse schema/vault-task-note/v1.synapse views/Ready_Without_Task.synapse reports/Status.synapse reports/Vault_Health.synapse; do
+    for f in schema/vault-note/v1.synapse schema/vault-design-note/v1.synapse schema/vault-task-note/v1.synapse views/Ready_Without_Task.synapse reports/Status.synapse reports/Vault_Health.synapse harness/claude/hooks.json harness/codex/hooks.json harness/opencode/plugin/synapse.js; do
         grep -qF "$f" <<< "$out" || { echo "npm package is missing $f" >&2; exit 1; }
     done
     # Ahead of the tests: it installs the validator that one of them runs.
     ci/validate-skills.sh packages/*/skills/*/
     node --test ci/*.test.cjs
     node ci/check-skill-frontmatter.cjs packages/*/skills/*/SKILL.md
+    node ci/check-harness-boundaries.cjs
     echo "npm-check ok"
 
 # Run the desktop app in dev mode, with this checkout's programs: web changes apply live, a change under src-tauri/ rebuilds and relaunches it.
@@ -217,11 +222,11 @@ desktop-launcher:
     echo "Made $app. Drag it to the Dock to keep it there."
 
 # Type-check, build, lint, format-check and test the desktop app; needs Node 24 and npm.
-desktop-check:
+desktop-check: harness-assets
     cd synapse_desktop && npm ci && npm run check
 
 # Format-check, lint and test the Rust host of the desktop app; needs a Rust toolchain.
-desktop-host-check:
+desktop-host-check: harness-assets
     cd synapse_desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets --features wrap -- -D warnings && cargo test --no-fail-fast --features wrap
 
 # Run the desktop app's end-to-end tests in a browser, on the programs `just build` made, against the host `node` or `rust`.

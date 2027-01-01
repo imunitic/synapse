@@ -6,6 +6,7 @@ use crate::agent_runs::Listening;
 use crate::dispatch::{serve, Connection, Handlers, ServeOptions};
 use crate::environment::Environment;
 use crate::families::{agent_families, first_families, last_families, next_families, Context};
+use crate::harness::Synapse;
 use crate::inject::{injected_dir, InjectDeps};
 use crate::link::HostLink;
 use crate::protocol::{Capabilities, HostKind};
@@ -56,12 +57,12 @@ impl Host {
     ) -> Host {
         // The app's own programs get the content root; the terminals keep the environment they had.
         let programs = with_content_root(environment.clone(), &bundled_roots);
-        let context = Arc::new(Context::system(programs, bundled_roots));
         let inject = InjectDeps {
             data_dir: injected_dir(&environment),
-            bundled_roots: context.bundled_roots.clone(),
+            synapse: Synapse::system(programs.env.clone(), environment.home.clone()),
             environment: environment.clone(),
         };
+        let context = Arc::new(Context::system(programs, bundled_roots));
         let mut deps = TerminalDeps::system(environment, context.config_file.clone(), inject);
         // A harness that just ended has likely changed its usage.
         let usage = context.usage.clone();

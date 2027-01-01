@@ -50,14 +50,14 @@ package body Synapse.Hooks.Brain_Support.Tests is
 
    --  The payload Text as a hook reads it.
    function Payload_Of
-     (F : aliased in out Fixture; Text : String) return Common.Payload is
+     (F : aliased in out Fixture; Text : String) return Common.Hook_Event is
    begin
       F.Console.Set_Stdin (Text);
-      return Common.Read (Env (F));
+      return Common.Event (Common.Read (Env (F), Agents.Unknown));
    end Payload_Of;
 
    function Sample
-     (F : aliased in out Fixture; Name : String) return Common.Payload is
+     (F : aliased in out Fixture; Name : String) return Common.Hook_Event is
      (Payload_Of
         (F,
          Synapse.Adapters.File_Bytes.Read

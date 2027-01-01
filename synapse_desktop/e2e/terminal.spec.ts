@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, test, type Page } from './fixtures.ts'
@@ -239,10 +239,13 @@ test('codex and opencode typed in the shell get their homes of their own', async
   await openTerminals(page, world().root)
   await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
   await type(page, 'codex')
-  await expect(screen(page)).toContainText(`CODEX_HOME=${join(injected(), 'codex')}`)
+  // `synapse` gives the folders with their links resolved, as `/tmp` is one on macOS.
+  await expect(screen(page)).toContainText(`CODEX_HOME=${join(realpathSync(injected()), 'codex')}`)
   await type(page, 'quit')
   await type(page, 'opencode')
-  await expect(screen(page)).toContainText(`OPENCODE_CONFIG_DIR=${join(injected(), 'opencode')}`)
+  await expect(screen(page)).toContainText(
+    `OPENCODE_CONFIG_DIR=${join(realpathSync(injected()), 'opencode')}`,
+  )
 })
 
 test('a harness that has Synapse installed gets nothing loaded, and is still followed', async ({

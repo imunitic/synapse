@@ -9,11 +9,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use support::environment;
 use synapse_desktop_host::environment::Environment;
-use synapse_desktop_host::history::{
+use synapse_desktop_host::harness::claude::history::{
     claude_session_head, claude_sessions_of, claude_workspaces, claude_workspaces_of,
-    codex_session_head, codex_sessions_of, codex_workspaces, codex_workspaces_of, list_sessions,
-    list_workspaces, newest_first, opencode_database, opencode_sessions, opencode_workspaces,
-    project_folder_name, title_of,
+    project_folder_name,
+};
+use synapse_desktop_host::harness::codex::history::{
+    codex_session_head, codex_sessions_of, codex_workspaces, codex_workspaces_of,
+};
+use synapse_desktop_host::harness::opencode::history::{
+    opencode_database, opencode_sessions, opencode_workspaces,
+};
+use synapse_desktop_host::harness::parts::HarnessParts;
+use synapse_desktop_host::harness::HARNESS_PARTS;
+use synapse_desktop_host::history::{
+    list_sessions, list_workspaces, newest_first, sessions_from, title_of, workspaces_from,
 };
 use synapse_desktop_host::messages::{PastSession, Workspace};
 use synapse_desktop_host::time::iso_millis;
@@ -754,4 +763,28 @@ fn sessions_are_listed_for_every_harness_without_those_whose_folder_is_gone_at_m
     assert_eq!(all.claude.len(), 20);
     assert!(all.claude.iter().all(|s| s.path == here.to_string_lossy()));
     assert!(all.codex.is_empty() && all.opencode.is_empty());
+}
+
+#[test]
+fn a_harness_with_no_history_is_skipped() {
+    let root = tempdir().unwrap();
+    let home = folder(&root, "home");
+    let here = folder(&root, "here");
+    fs::create_dir_all(home.join(".codex")).unwrap();
+    fs::write(
+        home.join(".codex/config.toml"),
+        format!(
+            "[projects.\"{}\"]\ntrust_level = \"trusted\"\n",
+            here.display().to_string().replace('\\', "\\\\")
+        ),
+    )
+    .unwrap();
+    let without = HARNESS_PARTS.map(|parts| HarnessParts {
+        history: None,
+        ..parts
+    });
+    let environment = environment(&home, &[]);
+    assert_eq!(list_workspaces(&environment).codex.len(), 1);
+    assert!(workspaces_from(&environment, &without).codex.is_empty());
+    assert!(sessions_from(&environment, &without).codex.is_empty());
 }

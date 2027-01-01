@@ -8,6 +8,7 @@ with Synapse.Adapters.Fake_Variables;
 package body Synapse.Pipeline.Harnesses.Tests is
 
    use AUnit.Assertions;
+   use type Harness_Kind;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 

@@ -6,14 +6,14 @@
 import { HostError } from '../shared/dispatch.ts'
 import type { AppConfig, CliResult, Harness } from '../shared/transport.ts'
 import type { CliRunner } from './cli.ts'
+import { HARNESS_RUNS } from './harness/registry.ts'
 import { reasonOf } from './note-agent.ts'
 
 // How the agent may reach the vault: only through the commands that read and search it.
 const VAULT_RULE =
   'To turn a description of a note into its name, use only `synapse vault-search-text <words>`, `synapse vault-list` and `synapse vault-read <path>`. Write nothing.'
 
-// Claude Code and OpenCode run a command only when the whole of it is allowed, so the
-// session is told how to run them. Codex runs in its read-only sandbox.
+// For a harness that runs a command only when the whole of it is allowed.
 const READ_COMMAND_RULES =
   'Only these three commands work in this session. Run one command in each Bash call: do not chain commands with ;, && or ||, do not pipe them, and do not use cd or echo.'
 
@@ -69,7 +69,7 @@ export function runInputPrompt(
       : []),
     VAULT_RULE,
     '',
-    ...(harness === 'Codex' ? [] : [READ_COMMAND_RULES, '']),
+    ...(HARNESS_RUNS[harness].allowsOnlyListedCommands ? [READ_COMMAND_RULES, ''] : []),
     'Description:',
     description.trim(),
     '',

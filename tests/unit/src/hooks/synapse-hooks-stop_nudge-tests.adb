@@ -658,7 +658,8 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
         Tick
           (Env (F), Path (Dir, "home"), Sid,
            Brain_Support.Session_Of
-             (Env (F), Common.Read (Env (F)), Agents.Claude)).Stand_Due;
+             (Env (F), Common.Event (Common.Read (Env (F), Agents.Claude)),
+              Agents.Claude)).Stand_Due;
    end Stand_Due;
 
    procedure The_Stand_Is_Due_Every_Fifth_Turn

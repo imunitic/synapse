@@ -7,7 +7,7 @@
 
 generic
    type Value_Type is private;
-package Synapse.Core.Options is
+package Synapse.Core.Options with Preelaborate is
 
    --  A value when Found, else nothing.
    type Option (Found : Boolean := False) is record

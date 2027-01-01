@@ -67,7 +67,7 @@ package body Synapse.Hooks.Dispatch is
          end if;
          begin
             if Which = "staleness" then
-               Staleness.Run (Env);
+               Staleness.Run (Env, Harness_In (Args));
             elsif Which = "prompt-context" then
                Prompt_Context.Run (Env, Harness_In (Args));
             elsif Which = "before-command" then

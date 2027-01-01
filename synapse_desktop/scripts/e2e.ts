@@ -33,6 +33,12 @@ for (const program of [
   }
 }
 
+// The world's content root is the checkout's package, whose harness files are a copy.
+const assets = spawnSync(process.execPath, [join(repo, 'ci', 'copy-harness-assets.cjs')], {
+  stdio: 'inherit',
+})
+if (assets.status !== 0) process.exit(assets.status ?? 1)
+
 // The wrapper of the harnesses is the app's own, which both hosts find on PATH.
 const tauri = join(import.meta.dirname, '..', 'src-tauri')
 const build = spawnSync(

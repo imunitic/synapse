@@ -65,6 +65,7 @@ use synapse_desktop_host::cli::{CliBytes, CliBytesRunner, CliRun, CliRunner};
 use synapse_desktop_host::dispatch::{serve, Handlers, ServeOptions};
 use synapse_desktop_host::environment::Environment;
 use synapse_desktop_host::families::{first_families, last_families, next_families, Context};
+use synapse_desktop_host::harness::Synapse;
 use synapse_desktop_host::link::{link_pair, ClientLink};
 use synapse_desktop_host::messages::{CliResult, Harness, ModelCatalog};
 use synapse_desktop_host::models::ModelStore;
@@ -72,6 +73,74 @@ use synapse_desktop_host::protocol::{
     Capabilities, ClientMessage, ErrorCode, HostKind, HostMessage,
 };
 use synapse_desktop_host::status::{LoginPath, VersionOf};
+
+/// What `synapse harness list --json` answers when the harnesses named have Synapse installed, each
+/// with the hook program its configuration names.
+pub fn list_answer(installed: &[(Harness, Option<String>)]) -> CliResult {
+    let harnesses: Vec<Value> = [Harness::Claude, Harness::Codex, Harness::Opencode]
+        .into_iter()
+        .map(|harness| {
+            let state = installed.iter().find(|(h, _)| *h == harness);
+            serde_json::json!({
+                "name": harness,
+                "label": harness,
+                "program": harness,
+                "path": null,
+                "installed": state.is_some(),
+                "hook": state.and_then(|(_, hook)| hook.clone()),
+            })
+        })
+        .collect();
+    CliResult {
+        code: 0,
+        stdout: serde_json::json!({ "format": "synapse-harnesses/v1", "harnesses": harnesses })
+            .to_string(),
+        stderr: String::new(),
+    }
+}
+
+/// What `synapse harness session --json` answers.
+pub fn session_answer(
+    command: &str,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+    loaded: bool,
+    note: &str,
+) -> CliResult {
+    CliResult {
+        code: 0,
+        stdout: serde_json::json!({
+            "format": "synapse-harness-session/v1",
+            "command": command,
+            "args": args,
+            "env": env,
+            "loaded": loaded,
+            "note": note,
+        })
+        .to_string(),
+        stderr: String::new(),
+    }
+}
+
+/// A `synapse` that sets up a session of a harness that does not have Synapse installed, with the
+/// arguments of Claude Code naming a folder in the data directory it is given.
+pub fn no_synapse_installed() -> Synapse {
+    Synapse::new(|args| {
+        let command = args[2].to_lowercase();
+        let added = match command.as_str() {
+            "claude" => vec![
+                "--add-dir".to_string(),
+                Path::new(args[4])
+                    .join("claude")
+                    .join("overlay")
+                    .to_string_lossy()
+                    .into_owned(),
+            ],
+            _ => vec![],
+        };
+        Ok(session_answer(&command, &added, &BTreeMap::new(), true, ""))
+    })
+}
 
 pub fn environment(home: &Path, vars: &[(&str, &str)]) -> Environment {
     Environment {

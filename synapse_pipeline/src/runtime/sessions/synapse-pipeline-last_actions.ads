@@ -9,9 +9,7 @@ with Synapse.Pipeline.Harnesses;
 --  * a file it reads: `reading <path>`;
 --  * any other tool: the tool's name.
 --
---  Claude's `tool_use` blocks, Codex's `command_execution` and `file_change`
---  items and OpenCode's `tool_use` parts are read. Pure, so each harness is
---  covered with lines it really writes.
+--  Each harness has a reader of its lines (`Activity_Readers`).
 
 package Synapse.Pipeline.Last_Actions is
 

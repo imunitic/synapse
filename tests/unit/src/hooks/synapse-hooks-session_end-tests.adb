@@ -25,6 +25,8 @@ package body Synapse.Hooks.Session_End.Tests is
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
+   type Both is array (1 .. 2) of Agents.Harness_Kind;
+
    LF : constant Character := Character'Val (10);
 
    On_Windows : constant Boolean := GNAT.OS_Lib.Directory_Separator = '\';
@@ -67,7 +69,7 @@ package body Synapse.Hooks.Session_End.Tests is
    is
       pragma Unreferenced (T);
    begin
-      for H in Agents.Claude .. Agents.Codex loop
+      for H of Both'[Agents.Claude, Agents.Codex] loop
          declare
             Dir : constant Scratch := Make;
             F   : aliased Fixture;
@@ -112,7 +114,7 @@ package body Synapse.Hooks.Session_End.Tests is
       if On_Windows then
          return;
       end if;
-      for H in Agents.Claude .. Agents.Codex loop
+      for H of Both'[Agents.Claude, Agents.Codex] loop
          declare
             Dir : constant Scratch := Make;
             F   : aliased Fixture;

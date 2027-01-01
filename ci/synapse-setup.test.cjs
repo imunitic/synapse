@@ -14,7 +14,10 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const PKG = path.join(__dirname, "..", "packages", "synapse");
+const { copyHarnessAssets } = require("./copy-harness-assets.cjs");
+
+const REPO = path.join(__dirname, "..");
+const PKG = path.join(REPO, "packages", "synapse");
 const SETUP = path.join(PKG, "bin", "synapse-setup.cjs");
 
 // A platform package, found through NODE_PATH, whose binary prints what it was run with.
@@ -68,8 +71,49 @@ test("a platform without the binary says so", () => {
   assert.ok(result.stderr.includes("isn't installed for this platform"), result.stderr);
 });
 
+// Every file under `dir`, by its path from there, with its text.
+function tree(dir) {
+  const files = {};
+  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    files[path.relative(dir, file).split(path.sep).join("/")] = fs.readFileSync(file, "utf8");
+  }
+  return files;
+}
+
 test("the package ships what the binary installs", () => {
+  copyHarnessAssets(REPO);
   for (const file of ["skills", "harness/claude/hooks.json", "harness/codex/hooks.json", "harness/opencode/plugin/synapse.js", "synapse.conf.template"]) {
     assert.ok(fs.existsSync(path.join(PKG, file)), `${file} is shipped`);
   }
+});
+
+test("the package's harness files are the assets of each harness and nothing else", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "synapse-assets-"));
+  try {
+    const put = (file, text) => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    };
+    put("harness/gadget/assets/plugin/hook.js", "plugin");
+    put("harness/gadget/tests/payload.json", "fixture");
+    put("harness/registry/registry.ads", "code");
+    put("packages/synapse/harness/widget/hooks.json", "stale");
+    copyHarnessAssets(root);
+    assert.deepStrictEqual(tree(path.join(root, "packages", "synapse", "harness")), {
+      "gadget/plugin/hook.js": "plugin",
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  copyHarnessAssets(REPO);
+  const assets = {};
+  for (const name of ["claude", "codex", "opencode"]) {
+    for (const [file, text] of Object.entries(tree(path.join(REPO, "harness", name, "assets")))) {
+      assets[`${name}/${file}`] = text;
+    }
+  }
+  assert.deepStrictEqual(tree(path.join(PKG, "harness")), assets);
 });

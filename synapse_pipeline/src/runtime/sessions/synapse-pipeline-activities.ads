@@ -1,22 +1,14 @@
-with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Open_Calls;
 
 --  Who is at work in a session that runs headless, read from what its
 --  harness prints: whether it prints anything, and which calls of the agent
 --  have begun and have no result yet. A call without a result is a command,
---  a subagent or another tool that still runs, however quiet it is.
---
---  * Claude: a `tool_use` block opens a call and the `tool_result` with its
---    id closes it. `task_started` and `task_notification` do the same for a
---    task, since a command in the background has its result at once and runs
---    on. The lines of a subagent are read as any other.
---  * Codex: `item.started` opens a call and `item.completed` closes it.
---  * OpenCode prints a call only with its result, so none is ever open.
---
---  Pure, so each harness is covered with lines it really writes.
+--  a subagent or another tool that still runs, however quiet it is. Each
+--  harness has a reader of its lines (`Activity_Readers`).
 
 package Synapse.Pipeline.Activities is
 
@@ -44,34 +36,15 @@ package Synapse.Pipeline.Activities is
    function Open_Number (T : Tracker) return Natural;
 
    --  Whether the harness prints a call when it begins.
-   function Shows_Calls (Harness : Harnesses.Harness_Kind) return Boolean
-   is (case Harness is
-         when Harnesses.Claude | Harnesses.Codex => True,
-         when Harnesses.Opencode                 => False);
+   function Shows_Calls (Harness : Harnesses.Harness_Kind) return Boolean;
 
 private
 
-   --  A call, or a task of Claude, that has no result yet.
-   type Call is record
-      Id     : Ada.Strings.Unbounded.Unbounded_String;
-      Text   : Ada.Strings.Unbounded.Unbounded_String;
-
-      --  Its place among all calls that have begun.
-      Number : Positive;
-   end record;
-
-   package Call_Vectors is new Ada.Containers.Vectors (Positive, Call);
-
    type Tracker (Harness : Harnesses.Harness_Kind) is tagged record
       --  The start of a line whose end has not come yet.
-      Rest  : Ada.Strings.Unbounded.Unbounded_String;
-      Count : Natural := 0;
-
-      --  How many calls have begun.
-      Begun : Natural := 0;
-
-      --  The oldest first.
-      Open  : Call_Vectors.Vector;
+      Rest       : Ada.Strings.Unbounded.Unbounded_String;
+      Count      : Natural := 0;
+      Calls_Seen : Open_Calls.List;
    end record;
 
 end Synapse.Pipeline.Activities;

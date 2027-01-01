@@ -1,8 +1,8 @@
 //! The usage of the harnesses: the event is read from the same example file as the Node host's and
 //! written back as it was, and `usage` is a topic. The text of `claude /usage` is read from the
-//! same fixtures, with the same expected readings, as `server/usage-claude.test.ts`, and the
-//! rate limits of Codex from the same fixture as `server/usage-codex.test.ts`, and the spend of
-//! Opencode from the same fixture as `server/usage-opencode.test.ts`.
+//! same fixtures, with the same expected readings, as `server/harness/claude/usage.test.ts`, and the
+//! rate limits of Codex from the same fixture as `server/harness/codex/usage.test.ts`, and the spend of
+//! Opencode from the same fixture as `server/harness/opencode/usage.test.ts`.
 
 mod support;
 
@@ -11,24 +11,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use support::{same, usage_event};
-use synapse_desktop_host::messages::Harness;
-use synapse_desktop_host::protocol::Topic;
-#[cfg(unix)]
-use synapse_desktop_host::status::LoginPath;
-use synapse_desktop_host::usage::{
-    Provider, Spend, SpendPeriod, Usage, UsageEvent, UsageKind, UsageOptions, UsageReading,
-    UsageState, UsageWindow,
+use synapse_desktop_host::harness::claude::usage::{
+    parse_claude_usage, read_claude_usage, reset_time, ClaudeUsageDeps,
 };
-#[cfg(unix)]
-use synapse_desktop_host::usage_claude::run_program;
-use synapse_desktop_host::usage_claude::{
-    parse_claude_usage, read_claude_usage, reset_time, ClaudeUsageDeps, Pending, RunOutput,
-};
-use synapse_desktop_host::usage_codex::{
+use synapse_desktop_host::harness::codex::usage::{
     map_codex_rate_limits, read_codex_usage, window_name, CodexChild, CodexUsageDeps,
 };
-use synapse_desktop_host::usage_opencode::{
+use synapse_desktop_host::harness::opencode::usage::{
     major_version, map_opencode_stats, read_opencode_usage, OpencodeUsageDeps,
+};
+use synapse_desktop_host::harness::parts::Pending;
+use synapse_desktop_host::harness::HARNESS_PARTS;
+use synapse_desktop_host::messages::Harness;
+use synapse_desktop_host::protocol::Topic;
+use synapse_desktop_host::status::LoginPath;
+#[cfg(unix)]
+use synapse_desktop_host::usage::run_program;
+use synapse_desktop_host::usage::{
+    Provider, RunOutput, Spend, SpendPeriod, Usage, UsageEvent, UsageKind, UsageOptions,
+    UsageReading, UsageState, UsageWindow,
 };
 
 #[test]
@@ -1108,4 +1109,18 @@ async fn a_program_that_reads_usage_runs_without_the_brain() {
     .await
     .unwrap();
     assert_eq!(output.stdout, "off");
+}
+
+#[test]
+fn a_harness_with_no_usage_has_no_provider() {
+    let mut harnesses = HARNESS_PARTS;
+    harnesses[1].usage = None;
+    let home = std::env::temp_dir();
+    let options = UsageOptions::system_from(
+        support::environment(&home, &[]),
+        home.join("config.json"),
+        LoginPath::new(|| async { None }),
+        &harnesses,
+    );
+    assert_eq!(options.providers.len(), 2);
 }

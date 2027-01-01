@@ -1,9 +1,9 @@
+with Synapse.Core.Harnesses;
 with Synapse.Pipeline.Efforts;
 
 package body Synapse.Pipeline.Selections is
 
    use Ada.Strings.Unbounded;
-   use type Harnesses.Harness_Kind;
 
    function Refuse (Message : String) return Selection_Results.Result
    is (Selection_Results.Failure (To_Unbounded_String (Message)));
@@ -43,10 +43,10 @@ package body Synapse.Pipeline.Selections is
                      then "that is not the name of a variant"
                      else Name & " offers " & Efforts.Names (Kind)));
             end if;
-            if Kind = Harnesses.Opencode and then not Model.Found then
+            if Efforts.Model_Need (Kind) /= "" and then not Model.Found then
                return Refuse
-                 ("an OpenCode variant needs a model; OpenCode takes the "
-                  & "variant as part of the model");
+                 ("an " & Synapse.Core.Harnesses.Label_Of (Kind)
+                  & " variant needs a model; " & Efforts.Model_Need (Kind));
             end if;
             return Selection_Results.Success
               ((Chosen  => True, Harness => Kind, Model => Model,

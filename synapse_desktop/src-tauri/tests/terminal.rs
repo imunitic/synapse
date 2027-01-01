@@ -1,6 +1,8 @@
 //! The terminal sessions the host holds: what they are started with, what a client that attaches again
 //! is given, and how they end. The same cases as the Node host's `terminal.test.ts`.
 
+mod support;
+
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -1485,7 +1487,7 @@ fn planned_for_real(dir: &Path) -> Option<PlanFn> {
                 home: dir.to_path_buf(),
             },
             data_dir: dir.join("data"),
-            bundled_roots: vec![],
+            synapse: support::no_synapse_installed(),
         },
     ))
 }

@@ -27,8 +27,11 @@ package body Synapse.Hooks.Before_Command.Tests is
    package Entries renames Synapse.Brain.Entries;
 
    use type Ada.Containers.Count_Type;
+   use type Agents.Harness_Kind;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
+
+   type Both is array (1 .. 2) of Agents.Harness_Kind;
 
    --  What the hook prints for Command in the session s1.
    function Asked
@@ -162,7 +165,7 @@ package body Synapse.Hooks.Before_Command.Tests is
       Use_Brain (F, Dir);
       Learn (Dir, "1", "hello-ok");
       Pin (Dir, "1");
-      for H in Agents.Claude .. Agents.Codex loop
+      for H of Both'[Agents.Claude, Agents.Codex] loop
          --  Both samples have the same session id.
          F.Console.Clear;
          F.Console.Set_Stdin
@@ -173,8 +176,8 @@ package body Synapse.Hooks.Before_Command.Tests is
          Run (Env (F), H);
          Assert
            (Is_Denial (F.Console.Out_Text)
-            = Agents."=" (H, Agents.Claude),
-            "stopped in one, known in the other: " & H'Image);
+            = (H = Agents.Claude),
+            "stopped in one, known in the other: " & Agents.Image (H));
       end loop;
       Assert
         (Is_Denial (Asked (F, "echo hello-ok", Agents.Opencode)),

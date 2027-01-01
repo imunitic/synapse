@@ -1,11 +1,14 @@
+with Ada.Containers.Indefinite_Holders;
 with Ada.Strings.Unbounded;
 
+with Synapse.Adapters.Hook_Payloads;
+with Synapse.Brain.Agents;
 with Synapse.Core.Identity;
-with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
+with Synapse.Ports.Hook_Dialect;
 
---  What the hooks share: the payload on standard input, the vault, the
---  namespace and the output shapes Claude Code reads.
+--  What the hooks share: the payload on standard input and the answer to it,
+--  the vault and the namespace.
 package Synapse.Hooks.Common is
 
    use Ada.Strings.Unbounded;
@@ -13,26 +16,21 @@ package Synapse.Hooks.Common is
    --  A text, or none.
    subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
 
-   --  The hook payload, as much of it as any hook reads. A payload that
-   --  changes shape degrades to the hook doing nothing: every field is
-   --  optional and every absent one is an early exit.
+   subtype Hook_Event is Synapse.Ports.Hook_Dialect.Hook_Event;
+
+   --  The payload on standard input, and the dialect of the harness that
+   --  sent it.
    type Payload is private;
 
-   --  Reads and parses standard input; an empty or malformed one is a
-   --  payload with no fields.
-   function Read (Env : Environment) return Payload;
+   --  Reads standard input as Harness writes it.
+   function Read
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind)
+      return Payload;
 
-   --  A top-level string field; none when absent, not a string or empty.
-   function Str (P : Payload; Key : String) return Maybe_Text;
-
-   --  A string field of an object field, `Outer.Inner`.
-   function Nested (P : Payload; Outer, Inner : String) return Maybe_Text;
-
-   --  The file a mutating tool touched, over every payload shape: Claude
-   --  Code's `tool_input.file_path` or `tool_response.filePath`, both
-   --  absolute, and the first `*** Update File:` or `*** Add File:` line of
-   --  an `apply_patch`, which is relative to the payload's own `cwd`.
-   function Tool_File (P : Payload) return Maybe_Text;
+   --  What the payload says. A payload that changes shape degrades to the
+   --  hook doing nothing: every field is optional and every absent one is an
+   --  early exit.
+   function Event (P : Payload) return Hook_Event;
 
    --  A shell command and what came of it.
    type Tool_Result is record
@@ -43,12 +41,6 @@ package Synapse.Hooks.Common is
 
       Failed  : Boolean := False;
    end record;
-
-   --  From Claude Code's `tool_response.stdout` and `.stderr`, or its `error`
-   --  when the command failed, and from Codex's `tool_response`, which is one
-   --  text. Codex does not say that a command failed, so there Failed is
-   --  always False. Before the command runs only Command is there.
-   function Shell_Result (P : Payload) return Tool_Result;
 
    --  The vault directory when it is configured and is a directory.
    function Vault (Env : Environment) return Maybe_Text;
@@ -95,28 +87,35 @@ package Synapse.Hooks.Common is
    --  read.
    function Namespace_Matches (Vault : String; Ns : Namespace) return Boolean;
 
-   --  `{"hookSpecificOutput":{"hookEventName":Event,"additionalContext":
-   --  Text}}` on standard output. Context and not a block: it is for the next
-   --  turn and no reason to stop. Nothing for an empty text.
-   procedure Emit_Context (Env : Environment; Event, Text : String);
+   --  Gives Text to the agent, in the harness's shape, on standard output.
+   --  Context and not a block: it is for the next turn and no reason to stop.
+   --  Nothing for an empty text.
+   procedure Emit_Context
+     (Env : Environment; To : in out Payload; Event_Name, Text : String);
 
-   --  Stops the command a PreToolUse hook was asked about: `permissionDecision`
-   --  "deny" with Reason, which the agent reads.
-   procedure Emit_Denial (Env : Environment; Reason : String);
+   --  Stops the command a PreToolUse hook was asked about, with Reason, which
+   --  the agent reads.
+   procedure Emit_Denial
+     (Env : Environment; To : in out Payload; Reason : String);
 
    --  The `synapse` beside this program, else the one on `PATH`: a hook
    --  installed with its own binaries runs the `synapse` it shipped with.
    function Synapse_Program (Env : Environment) return String;
 
-   --  A JSON string literal, written here and not by a serializer: the
-   --  escaping is what has to be right.
-   function Json_String (Text : String) return String;
+   --  A JSON string literal.
+   function Json_String (Text : String) return String renames
+     Synapse.Adapters.Hook_Payloads.Json_String;
 
 private
 
+   package Dialect_Holders is new Ada.Containers.Indefinite_Holders
+     (Synapse.Ports.Hook_Dialect.Dialect'Class,
+      Synapse.Ports.Hook_Dialect."=");
+
    type Payload is record
-      Present : Boolean := False;
-      Root    : Synapse.Core.JSON.Value;
+      Text    : Unbounded_String;
+      Said    : Hook_Event;
+      Dialect : Dialect_Holders.Holder;
    end record;
 
 end Synapse.Hooks.Common;

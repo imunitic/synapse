@@ -9,12 +9,13 @@ mod support;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use support::environment;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+use support::{environment, session_answer};
 use synapse_desktop_host::environment::spell_variables;
-use synapse_desktop_host::inject::{
-    is_installed, plan_harness_tab, plan_session, plan_shell, render_hooks, shell_word, InjectDeps,
-};
-use synapse_desktop_host::messages::Harness;
+use synapse_desktop_host::harness::Synapse;
+use synapse_desktop_host::inject::{plan_harness_tab, plan_session, plan_shell, InjectDeps};
+use synapse_desktop_host::messages::{CliResult, Harness};
 use synapse_desktop_host::status::{find_content_root, find_executable, with_content_root};
 use synapse_desktop_host::wrap::{Tracking, WrapPlan};
 use tempfile::{tempdir, TempDir};
@@ -24,40 +25,48 @@ fn put(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-const HOOKS: &str = r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"synapse-hook session-start"}]},{"hooks":[{"type":"command","command":"echo not-ours"}]}]}}"#;
-
-/// A package like the `synapse` one: skills and a file for each harness, with a command and a Codex
-/// skill that no session is given.
+/// A package like the `synapse` one, as far as finding it goes.
 fn make_package(root: &Path) {
-    put(
-        &root.join("skills/query/SKILL.md"),
-        "---\nname: query\n---\n",
-    );
-    put(
-        &root.join("skills/vault/SKILL.md"),
-        "---\nname: vault\n---\n",
-    );
-    put(&root.join("commands/note.md"), "note command\n");
-    put(&root.join("harness/claude/hooks.json"), HOOKS);
-    put(&root.join("harness/codex/hooks.json"), HOOKS);
-    put(
-        &root.join("harness/codex/skills/codex-only/SKILL.md"),
-        "codex skill\n",
-    );
-    put(
-        &root.join("harness/opencode/plugin/synapse.js"),
-        "const bin = \"__SYNAPSE_HOOK_BIN__\"\n",
-    );
+    fs::create_dir_all(root.join("skills")).unwrap();
+    fs::create_dir_all(root.join("harness")).unwrap();
 }
 
+type Installed = Arc<Mutex<Vec<Harness>>>;
+
 struct World {
-    /// Holds the temporary folder until the test ends.
     _dir: TempDir,
     base: PathBuf,
     pkg: PathBuf,
     hook: PathBuf,
     home: PathBuf,
     data: PathBuf,
+    /// The harnesses the stand-in for `synapse` says have it installed.
+    installed: Installed,
+}
+
+/// What the stand-in for `synapse` answers for a session of the harness.
+fn session(args: &[&str], installed: &[Harness], pkg: &str) -> CliResult {
+    let harness: Harness = serde_json::from_value(args[2].into()).unwrap();
+    let command = args[2].to_lowercase();
+    if installed.contains(&harness) {
+        return session_answer(&command, &[], &BTreeMap::new(), false, "");
+    }
+    let folder = Path::new(args[4]).join(&command);
+    let added = match harness {
+        Harness::Claude => vec!["--add-dir".to_string(), s(&folder.join("overlay"))],
+        _ => vec![],
+    };
+    let env = match harness {
+        Harness::Codex => BTreeMap::from([("CODEX_HOME".to_string(), s(&folder))]),
+        _ => BTreeMap::from([("SYNAPSE_CONTENT_ROOT".to_string(), pkg.to_string())]),
+    };
+    session_answer(
+        &command,
+        &added,
+        &env,
+        true,
+        &format!("A note of {}.", args[2]),
+    )
 }
 
 impl World {
@@ -80,6 +89,7 @@ impl World {
             hook,
             home,
             data,
+            installed: Arc::default(),
         }
     }
 
@@ -96,8 +106,17 @@ impl World {
         InjectDeps {
             environment: environment(&self.home, &refs),
             data_dir: self.data.clone(),
-            bundled_roots: vec![],
+            synapse: self.synapse(),
         }
+    }
+
+    fn synapse(&self) -> Synapse {
+        let (installed, pkg) = (self.installed.clone(), s(&self.pkg));
+        Synapse::new(move |args| Ok(session(args, &installed.lock().unwrap(), &pkg)))
+    }
+
+    fn install(&self, harness: Harness) {
+        self.installed.lock().unwrap().push(harness);
     }
 
     fn bin(&self) -> String {
@@ -113,11 +132,6 @@ fn names(dir: &Path) -> Vec<String> {
         .collect();
     found.sort();
     found
-}
-
-/// A path as the host writes it into a command: with forward slashes on every platform.
-fn forward(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }
 
 fn s(path: &Path) -> String {
@@ -187,82 +201,100 @@ fn a_program_is_found_on_path_and_nothing_when_it_is_not_there() {
     );
 }
 
+// ---------------------------------------------------------------------------------------------
+// A session
+// ---------------------------------------------------------------------------------------------
+
 #[test]
-fn where_the_hook_is_goes_in_front_of_the_commands_that_name_it() {
+fn a_session_is_what_synapse_sets_up_in_the_data_directory() {
     let w = World::new();
-    let rendered = render_hooks(&w.pkg.join("harness/claude/hooks.json"), &s(&w.hook)).unwrap();
-    let text = rendered.to_string();
-    assert!(text.contains(&format!("{} session-start", forward(&w.hook))));
-    assert!(text.contains("echo not-ours"));
+    let args = vec!["--one".to_string(), "a b".to_string()];
+    let env = BTreeMap::from([("CODEX_HOME".to_string(), "/data/codex".to_string())]);
+    let note = "Codex asks you to trust the hooks the first time.";
+    let answer = session_answer("codex", &args, &env, true, note);
+    let asked = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+    let kept = asked.clone();
+    let mut deps = w.deps(&w.bin(), &[]);
+    deps.synapse = Synapse::new(move |args| {
+        kept.lock()
+            .unwrap()
+            .push(args.iter().map(|a| a.to_string()).collect());
+        Ok(answer.clone())
+    });
+    let plan = plan_session(Harness::Codex, &deps).unwrap();
+    assert_eq!(
+        (plan.command.as_str(), plan.loaded, plan.note.as_str()),
+        ("codex", true, note)
+    );
+    assert_eq!((plan.args, plan.env), (args, env));
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [[
+            "harness",
+            "session",
+            "Codex",
+            "--dir",
+            &s(&w.data),
+            "--json"
+        ]]
+    );
 }
 
 #[test]
-fn a_hook_path_with_a_blank_is_quoted_as_one_word_and_other_paths_are_left_as_they_are() {
+fn a_synapse_that_cannot_set_a_session_up_is_said_and_the_harness_is_started_as_it_is() {
     let w = World::new();
-    let spaced = w.pkg.join("Synapse Desktop.app/synapse-hook");
-    let rendered = render_hooks(&w.pkg.join("harness/claude/hooks.json"), &s(&spaced)).unwrap();
-    let escaped =
-        serde_json::to_string(&format!("\"{}\" session-start", forward(&spaced))).unwrap();
-    assert!(rendered
-        .to_string()
-        .contains(&escaped[1..escaped.len() - 1]));
-    assert_eq!(
-        shell_word("/usr/local/bin/synapse-hook"),
-        "/usr/local/bin/synapse-hook"
-    );
-    // A short Windows name has a `~` in it, which a shell reads only at the start.
-    assert_eq!(
-        shell_word("C:/Users/RUNNER~1/AppData/synapse-hook.exe"),
-        "C:/Users/RUNNER~1/AppData/synapse-hook.exe"
-    );
-    assert_eq!(
-        shell_word("C:/Program Files/Synapse/synapse-hook.exe"),
-        "\"C:/Program Files/Synapse/synapse-hook.exe\""
-    );
-    assert_eq!(shell_word("/a/it\"s $HOME/h"), "\"/a/it\\\"s \\$HOME/h\"");
-}
-
-#[test]
-fn synapse_is_known_by_its_hook_in_the_file_that_configure_writes_and_by_the_plugin() {
-    let w = World::new();
-    for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
-        assert!(!is_installed(harness, &w.home));
+    let ended = |code: i32, stdout: &str, stderr: &str| {
+        Ok(CliResult {
+            code,
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        })
+    };
+    let answers = [
+        (
+            Err("synapse could not be run: not found".to_string()),
+            "synapse could not be run: not found",
+        ),
+        (
+            ended(1, "", "synapse-harness: no home\nusage: ...\n"),
+            "synapse-harness: no home",
+        ),
+        (ended(2, "", ""), "it ended with 2"),
+        (
+            ended(0, r#"{"format":"other"}"#, ""),
+            "its answer is not synapse-harness-session/v1",
+        ),
+    ];
+    for (answer, why) in answers {
+        let mut deps = w.deps(&w.bin(), &[]);
+        deps.synapse = Synapse::new(move |_| answer.clone());
+        let plan = plan_session(Harness::Opencode, &deps).unwrap();
+        assert_eq!(plan.command, "opencode");
+        assert!(!plan.loaded && plan.args.is_empty() && plan.env.is_empty());
+        assert_eq!(
+            plan.note,
+            format!("Synapse could not set OpenCode up, so this is OpenCode as it is: {why}")
+        );
     }
-    put(
-        &w.home.join(".claude/settings.json"),
-        r#"{"hooks":{"x":"/bin/synapse-hook start"}}"#,
-    );
-    put(&w.home.join(".codex/hooks.json"), r#"{"hooks":{}}"#);
-    put(&w.home.join(".config/opencode/plugin/synapse.js"), "");
-    assert!(is_installed(Harness::Claude, &w.home));
-    assert!(!is_installed(Harness::Codex, &w.home));
-    assert!(is_installed(Harness::Opencode, &w.home));
-}
-
-#[test]
-fn a_harness_that_has_synapse_installed_is_started_as_it_is_and_nothing_is_made() {
-    let w = World::new();
-    put(
-        &w.home.join(".claude/settings.json"),
-        r#"{"hooks":{"x":"synapse-hook start"}}"#,
-    );
-    let plan = plan_session(Harness::Claude, &w.deps(&w.bin(), &[])).unwrap();
-    assert_eq!((plan.command.as_str(), plan.loaded), ("claude", false));
-    assert!(plan.args.is_empty() && plan.env.is_empty());
-    assert_eq!(plan.note, "");
     assert!(!w.data.exists());
 }
 
+#[cfg(unix)]
 #[test]
-fn the_content_not_being_found_is_said_and_the_harness_is_started_as_it_is() {
+fn the_synapse_on_path_is_run_with_the_home_given_to_it() {
     let w = World::new();
-    let mut deps = w.deps(&w.bin(), &[]);
-    deps.environment.env.remove("SYNAPSE_CONTENT_ROOT");
-    let plan = plan_session(Harness::Codex, &deps).unwrap();
-    assert!(!plan.loaded);
-    assert!(plan
-        .note
-        .contains("The Synapse content was not found, so this is Codex as it is."));
+    support::executable(
+        &w.base.join("bin/synapse"),
+        "#!/bin/sh\nprintf '%s|%s' \"$*\" \"$HOME\"\n",
+    );
+    let env = BTreeMap::from([("PATH".to_string(), w.bin())]);
+    let said = Synapse::system(env, w.home.clone())
+        .run(&["harness", "list"])
+        .unwrap();
+    assert_eq!(said.code, 0);
+    assert_eq!(said.stdout, format!("harness list|{}", s(&w.home)));
+    let nowhere = Synapse::system(BTreeMap::from([("PATH".to_string(), s(&w.pkg))]), w.home);
+    assert!(nowhere.run(&[]).unwrap_err().contains("could not be run"));
 }
 
 #[test]
@@ -276,173 +308,6 @@ fn the_variables_the_host_reads_are_spelled_one_way_however_windows_spells_them(
     let names: Vec<&str> = env.keys().map(String::as_str).collect();
     assert_eq!(names, ["COMSPEC", "Other", "PATH"]);
     assert_eq!(env["PATH"], "a");
-}
-
-// ---------------------------------------------------------------------------------------------
-// Claude Code, Codex, OpenCode
-// ---------------------------------------------------------------------------------------------
-
-#[test]
-fn claude_gets_skills_as_an_added_folder_and_hooks_as_a_settings_file() {
-    let w = World::new();
-    let plan = plan_session(Harness::Claude, &w.deps(&w.bin(), &[])).unwrap();
-    let overlay = w.data.join("claude").join("overlay");
-    let settings = w.data.join("claude").join("settings.json");
-    assert_eq!(plan.command, "claude");
-    assert_eq!(
-        plan.args,
-        ["--add-dir", &s(&overlay), "--settings", &s(&settings)]
-    );
-    assert!(plan.loaded);
-    assert_eq!(
-        plan.env,
-        BTreeMap::from([("SYNAPSE_CONTENT_ROOT".to_string(), s(&w.pkg))])
-    );
-    assert_eq!(names(&overlay.join(".claude/skills")), ["query", "vault"]);
-    assert_eq!(names(&overlay.join(".claude")), ["skills"]);
-    let written: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
-    assert_eq!(written["env"]["SYNAPSE_CONTENT_ROOT"], s(&w.pkg));
-    assert!(written["hooks"]
-        .to_string()
-        .contains(&format!("{} session-start", forward(&w.hook))));
-}
-
-#[test]
-fn a_skill_that_has_gone_leaves_nothing_behind_and_no_hook_program_loads_no_hooks_and_says_so() {
-    let w = World::new();
-    plan_session(Harness::Claude, &w.deps(&w.bin(), &[])).unwrap();
-    fs::remove_dir_all(w.pkg.join("skills/vault")).unwrap();
-    plan_session(Harness::Claude, &w.deps(&w.bin(), &[])).unwrap();
-    assert_eq!(
-        names(&w.data.join("claude/overlay/.claude/skills")),
-        ["query"]
-    );
-
-    let plan = plan_session(Harness::Claude, &w.deps("", &[])).unwrap();
-    assert!(plan.loaded);
-    assert!(plan.note.contains("hooks are not loaded"));
-    let written: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(w.data.join("claude/settings.json")).unwrap())
-            .unwrap();
-    assert!(written.get("hooks").is_none());
-}
-
-fn trusted(home: &Path) -> String {
-    format!(
-        "[hooks.state.\"{}:session_start:0:0\"]\ntrusted_hash = \"sha256:abc\"\n",
-        home.join("hooks.json").display()
-    )
-}
-
-#[cfg(unix)]
-#[test]
-fn codex_gets_a_home_of_its_own_with_the_login_linked_the_settings_copied_and_skills_and_hooks_added(
-) {
-    let w = World::new();
-    put(&w.home.join(".codex/auth.json"), r#"{"token":"x"}"#);
-    put(&w.home.join(".codex/config.toml"), "model = \"m\"\n");
-    let plan = plan_session(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
-    let home = w.data.join("codex");
-    assert!(plan.args.is_empty());
-    assert_eq!(
-        plan.env,
-        BTreeMap::from([
-            ("CODEX_HOME".to_string(), s(&home)),
-            ("SYNAPSE_CONTENT_ROOT".to_string(), s(&w.pkg)),
-        ])
-    );
-    assert_eq!(
-        fs::read_link(home.join("auth.json")).unwrap(),
-        w.home.join(".codex/auth.json")
-    );
-    assert_eq!(
-        fs::read_to_string(home.join("config.toml")).unwrap(),
-        "model = \"m\"\n"
-    );
-    assert_eq!(names(&home.join("skills")), ["query", "vault"]);
-    assert!(fs::read_to_string(home.join("hooks.json"))
-        .unwrap()
-        .contains(&format!("{} session-start", forward(&w.hook))));
-    // The user's own home is not touched.
-    assert_eq!(names(&w.home.join(".codex")), ["auth.json", "config.toml"]);
-    assert!(plan.note.contains("trust the hooks"));
-}
-
-#[test]
-fn codex_keeps_the_trust_given_to_its_hooks_when_it_is_started_again_and_the_settings_follow_the_user(
-) {
-    let w = World::new();
-    put(&w.home.join(".codex/config.toml"), "model = \"m\"\n");
-    plan_session(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
-    let home = w.data.join("codex");
-    let config = fs::read_to_string(home.join("config.toml")).unwrap();
-    fs::write(
-        home.join("config.toml"),
-        format!("{config}\n{}", trusted(&home)),
-    )
-    .unwrap();
-    put(&w.home.join(".codex/config.toml"), "model = \"changed\"\n");
-
-    plan_session(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
-    let again = fs::read_to_string(home.join("config.toml")).unwrap();
-    assert!(again.contains("model = \"changed\""));
-    assert_eq!(again.matches(&trusted(&home)).count(), 1);
-    plan_session(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
-    assert_eq!(
-        fs::read_to_string(home.join("config.toml"))
-            .unwrap()
-            .matches(&trusted(&home))
-            .count(),
-        1
-    );
-}
-
-#[test]
-fn codex_works_for_a_user_with_no_codex_yet() {
-    let w = World::new();
-    let plan = plan_session(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
-    assert!(plan.loaded);
-    assert!(!w.data.join("codex/auth.json").exists());
-}
-
-#[test]
-fn opencode_gets_a_configuration_folder_with_skills_and_the_plugin_that_has_the_hook_in_it() {
-    let w = World::new();
-    let plan = plan_session(Harness::Opencode, &w.deps(&w.bin(), &[])).unwrap();
-    let config = w.data.join("opencode");
-    assert_eq!(
-        plan.env,
-        BTreeMap::from([
-            ("OPENCODE_CONFIG_DIR".to_string(), s(&config)),
-            ("SYNAPSE_CONTENT_ROOT".to_string(), s(&w.pkg)),
-        ])
-    );
-    assert_eq!(names(&config.join("skill")), ["query", "vault"]);
-    assert_eq!(names(&config), ["plugin", "skill"]);
-    // The plugin is JavaScript, which takes forward slashes on every platform.
-    let literal = serde_json::to_string(&s(&w.hook).replace('\\', "/")).unwrap();
-    assert_eq!(
-        fs::read_to_string(config.join("plugin/synapse.js")).unwrap(),
-        format!("const bin = {literal}\n")
-    );
-}
-
-#[test]
-fn opencode_loses_the_command_folder_that_its_configuration_folder_has() {
-    let w = World::new();
-    let config = w.data.join("opencode");
-    put(&config.join("command/note.md"), "note command\n");
-    plan_session(Harness::Opencode, &w.deps(&w.bin(), &[])).unwrap();
-    assert_eq!(names(&config), ["plugin", "skill"]);
-}
-
-#[test]
-fn opencode_has_no_plugin_without_the_hook_program() {
-    let w = World::new();
-    plan_session(Harness::Opencode, &w.deps(&w.bin(), &[])).unwrap();
-    plan_session(Harness::Opencode, &w.deps("", &[])).unwrap();
-    assert!(names(&w.data.join("opencode/plugin")).is_empty());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -504,10 +369,7 @@ mod wrappers {
     #[test]
     fn they_are_made_for_the_harnesses_and_put_first_on_the_path_of_a_login_shell() {
         let w = world();
-        put(
-            &w.home.join(".claude/settings.json"),
-            r#"{"hooks":{"x":"synapse-hook start"}}"#,
-        );
+        w.install(Harness::Claude);
         let plan = plan_shell(&w.deps(&w.bin(), &[("SHELL", "/bin/bash")])).unwrap();
         let shims = w.data.join("shims");
         assert_eq!(plan.plan.command, "/bin/bash");
@@ -562,13 +424,37 @@ mod wrappers {
     fn nothing_is_loaded_when_every_harness_has_synapse_installed_but_every_conversation_is_still_followed(
     ) {
         let w = world();
-        put(&w.home.join(".claude/settings.json"), "synapse-hook");
-        put(&w.home.join(".codex/hooks.json"), "synapse-hook");
-        put(&w.home.join(".config/opencode/plugin/synapse.js"), "");
+        for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
+            w.install(harness);
+        }
         let plan = plan_shell(&w.deps(&w.bin(), &[])).unwrap();
         assert!(!plan.plan.loaded && plan.wrapped.is_empty());
         assert_eq!(names(&w.data.join("shims")), FILES);
         assert_eq!(plan.plan.note, "");
+    }
+
+    #[test]
+    fn the_sessions_of_all_the_harnesses_are_asked_for_at_once() {
+        let w = world();
+        let gate = Arc::new((Mutex::new(0), Condvar::new()));
+        let (synapse, pkg) = (w.synapse(), s(&w.pkg));
+        let mut deps = w.deps(&w.bin(), &[]);
+        deps.synapse = Synapse::new(move |args| {
+            let (asked, all) = &*gate;
+            let mut count = asked.lock().unwrap();
+            *count += 1;
+            all.notify_all();
+            // Not answered before all are asked for, which one after the other would never be.
+            let (_count, waited) = all
+                .wait_timeout_while(count, Duration::from_secs(5), |n| *n < 3)
+                .unwrap();
+            if waited.timed_out() {
+                return Err(format!("{pkg} was asked one harness at a time"));
+            }
+            synapse.run(args)
+        });
+        let plan = plan_shell(&deps).unwrap();
+        assert_eq!(plan.wrapped, ["claude", "codex", "opencode"]);
     }
 
     #[test]
@@ -649,7 +535,7 @@ mod wrappers {
     fn a_harness_tab_with_synapse_installed_has_the_wrapper_too_and_without_the_program_only_the_mark(
     ) {
         let w = world();
-        put(&w.home.join(".codex/hooks.json"), "synapse-hook");
+        w.install(Harness::Codex);
         let plan = plan_harness_tab(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
         assert!(!plan.loaded);
         assert_eq!(
@@ -658,7 +544,7 @@ mod wrappers {
         );
 
         let w = World::new();
-        put(&w.home.join(".codex/hooks.json"), "synapse-hook");
+        w.install(Harness::Codex);
         let plan = plan_harness_tab(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
         assert_eq!(
             plan.env,

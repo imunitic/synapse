@@ -3,22 +3,25 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
-with GNAT.OS_Lib;
-
 with Synapse.Adapters.Conf_Files;
 with Synapse.Adapters.Git_Identity;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.Tree_Sitter.Preparation;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Graph_Support;
+with Synapse.Commands.Path_Programs;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Decimal_Image;
 with Synapse.Core.Doctor;
+with Synapse.Core.Harnesses;
 with Synapse.Core.Identity;
+with Synapse.Harness.Registry;
 with Synapse.Ports.Process_Runner;
 with Synapse.Ports.Variables;
 
 package body Synapse.Commands.Doctor is
+
+   package Harnesses renames Synapse.Core.Harnesses;
 
    use Ada.Strings.Unbounded;
 
@@ -49,8 +52,6 @@ package body Synapse.Commands.Doctor is
      LF & LF &
      "Looks for claude, codex, opencode and synapse-pipeline on PATH. The" &
      LF & "exit code is 1 when anything failed, in either format." & LF;
-
-   Largest_File : constant := 64 * 1_024 * 1_024;
 
    type Checks is record
       Items : Report.Check_Vectors.Vector;
@@ -85,18 +86,6 @@ package body Synapse.Commands.Doctor is
       end loop;
       return Text (First .. Last);
    end Trimmed;
-
-   --  A file's text, none after saying so when it is there and unreadable.
-   procedure Read
-     (Env   :     Environment; Path : String; Text : out Unbounded_String;
-      Found : out Boolean)
-   is
-   begin
-      Support.Read_File (Path, Largest_File, Text, Found);
-      if not Found and then Exists (Path) then
-         Complain (Env, Prog & ": could not read " & Path & LF);
-      end if;
-   end Read;
 
    ---------------------------------------------------------------------------
    --  git: every subcommand that starts it treats a failure as nothing found
@@ -431,78 +420,8 @@ package body Synapse.Commands.Doctor is
    end Grammar_Lock_Checks;
 
    ---------------------------------------------------------------------------
-   --  Whether the seven hooks are registered in `settings.json`, each once for
-   --  each event it answers: a hook wired twice fires twice, and the only
-   --  symptom is duplicated context nobody attributes to the settings.
-   ---------------------------------------------------------------------------
-
-   function Occurrences (Text, Needle : String) return Natural is
-      Found : Natural  := 0;
-      Pos   : Positive := Text'First;
-   begin
-      while Pos + Needle'Length - 1 <= Text'Last loop
-         if Text (Pos .. Pos + Needle'Length - 1) = Needle then
-            Found := Found + 1;
-            Pos   := Pos + Needle'Length;
-         else
-            Pos := Pos + 1;
-         end if;
-      end loop;
-      return Found;
-   end Occurrences;
-
-   Session_Start  : aliased constant String := "session-start";
-   Prompt_Context : aliased constant String := "prompt-context";
-   Before_Command : aliased constant String := "before-command";
-   After_Command  : aliased constant String := "after-command";
-   Staleness      : aliased constant String := "staleness";
-   Stop_Nudge     : aliased constant String := "stop-nudge";
-   Session_End    : aliased constant String := "session-end";
-
-   ---------------------------------------------------------------------------
    --  The programs: synapse-pipeline and the harnesses.
    ---------------------------------------------------------------------------
-
-   --  The program called Name on the PATH this command runs with, as the path
-   --  to it, or "" when there is none.
-   function Locate (Env : Environment; Name : String) return String is
-      Search : constant Ports.Variables.Maybe_Value := Env.Vars.Get ("PATH");
-      Exe    : constant String := GNAT.OS_Lib.Get_Executable_Suffix.all;
-      --  On Windows a program installed with npm is a .cmd script.
-      Suffixes : constant array (1 .. 3) of access constant String :=
-        [new String'(Exe), new String'(".cmd"), new String'(".bat")];
-      Count    : constant Positive :=
-        (if GNAT.OS_Lib.Directory_Separator = '\' then 3 else 1);
-   begin
-      if not Search.Found then
-         return "";
-      end if;
-      declare
-         Dirs  : constant String := To_String (Search.Value);
-         Start : Natural         := Dirs'First;
-      begin
-         for I in Dirs'First .. Dirs'Last + 1 loop
-            if I > Dirs'Last or else Dirs (I) = GNAT.OS_Lib.Path_Separator
-            then
-               if I > Start then
-                  for Which in 1 .. Count loop
-                     declare
-                        Candidate : constant String :=
-                          Dirs (Start .. I - 1) & "/" & Name
-                          & Suffixes (Which).all;
-                     begin
-                        if GNAT.OS_Lib.Is_Executable_File (Candidate) then
-                           return Candidate;
-                        end if;
-                     end;
-                  end loop;
-               end if;
-               Start := I + 1;
-            end if;
-         end loop;
-      end;
-      return "";
-   end Locate;
 
    --  Text without the escape sequences a program colours it with.
    function Plain (Text : String) return String is
@@ -576,41 +495,36 @@ package body Synapse.Commands.Doctor is
          return "";
    end Version_Of;
 
-   Harness_Names : constant array (1 .. 3) of access constant String :=
-     [new String'("claude"), new String'("codex"), new String'("opencode")];
-
-   --  Whether Synapse is installed in a harness: its hook is in the file the
-   --  harness reads, or for OpenCode its plugin is in its folder.
-   function Synapse_Installed
-     (Env : Environment; Harness : String) return Boolean
+   --  Says that a file a harness reads is there and could not be read.
+   procedure Complain_Unreadable (Env : Environment; Path : Unbounded_String)
    is
-      Home : constant Ports.Variables.Maybe_Value := Env.Vars.Get ("HOME");
+   begin
+      if Length (Path) > 0 then
+         Complain (Env, Prog & ": could not read " & To_String (Path) & LF);
+      end if;
+   end Complain_Unreadable;
+
+   --  Whether Synapse is installed in a harness.
+   function Synapse_Installed
+     (Env : Environment; Harness : Harnesses.Harness_Kind) return Boolean
+   is
+      Home       : constant Ports.Variables.Maybe_Value :=
+        Env.Vars.Get ("HOME");
+      Installed  : Boolean;
+      Unreadable : Unbounded_String;
    begin
       if not Home.Found then
          return False;
       end if;
-      declare
-         Base : constant String := To_String (Home.Value);
-         Text : Unbounded_String;
-         Have : Boolean;
-      begin
-         if Harness = "opencode" then
-            return Exists (Base & "/.config/opencode/plugin/synapse.js");
-         end if;
-         Read
-           (Env,
-            Base &
-            (if Harness = "claude" then "/.claude/settings.json"
-             else "/.codex/hooks.json"),
-            Text, Have);
-         return
-           Have and then Occurrences (To_String (Text), "synapse-hook") > 0;
-      end;
+      Synapse.Harness.Registry.Installer_For (Harness).Inspect
+        (To_String (Home.Value), Installed, Unreadable);
+      Complain_Unreadable (Env, Unreadable);
+      return Installed;
    end Synapse_Installed;
 
    --  synapse-pipeline, which runs pipelines.
    procedure Pipeline_Check (Env : Environment; Into : in out Checks) is
-      Path : constant String := Locate (Env, "synapse-pipeline");
+      Path : constant String := Path_Programs.Locate (Env, "synapse-pipeline");
    begin
       if Path = "" then
          Add
@@ -630,34 +544,30 @@ package body Synapse.Commands.Doctor is
 
    --  Which of the harnesses are installed, with their versions and whether
    --  Synapse is in them. A harness that is missing is only said so, unless
-   --  none is there, which is a failure. Claude_Found says whether Claude Code
-   --  is.
-   procedure Harness_Checks
-     (Env          :        Environment; Into : in out Checks;
-      Claude_Found : out    Boolean)
-   is
-      Path      : array (Harness_Names'Range) of Unbounded_String;
-      Version   : array (Harness_Names'Range) of Unbounded_String;
+   --  none is there, which is a failure.
+   procedure Harness_Checks (Env : Environment; Into : in out Checks) is
+      Path      : array (Harnesses.Harness_Kind) of Unbounded_String;
+      Version   : array (Harnesses.Harness_Kind) of Unbounded_String;
       Found_Any : Boolean := False;
       Wired_Any : Boolean := False;
-      First     : Natural := 0;
+      First     : Harnesses.Kind_Options.Option;
    begin
-      for I in Harness_Names'Range loop
+      for I in Harnesses.Harness_Kind loop
          Path (I) :=
-           To_Unbounded_String (Locate (Env, Harness_Names (I).all));
+           To_Unbounded_String
+             (Path_Programs.Locate (Env, Harnesses.Program_Of (I)));
          if Length (Path (I)) > 0 then
             Found_Any := True;
-            if First = 0 then
-               First := I;
+            if not First.Found then
+               First := Harnesses.Kind_Options.Of_Value (I);
             end if;
             Version (I) :=
               To_Unbounded_String (Version_Of (Env, To_String (Path (I))));
          end if;
       end loop;
-      Claude_Found := Length (Path (1)) > 0;
-      for I in Harness_Names'Range loop
+      for I in Harnesses.Harness_Kind loop
          declare
-            Name  : constant String := Harness_Names (I).all;
+            Name  : constant String := Harnesses.Program_Of (I);
             Shown : constant String :=
               (if Length (Version (I)) > 0 then To_String (Version (I))
                else "installed");
@@ -667,7 +577,7 @@ package body Synapse.Commands.Doctor is
                  (Into, Name,
                   (if Found_Any then Report.Ok else Report.Warn),
                   "not installed");
-            elsif Synapse_Installed (Env, Name) then
+            elsif Synapse_Installed (Env, I) then
                Wired_Any := True;
                Add
                  (Into, Name, Report.Ok, Shown & ", Synapse installed",
@@ -692,104 +602,27 @@ package body Synapse.Commands.Doctor is
          Add
            (Into, "hooks", Report.Fail,
             "Synapse is installed in none of the harnesses found -- run " &
-            "`synapse configure " & Harness_Names (First).all & "`");
+            "`synapse configure " & Harnesses.Program_Of (First.Value)
+            & "`");
       end if;
    end Harness_Checks;
 
-   Hook_Names : constant array (1 .. 7) of access constant String :=
-     [Session_Start'Access, Prompt_Context'Access, Before_Command'Access,
-     After_Command'Access, Staleness'Access, Stop_Nudge'Access,
-     Session_End'Access];
-
-   --  How often a hook may be registered: `after-command` answers a command
-   --  that worked and one that failed, which are two events.
-   function Most (Hook : String) return Positive is
-     (if Hook = After_Command then 2 else 1);
-
-   --  Whether a hook has to be told its harness, without which the brain
-   --  stays out of it.
-   function Names_Harness (Hook : String) return Boolean is
-     (Hook /= Staleness);
-
-   --  What Claude Code's settings.json says of Synapse's hooks, which is only
-   --  looked at when there is one. That Synapse is in the harness at all is
-   --  the harness's own line; this is for a setup that is half there.
+   --  What each harness says of a hook setup that is half there.
    procedure Hook_Checks (Env : Environment; Into : in out Checks) is
       Home : constant Ports.Variables.Maybe_Value := Env.Vars.Get ("HOME");
    begin
       if not Home.Found then
          return;
       end if;
-      declare
-         Path : constant String :=
-           To_String (Home.Value) & "/.claude/settings.json";
-         Text : Unbounded_String;
-         Have : Boolean;
-      begin
-         Read (Env, Path, Text, Have);
-         if not Have
-           or else Occurrences (To_String (Text), "synapse-hook") = 0
-         then
-            return;
-         end if;
+      for Harness in Harnesses.Harness_Kind loop
          declare
-            Whole      : constant String := To_String (Text);
-            Missing    : Natural         := 0;
-            Duplicated : Natural         := 0;
-            Unnamed    : Natural         := 0;
+            Unreadable : Unbounded_String;
          begin
-            for Which in Hook_Names'Range loop
-               declare
-                  Hook  : constant String  := Hook_Names (Which).all;
-                  Start : constant String  := "synapse-hook " & Hook;
-                  N     : constant Natural := Occurrences (Whole, Start);
-               begin
-                  if N = 0 then
-                     Missing := Missing + 1;
-                  end if;
-                  if N > Most (Hook) then
-                     Duplicated := Duplicated + 1;
-                  end if;
-                  if Names_Harness (Hook)
-                    and then Occurrences (Whole, Start & " --harness ") < N
-                  then
-                     Unnamed := Unnamed + 1;
-                  end if;
-               end;
-            end loop;
-            if Missing = 0 and then Duplicated = 0 then
-               Add (Into, "hooks", Report.Ok, "all seven registered");
-            elsif Duplicated /= 0 then
-               Add
-                 (Into, "hooks", Report.Fail,
-                  Image.Image (Duplicated) &
-                  " registered more often than needed -- each fires that " &
-                  "many times; fix ~/.claude/settings.json or re-run " &
-                  "`synapse-setup configure claude`");
-            else
-               Add
-                 (Into, "hooks", Report.Fail,
-                  Image.Image (Missing) &
-                  " of 7 not registered -- run `synapse-setup configure " &
-                  "claude`");
-            end if;
-            --  A wrapper still named would take precedence over the binary
-            --  for that hook, and keep working.
-            if Occurrences (Whole, "hooks/synapse-") > 0 then
-               Add
-                 (Into, "hook wiring", Report.Fail,
-                  "settings.json still names a hooks/*.sh wrapper -- fix " &
-                  "~/.claude/settings.json or re-run `synapse-setup " &
-                  "configure claude`");
-            elsif Unnamed > 0 then
-               Add
-                 (Into, "hook wiring", Report.Warn,
-                  Image.Image (Unnamed) &
-                  " registered without --harness, so the brain stays out " &
-                  "of them -- run `synapse configure claude` again");
-            end if;
+            Synapse.Harness.Registry.Installer_For (Harness).Check_Hooks
+              (To_String (Home.Value), Into.Items, Unreadable);
+            Complain_Unreadable (Env, Unreadable);
          end;
-      end;
+      end loop;
    end Hook_Checks;
 
    function Diagnose
@@ -799,12 +632,11 @@ package body Synapse.Commands.Doctor is
       Into                : Checks;
       Vault               : Unbounded_String;
       Have_Vault, Have_Id : Boolean;
-      Claude_Found        : Boolean;
       Resolved            : Core.Identity.Resolved;
    begin
       Dependencies (Env, Into);
       Pipeline_Check (Env, Into);
-      Harness_Checks (Env, Into, Claude_Found);
+      Harness_Checks (Env, Into);
       Vault_Checks (Env, Into, Vault, Have_Vault);
       Have_Id := False;
       if not Install then

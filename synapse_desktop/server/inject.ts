@@ -1,7 +1,6 @@
-// Starting a harness with the bundled Synapse loaded for that session only: its
-// skills and hooks come from directories of the app's own, which the harness is
-// pointed at, and nothing is written into the harness's own configuration. A
-// harness that has Synapse installed is used as it is.
+// Starting a harness with the bundled Synapse loaded for that session only, as
+// `synapse harness session` sets it up in the app's data directory, and starting a
+// shell in which the harnesses typed into it are started that way.
 
 import {
   copyFile,
@@ -20,6 +19,15 @@ import { randomUUID } from 'node:crypto'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { Harness } from '../shared/transport.ts'
 import { isDirectory } from './fs-checks.ts'
+import {
+  HARNESS_PARTS,
+  HARNESS_RUNS,
+  labelOf,
+  SessionNotSetUp,
+  setUpSession,
+  type RunSynapse,
+} from './harness/registry.ts'
+import type { Registration } from './transcripts.ts'
 
 // How a program is started for a terminal or a headless session.
 export interface SessionPlan {
@@ -39,26 +47,14 @@ export interface InjectDeps {
   home: string
   // Where the app keeps what it makes for a harness; one folder for each.
   dataDir: string
+  // Sets up a session of a harness.
+  synapse: RunSynapse
   // The platform the sessions are for; this one's when it is not given.
   platform?: NodeJS.Platform
 }
 
 function isWindows(deps: InjectDeps): boolean {
   return (deps.platform ?? process.platform) === 'win32'
-}
-
-const HOOK_NAME = 'synapse-hook'
-
-const COMMANDS: Record<Harness, string> = {
-  Claude: 'claude',
-  Codex: 'codex',
-  Opencode: 'opencode',
-}
-
-const LABELS: Record<Harness, string> = {
-  Claude: 'Claude Code',
-  Codex: 'Codex',
-  Opencode: 'OpenCode',
 }
 
 async function isFile(path: string): Promise<boolean> {
@@ -110,61 +106,6 @@ export async function findExecutable(name: string, pathVariable: string): Promis
   return null
 }
 
-// Whether the harness has Synapse installed: the hook in the file that
-// `synapse-setup configure` writes it to, or the OpenCode plugin it installs.
-export async function isInstalled(harness: Harness, home: string): Promise<boolean> {
-  const mentionsHook = async (file: string) =>
-    (await readFile(file, 'utf8').catch(() => '')).includes(HOOK_NAME)
-  switch (harness) {
-    case 'Claude':
-      return mentionsHook(join(home, '.claude', 'settings.json'))
-    case 'Codex':
-      return mentionsHook(join(home, '.codex', 'hooks.json'))
-    case 'Opencode':
-      return isFile(join(home, '.config', 'opencode', 'plugin', 'synapse.js'))
-  }
-}
-
-// A hooks template with the bare `synapse-hook` at the start of each command
-// replaced by where the program is.
-export async function renderHooks(
-  templatePath: string,
-  hookBinary: string,
-): Promise<{ hooks: Record<string, unknown> }> {
-  const template = JSON.parse(await readFile(templatePath, 'utf8')) as {
-    hooks: Record<string, { hooks: { command: string }[] }[]>
-  }
-  for (const groups of Object.values(template.hooks)) {
-    for (const group of groups) {
-      for (const hook of group.hooks) {
-        if (hook.command.startsWith(`${HOOK_NAME} `)) {
-          hook.command = shellWord(slashed(hookBinary)) + hook.command.slice(HOOK_NAME.length)
-        }
-      }
-    }
-  }
-  return template
-}
-
-// What a shell would split or read in a path: a space, a quote, an escape or any
-// of the characters it gives a meaning to. A `~` is only read at the start of a
-// word and a path is absolute, so a short Windows name such as `RUNNER~1` is not
-// quoted.
-const NEEDS_QUOTING = /[\s'"\\$`&;|<>()*?[\]{}!#^%]/
-
-// A path as the first word of a shell command: as it is when nothing in it needs
-// quoting, else in double quotes with `\`, `"`, `$` and the backtick escaped.
-export function shellWord(path: string): string {
-  if (!NEEDS_QUOTING.test(path)) return path
-  return `"${path.replace(/[\\"$`]/g, '\\$&')}"`
-}
-
-// `/` between the parts on Windows: the command runs through a shell that may
-// read `\` as an escape.
-function slashed(path: string): string {
-  return process.platform === 'win32' ? path.replaceAll('\\', '/') : path
-}
-
 // Empties a folder of the app's own, which must be inside its data directory.
 async function resetDir(dataDir: string, dir: string): Promise<void> {
   const inside = relative(dataDir, dir)
@@ -173,108 +114,6 @@ async function resetDir(dataDir: string, dir: string): Promise<void> {
   }
   await rm(dir, { recursive: true, force: true })
   await mkdir(dir, { recursive: true })
-}
-
-async function skillNames(root: string): Promise<string[]> {
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
-  return entries.filter((e) => e.isDirectory()).map((e) => e.name)
-}
-
-// Every skill of `from` as `<to>/<name>/SKILL.md`.
-async function copySkills(from: string, to: string): Promise<void> {
-  for (const name of await skillNames(from)) {
-    await mkdir(join(to, name), { recursive: true })
-    await copyFile(join(from, name, 'SKILL.md'), join(to, name, 'SKILL.md'))
-  }
-}
-
-async function claudeSession(
-  dir: string,
-  root: string,
-  hookBinary: string | null,
-  dataDir: string,
-) {
-  const overlay = join(dir, 'overlay')
-  await resetDir(dataDir, overlay)
-  await copySkills(join(root, 'skills'), join(overlay, '.claude', 'skills'))
-  const settings: Record<string, unknown> = { env: { SYNAPSE_CONTENT_ROOT: root } }
-  if (hookBinary !== null) {
-    settings.hooks = (
-      await renderHooks(join(root, 'harness', 'claude', 'hooks.json'), hookBinary)
-    ).hooks
-  }
-  const settingsFile = join(dir, 'settings.json')
-  await writeFile(settingsFile, JSON.stringify(settings, null, 2) + '\n')
-  return {
-    args: ['--add-dir', overlay, '--settings', settingsFile],
-    env: { SYNAPSE_CONTENT_ROOT: root },
-  }
-}
-
-// The trust a person gave this home's hooks, which the new config keeps.
-function trustBlocks(config: string, hooksFile: string): string {
-  const blocks = config.match(/^\[hooks\.state\."[^"\n]*"\]\n(?:(?!\[)[^\n]*\n?)*/gm) ?? []
-  return blocks.filter((block) => block.startsWith(`[hooks.state."${hooksFile}:`)).join('')
-}
-
-async function codexSession(
-  dir: string,
-  root: string,
-  hookBinary: string | null,
-  deps: InjectDeps,
-) {
-  await mkdir(dir, { recursive: true })
-  const real = join(deps.home, '.codex')
-  // The login of the user's own Codex.
-  const auth = join(dir, 'auth.json')
-  await rm(auth, { force: true })
-  // A link takes privileges on Windows, so it is a copy there.
-  const link = isWindows(deps) ? copyFile : symlink
-  if (await isFile(join(real, 'auth.json'))) await link(join(real, 'auth.json'), auth)
-
-  // The user's settings, with the trust given to this home's hooks as it was.
-  const hooksFile = join(dir, 'hooks.json')
-  const before = await readFile(join(dir, 'config.toml'), 'utf8').catch(() => '')
-  const users = await readFile(join(real, 'config.toml'), 'utf8').catch(() => '')
-  const kept = trustBlocks(before, hooksFile)
-  await writeFile(
-    join(dir, 'config.toml'),
-    users + (users.endsWith('\n') || users === '' ? '' : '\n') + (kept === '' ? '' : `\n${kept}`),
-  )
-
-  const skills = join(dir, 'skills')
-  await resetDir(deps.dataDir, skills)
-  await copySkills(join(root, 'skills'), skills)
-  if (hookBinary !== null) {
-    const hooks = await renderHooks(join(root, 'harness', 'codex', 'hooks.json'), hookBinary)
-    await writeFile(hooksFile, JSON.stringify(hooks, null, 2) + '\n')
-  } else {
-    await rm(hooksFile, { force: true })
-  }
-  return { args: [], env: { CODEX_HOME: dir, SYNAPSE_CONTENT_ROOT: root } }
-}
-
-async function opencodeSession(
-  dir: string,
-  root: string,
-  hookBinary: string | null,
-  dataDir: string,
-) {
-  for (const sub of ['skill', 'plugin']) await resetDir(dataDir, join(dir, sub))
-  // A command here would stand beside the skill of the same name.
-  await rm(join(dir, 'command'), { recursive: true, force: true })
-  await copySkills(join(root, 'skills'), join(dir, 'skill'))
-  if (hookBinary !== null) {
-    const template = await readFile(
-      join(root, 'harness', 'opencode', 'plugin', 'synapse.js'),
-      'utf8',
-    )
-    await writeFile(
-      join(dir, 'plugin', 'synapse.js'),
-      template.replace('"__SYNAPSE_HOOK_BIN__"', JSON.stringify(slashed(hookBinary))),
-    )
-  }
-  return { args: [], env: { OPENCODE_CONFIG_DIR: dir, SYNAPSE_CONTENT_ROOT: root } }
 }
 
 // Plans are made one at a time: each empties and writes again folders that the others write too.
@@ -292,46 +131,18 @@ export function planSession(harness: Harness, deps: InjectDeps): Promise<Session
 }
 
 async function makeSession(harness: Harness, deps: InjectDeps): Promise<SessionPlan> {
-  const command = COMMANDS[harness]
-  const label = LABELS[harness]
-  if (await isInstalled(harness, deps.home)) {
+  try {
+    return await setUpSession(deps.synapse, harness, deps.dataDir)
+  } catch (error) {
+    if (!(error instanceof SessionNotSetUp)) throw error
+    const label = labelOf(harness)
     return {
-      command,
+      command: HARNESS_RUNS[harness].registeredAs,
       args: [],
       env: {},
       loaded: false,
-      note: '',
+      note: `Synapse could not set ${label} up, so this is ${label} as it is: ${error.message}`,
     }
-  }
-  const root = await findContentRoot(deps.env)
-  if (root === null) {
-    return {
-      command,
-      args: [],
-      env: {},
-      loaded: false,
-      note: `The Synapse content was not found, so this is ${label} as it is.`,
-    }
-  }
-  const hookBinary = await findExecutable(HOOK_NAME, deps.env.PATH ?? '')
-  const dir = join(deps.dataDir, harness.toLowerCase())
-  await mkdir(dir, { recursive: true })
-  const made =
-    harness === 'Claude'
-      ? await claudeSession(dir, root, hookBinary, deps.dataDir)
-      : harness === 'Codex'
-        ? await codexSession(dir, root, hookBinary, deps)
-        : await opencodeSession(dir, root, hookBinary, deps.dataDir)
-  const hooks = hookBinary === null ? ` Its hooks are not loaded: ${HOOK_NAME} was not found.` : ''
-  const trust =
-    harness === 'Codex' && hookBinary !== null
-      ? ' Codex asks you to trust the hooks the first time.'
-      : ''
-  return {
-    command,
-    ...made,
-    loaded: true,
-    note: `${hooks}${trust}`.trim(),
   }
 }
 
@@ -343,7 +154,7 @@ const WRAP_NAME = 'synapse-wrap'
 interface WrapPlan {
   env: Record<string, string>
   args: string[]
-  tracking: 'claude' | 'codex' | 'opencode' | null
+  tracking: Registration['harness'] | null
 }
 
 // The command whose calls the app takes over for an agent, and the plan of its wrapper, which adds
@@ -515,15 +326,17 @@ async function makeShell(deps: InjectDeps): Promise<ShellPlan> {
     return plain(`Your shell. The harnesses are not wrapped in it: ${WRAP_NAME} was not found.`)
   }
 
-  const wrapped: { name: string; plan: SessionPlan; tracking: WrapPlan['tracking'] }[] = []
-  for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
-    const plan = await makeSession(harness, deps)
-    // Every harness is wrapped to follow its conversation, whether or not Synapse is loaded
-    // into it.
-    const tracking: WrapPlan['tracking'] =
-      harness === 'Claude' ? 'claude' : harness === 'Codex' ? 'codex' : 'opencode'
-    wrapped.push({ name: plan.command, plan, tracking })
-  }
+  // At once, so that a shell starts in the time of one: each writes a folder of its own.
+  const wrapped: { name: string; plan: SessionPlan; tracking: WrapPlan['tracking'] }[] =
+    await Promise.all(
+      HARNESS_PARTS.map(async ({ harness }) => {
+        const plan = await makeSession(harness, deps)
+        // Every harness is wrapped to follow its conversation, whether or not Synapse is loaded
+        // into it.
+        const tracking = HARNESS_RUNS[harness].registeredAs
+        return { name: plan.command, plan, tracking }
+      }),
+    )
   if (wrapped.length === 0) return plain('')
 
   const shims = join(deps.dataDir, 'shims')

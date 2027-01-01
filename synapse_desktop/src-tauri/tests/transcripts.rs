@@ -11,10 +11,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use synapse_desktop_host::harness::opencode::tracking::changed_messages;
 use synapse_desktop_host::time::millis;
 use synapse_desktop_host::transcripts::{
-    changed_messages, watch_transcripts, FileWatcher, RegisteredHarness, Registration, Source,
-    SourceHarness, TranscriptEvents, TranscriptWatcher, WatchOptions,
+    watch_transcripts, FileWatcher, RegisteredHarness, Registration, Source, SourceHarness,
+    TranscriptEvents, TranscriptWatcher, WatchOptions,
 };
 use tempfile::{tempdir, TempDir};
 
@@ -678,7 +679,7 @@ async fn a_stopped_watcher_looks_no_more() {
 #[tokio::test]
 async fn an_opencode_session_is_exported_with_the_path_of_the_environment_it_is_given() {
     use synapse_desktop_host::environment::Environment;
-    use synapse_desktop_host::transcripts::export_opencode_session;
+    use synapse_desktop_host::harness::opencode::tracking::export_opencode_session;
 
     // The program is on that PATH and not on the one of this process, as with an app opened from the
     // Dock that was given the PATH of the login shell.

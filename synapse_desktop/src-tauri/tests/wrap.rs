@@ -828,7 +828,7 @@ mod unix {
                 ],
             ),
             data_dir: data.clone(),
-            bundled_roots: vec![],
+            synapse: super::support::no_synapse_installed(),
         };
         plan_shell(&deps).unwrap();
 

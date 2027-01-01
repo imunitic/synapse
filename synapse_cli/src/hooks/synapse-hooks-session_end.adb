@@ -5,9 +5,9 @@ package body Synapse.Hooks.Session_End is
 
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
-      Payload : constant Common.Payload := Common.Read (Env);
+      Payload : constant Common.Payload := Common.Read (Env, Harness);
       Session : constant Brain_Support.Maybe_Session :=
-        Brain_Support.Session_Of (Env, Payload, Harness);
+        Brain_Support.Session_Of (Env, Common.Event (Payload), Harness);
    begin
       if Session.Found then
          Brain_Support.Start_Nap (Env);

@@ -1557,7 +1557,10 @@ package body Synapse.Commands.Brain.Tests is
       Program : Unbounded_String;
       Asked   : Unbounded_String;
       Brain   : Unbounded_String;
-      Calls   : Natural := 0;
+
+      --  OPENCODE_CONFIG_CONTENT, as the program got it.
+      Settings : Unbounded_String;
+      Calls    : Natural := 0;
    end record;
 
    overriding
@@ -1572,6 +1575,8 @@ package body Synapse.Commands.Brain.Tests is
       R.Program := +Program;
       R.Asked := Opts.Stdin;
       R.Brain := +Ada.Environment_Variables.Value ("SYNAPSE_BRAIN", "");
+      R.Settings :=
+        +Ada.Environment_Variables.Value ("OPENCODE_CONFIG_CONTENT", "");
       R.Calls := R.Calls + 1;
       return
         (Output =>
@@ -1829,6 +1834,74 @@ package body Synapse.Commands.Brain.Tests is
          Remove (Dir);
          raise;
    end Sleep_Only_Reads_The_Vault;
+
+   procedure Only_Opencode_Gets_Its_Settings
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Name  : constant String := "OPENCODE_CONFIG_CONTENT";
+      Had   : constant Boolean := Ada.Environment_Variables.Exists (Name);
+      Value : constant String := Ada.Environment_Variables.Value (Name, "");
+
+      procedure Put_Back is
+      begin
+         if Had then
+            Ada.Environment_Variables.Set (Name, Value);
+         else
+            Ada.Environment_Variables.Clear (Name);
+         end if;
+         Restore;
+      end Put_Back;
+
+      procedure Check (Harness, Expected : String) is
+         Dir    : constant Scratch := Make;
+         F      : aliased Fixture;
+         Runner : aliased Fake_Harness;
+      begin
+         Set_Up (F, Dir);
+         F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+         Assert
+           (Store.Add
+              (Root (F),
+               [Entries.Item'
+                  (Kind    => Entries.Used,
+                   At_Time => +"2099-01-01T00:00:00Z",
+                   Target  => +"designs/wd/Gradle cache.md",
+                   others  => <>)]),
+            "a used note");
+         Ada.Environment_Variables.Clear (Name);
+         declare
+            Env     : constant Environment :=
+              (Console    => F.Console'Access,
+               Vars       => F.Vars'Access,
+               Runner     => Runner'Access,
+               Clock      => F.Clock'Access,
+               Extractors => F.Extractors'Access,
+               Argv0      => <>);
+            --  The fake answers as one harness does, so the others fail.
+            Ignored : constant Exit_Code :=
+              Run (Env, Args ("sleep", "--harness", Harness));
+         begin
+            Assert
+              (Runner.Calls > 0 and then Runner.Settings = Expected,
+               Harness & " got: " & To_String (Runner.Settings));
+         end;
+         Remove (Dir);
+      exception
+         when others =>
+            Remove (Dir);
+            raise;
+      end Check;
+   begin
+      Check ("claude", "");
+      Check ("codex", "");
+      Check ("opencode", "{""permission"":{""*"":""deny""}}");
+      Put_Back;
+   exception
+      when others =>
+         Put_Back;
+         raise;
+   end Only_Opencode_Gets_Its_Settings;
 
    procedure A_Stand_Run_Needs_Its_Switches (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -2559,6 +2632,9 @@ package body Synapse.Commands.Brain.Tests is
       Register_Routine
         (T, Sleep_Only_Reads_The_Vault'Access,
          "Sleep only reads the vault");
+      Register_Routine
+        (T, Only_Opencode_Gets_Its_Settings'Access,
+         "Only OpenCode's session gets its settings");
       Register_Routine
         (T, A_Stand_Run_Needs_Its_Switches'Access,
          "A stand run needs its switches");

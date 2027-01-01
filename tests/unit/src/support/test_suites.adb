@@ -1,5 +1,6 @@
 with Synapse.Adapters.Tree_Sitter.Tests;
 with Synapse.Core.Arith.Tests;
+with Synapse.Core.Harnesses.Tests;
 with Synapse.Core.Text_Buffers.Tests;
 with Test_Selection.Tests;
 with Synapse.Core.Regex_Lite.Tests;
@@ -134,6 +135,7 @@ with Synapse.Commands.Brain_Log.Tests;
 with Synapse.Commands.Personality.Tests;
 with Synapse.Commands.Config.Tests;
 with Synapse.Commands.Projects.Tests;
+with Synapse.Commands.Harness.Tests;
 with Synapse.Commands.Configure.Tests;
 with Synapse.Commands.Now.Tests;
 with Synapse.Commands.Namespace.Tests;
@@ -231,6 +233,32 @@ with Synapse.Pipeline.Attached_Sessions.Tests;
 with Synapse.Pipeline.System_Terminal.Tests;
 with Synapse.Pipeline.Process_Runners.Tests;
 with Synapse.Hooks.Dispatch.Tests;
+with Synapse.Harness.Registry.Tests;
+with Synapse.Harness.Claude.Dialects.Tests;
+with Synapse.Harness.Claude.Installers.Tests;
+with Synapse.Harness.Claude.Model_Calls.Tests;
+with Synapse.Harness.Claude.Transcripts.Tests;
+with Synapse.Harness.Codex.Dialects.Tests;
+with Synapse.Harness.Codex.Installers.Tests;
+with Synapse.Harness.Codex.Model_Calls.Tests;
+with Synapse.Harness.Codex.Transcripts.Tests;
+with Synapse.Harness.Opencode.Dialects.Tests;
+with Synapse.Harness.Opencode.Installers.Tests;
+with Synapse.Harness.Opencode.Model_Calls.Tests;
+with Synapse.Harness.Opencode.Transcripts.Tests;
+with Synapse.Harness.Claude.Efforts.Tests;
+with Synapse.Harness.Claude.Headless_Runners.Tests;
+with Synapse.Harness.Claude.Interactive_Runners.Tests;
+with Synapse.Harness.Codex.Efforts.Tests;
+with Synapse.Harness.Codex.Headless_Runners.Tests;
+with Synapse.Harness.Codex.Interactive_Runners.Tests;
+with Synapse.Harness.Opencode.Efforts.Tests;
+with Synapse.Harness.Opencode.Headless_Runners.Tests;
+with Synapse.Harness.Opencode.Interactive_Runners.Tests;
+with Synapse.Harness.Claude.Activity_Readers.Tests;
+with Synapse.Harness.Codex.Activity_Readers.Tests;
+with Synapse.Harness.Opencode.Activity_Readers.Tests;
+with Synapse.Harness.Opencode.Model_Lists.Tests;
 with Synapse.Hooks.Staleness.Tests;
 with Synapse.Hooks.Session_End.Tests;
 with Synapse.Hooks.Session_Start.Tests;
@@ -286,6 +314,8 @@ with Synapse.Core.Unicode.Tests;
 package body Test_Suites is
 
    Arith_Tests                    : aliased Synapse.Core.Arith.Tests.Test_Case;
+   Core_Harnesses_Tests           :
+     aliased Synapse.Core.Harnesses.Tests.Test_Case;
    Text_Buffers_Tests             : aliased
      Synapse.Core.Text_Buffers.Tests.Test_Case;
    Test_Selection_Tests : aliased Test_Selection.Tests.Test_Case;
@@ -389,6 +419,7 @@ package body Test_Suites is
    Conf_Tests                     : aliased Synapse.Core.Conf.Tests.Test_Case;
    Projects_Core_Tests            : aliased Synapse.Core.Projects.Tests.Test_Case;
    Projects_Command_Tests         : aliased Synapse.Commands.Projects.Tests.Test_Case;
+   Harness_Command_Tests : aliased Synapse.Commands.Harness.Tests.Test_Case;
    Disk_Link_Graph_Tests          :
      aliased Synapse.Adapters.Disk_Link_Graph.Tests.Test_Case;
    Disk_Renamer_Tests : aliased Synapse.Adapters.Disk_Renamer.Tests.Test_Case;
@@ -660,6 +691,58 @@ package body Test_Suites is
    Pipeline_System_Inspector_Tests :
      aliased Synapse.Pipeline.System_Inspector.Tests.Test_Case;
    Hooks_Dispatch_Tests : aliased Synapse.Hooks.Dispatch.Tests.Test_Case;
+   Harness_Registry_Tests : aliased
+     Synapse.Harness.Registry.Tests.Test_Case;
+   Harness_Claude_Dialects_Tests : aliased
+     Synapse.Harness.Claude.Dialects.Tests.Test_Case;
+   Harness_Claude_Installers_Tests : aliased
+     Synapse.Harness.Claude.Installers.Tests.Test_Case;
+   Harness_Claude_Model_Calls_Tests : aliased
+     Synapse.Harness.Claude.Model_Calls.Tests.Test_Case;
+   Harness_Claude_Transcripts_Tests : aliased
+     Synapse.Harness.Claude.Transcripts.Tests.Test_Case;
+   Harness_Codex_Dialects_Tests : aliased
+     Synapse.Harness.Codex.Dialects.Tests.Test_Case;
+   Harness_Codex_Installers_Tests : aliased
+     Synapse.Harness.Codex.Installers.Tests.Test_Case;
+   Harness_Codex_Model_Calls_Tests : aliased
+     Synapse.Harness.Codex.Model_Calls.Tests.Test_Case;
+   Harness_Codex_Transcripts_Tests : aliased
+     Synapse.Harness.Codex.Transcripts.Tests.Test_Case;
+   Harness_Opencode_Dialects_Tests : aliased
+     Synapse.Harness.Opencode.Dialects.Tests.Test_Case;
+   Harness_Opencode_Installers_Tests : aliased
+     Synapse.Harness.Opencode.Installers.Tests.Test_Case;
+   Harness_Opencode_Model_Calls_Tests : aliased
+     Synapse.Harness.Opencode.Model_Calls.Tests.Test_Case;
+   Harness_Opencode_Transcripts_Tests : aliased
+     Synapse.Harness.Opencode.Transcripts.Tests.Test_Case;
+   Harness_Claude_Efforts_Tests : aliased
+     Synapse.Harness.Claude.Efforts.Tests.Test_Case;
+   Harness_Claude_Headless_Runners_Tests : aliased
+     Synapse.Harness.Claude.Headless_Runners.Tests.Test_Case;
+   Harness_Claude_Interactive_Runners_Tests : aliased
+     Synapse.Harness.Claude.Interactive_Runners.Tests.Test_Case;
+   Harness_Codex_Efforts_Tests : aliased
+     Synapse.Harness.Codex.Efforts.Tests.Test_Case;
+   Harness_Codex_Headless_Runners_Tests : aliased
+     Synapse.Harness.Codex.Headless_Runners.Tests.Test_Case;
+   Harness_Codex_Interactive_Runners_Tests : aliased
+     Synapse.Harness.Codex.Interactive_Runners.Tests.Test_Case;
+   Harness_Opencode_Efforts_Tests : aliased
+     Synapse.Harness.Opencode.Efforts.Tests.Test_Case;
+   Harness_Opencode_Headless_Runners_Tests : aliased
+     Synapse.Harness.Opencode.Headless_Runners.Tests.Test_Case;
+   Harness_Opencode_Interactive_Runners_Tests : aliased
+     Synapse.Harness.Opencode.Interactive_Runners.Tests.Test_Case;
+   Harness_Claude_Activity_Readers_Tests : aliased
+     Synapse.Harness.Claude.Activity_Readers.Tests.Test_Case;
+   Harness_Codex_Activity_Readers_Tests : aliased
+     Synapse.Harness.Codex.Activity_Readers.Tests.Test_Case;
+   Harness_Opencode_Activity_Readers_Tests : aliased
+     Synapse.Harness.Opencode.Activity_Readers.Tests.Test_Case;
+   Harness_Opencode_Model_Lists_Tests : aliased
+     Synapse.Harness.Opencode.Model_Lists.Tests.Test_Case;
    Hooks_Staleness_Tests : aliased Synapse.Hooks.Staleness.Tests.Test_Case;
    Hooks_Session_End_Tests : aliased Synapse.Hooks.Session_End.Tests.Test_Case;
    Hooks_Session_Start_Tests : aliased Synapse.Hooks.Session_Start.Tests.Test_Case;
@@ -722,6 +805,7 @@ package body Test_Suites is
         new AUnit.Test_Suites.Test_Suite;
    begin
       Result.Add_Test (Arith_Tests'Access);
+      Result.Add_Test (Core_Harnesses_Tests'Access);
       Result.Add_Test (Text_Buffers_Tests'Access);
       Result.Add_Test (Test_Selection_Tests'Access);
       Result.Add_Test (UTF8_Tests'Access);
@@ -947,6 +1031,7 @@ package body Test_Suites is
       Result.Add_Test (Conf_Tests'Access);
       Result.Add_Test (Projects_Core_Tests'Access);
       Result.Add_Test (Projects_Command_Tests'Access);
+      Result.Add_Test (Harness_Command_Tests'Access);
       Result.Add_Test (Store_Resolve_Tests'Access);
       Result.Add_Test (Schema_Loader_Tests'Access);
       Result.Add_Test (View_Loader_Tests'Access);
@@ -1005,6 +1090,32 @@ package body Test_Suites is
       Result.Add_Test (Field_Rules_Tests'Access);
       Result.Add_Test (Object_Schema_Tests'Access);
       Result.Add_Test (Note_Operators_Tests'Access);
+      Result.Add_Test (Harness_Registry_Tests'Access);
+      Result.Add_Test (Harness_Claude_Dialects_Tests'Access);
+      Result.Add_Test (Harness_Claude_Installers_Tests'Access);
+      Result.Add_Test (Harness_Claude_Model_Calls_Tests'Access);
+      Result.Add_Test (Harness_Claude_Transcripts_Tests'Access);
+      Result.Add_Test (Harness_Codex_Dialects_Tests'Access);
+      Result.Add_Test (Harness_Codex_Installers_Tests'Access);
+      Result.Add_Test (Harness_Codex_Model_Calls_Tests'Access);
+      Result.Add_Test (Harness_Codex_Transcripts_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Dialects_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Installers_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Model_Calls_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Transcripts_Tests'Access);
+      Result.Add_Test (Harness_Claude_Efforts_Tests'Access);
+      Result.Add_Test (Harness_Claude_Headless_Runners_Tests'Access);
+      Result.Add_Test (Harness_Claude_Interactive_Runners_Tests'Access);
+      Result.Add_Test (Harness_Codex_Efforts_Tests'Access);
+      Result.Add_Test (Harness_Codex_Headless_Runners_Tests'Access);
+      Result.Add_Test (Harness_Codex_Interactive_Runners_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Efforts_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Headless_Runners_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Interactive_Runners_Tests'Access);
+      Result.Add_Test (Harness_Claude_Activity_Readers_Tests'Access);
+      Result.Add_Test (Harness_Codex_Activity_Readers_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Activity_Readers_Tests'Access);
+      Result.Add_Test (Harness_Opencode_Model_Lists_Tests'Access);
       return Result;
    end Suite;
 

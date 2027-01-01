@@ -2,6 +2,7 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
@@ -112,7 +113,7 @@ package body Synapse.Hooks.Staleness.Tests is
         (F,
          "{""session_id"": ""s1"", ""tool_input"": {""file_path"": " &
          Quote (Path (Dir, "repo/src/engine.ext")) & "}}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Agents.Unknown);
       Assert (F.Console.Out_Text = "", "quiet: " & F.Console.Out_Text);
       Assert
         (not Ada.Directories.Exists
@@ -149,7 +150,7 @@ package body Synapse.Hooks.Staleness.Tests is
         (F,
          "{""session_id"": ""s1"", ""tool_input"": {""file_path"": " &
          Quote (Path (Dir, "repo/src/doc.ext")) & "}}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Agents.Unknown);
       Assert
         (Has
            (F.Console.Out_Text,
@@ -203,7 +204,7 @@ package body Synapse.Hooks.Staleness.Tests is
         (F,
          "{""session_id"": ""s1"", ""tool_input"": {""file_path"": " &
          Quote (Path (Dir, "repo/src/doc.ext")) & "}}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Agents.Unknown);
       Assert (F.Console.Out_Text = "", "unchanged is quiet");
       Edit
         (Dir, "src/doc.ext",
@@ -213,7 +214,7 @@ package body Synapse.Hooks.Staleness.Tests is
         (F,
          "{""session_id"": ""s1"", ""tool_input"": {""file_path"": " &
          Quote (Path (Dir, "repo/src/doc.ext")) & "}}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Agents.Unknown);
       Assert
         (Has
            (F.Console.Out_Text,
@@ -274,7 +275,7 @@ package body Synapse.Hooks.Staleness.Tests is
         (F,
          "{""session_id"": ""s1"", ""tool_input"": {""file_path"": " &
          Quote (Path (Dir, "repo/src/doc.ext")) & "}}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Agents.Unknown);
       Assert
         (Has
            (F.Console.Out_Text,
@@ -288,7 +289,7 @@ package body Synapse.Hooks.Staleness.Tests is
         (F,
          "{""session_id"": ""s1"", ""tool_input"": {""file_path"": " &
          Quote (Path (Dir, "repo/src/doc.ext")) & "}}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Agents.Unknown);
       Assert
         (Has
            (F.Console.Out_Text,
@@ -300,7 +301,7 @@ package body Synapse.Hooks.Staleness.Tests is
         (F,
          "{""session_id"": ""s1"", ""tool_input"": {""file_path"": " &
          Quote (Path (Dir, "repo/src/doc.ext")) & "}}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Agents.Unknown);
       Assert (F.Console.Out_Text = "", "and neither when nothing changed");
       Remove (Dir);
    exception

@@ -1484,6 +1484,7 @@ async fn the_conventions_are_listed_added_and_taken_out_and_only_the_conventions
 async fn what_each_harness_has_installed_is_said_for_the_three() {
     let world = World::new();
     let mut host = world.host(&[("PATH", "")]).await;
+    *host.result.lock().unwrap() = support::list_answer(&[]);
     let answer = host.ask("integrations", json!({})).await.unwrap();
     let harnesses: Vec<&str> = answer["harnesses"]
         .as_array()
@@ -1493,6 +1494,13 @@ async fn what_each_harness_has_installed_is_said_for_the_three() {
         .collect();
     assert_eq!(harnesses, vec!["Claude", "Codex", "Opencode"]);
     assert_eq!(answer["bundled"]["hook"], Value::Null);
+    assert_eq!(
+        host.calls.lock().unwrap().last().unwrap().args,
+        ["harness", "list", "--json"]
+    );
+    host.result.lock().unwrap().code = 1;
+    let failed = host.ask("integrations", json!({})).await;
+    assert_eq!(code(failed.unwrap_err()), ErrorCode::Unavailable);
 }
 
 #[tokio::test]

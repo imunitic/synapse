@@ -13,15 +13,19 @@ use support::environment;
 use synapse_desktop_host::agents::{
     agent_command, created_path, edit_note, edit_prompt, failure_of, find_pipeline_skill,
     find_schema_reference, find_vault_skill, folder_sentence, generate_text, note_command,
-    note_path_problem, note_prompt, note_prompt_with, note_schema_from, note_tools,
-    opencode_permission, opencode_read_permission, paths_of, prompt_for, read_tools, reason_of,
-    reference_from, restore_note, schema_reference_text, session_prompt, stream_text, system_for,
-    text_of, touched_elsewhere, vault_dir_of, view_reference_from, Access, AgentChoice, AgentRun,
-    AgentRunner, GenerateRequest, NoteSchema, NoteSession, NoteSessionRun, SchemaReference, Seen,
+    note_path_problem, note_prompt, note_prompt_with, note_schema_from, paths_of, prompt_for,
+    reason_of, reference_from, restore_note, schema_reference_text, session_prompt, stream_text,
+    system_for, text_of, touched_elsewhere, vault_dir_of, view_reference_from, Access, AgentChoice,
+    AgentRun, AgentRunner, GenerateRequest, NoteSchema, NoteSession, NoteSessionRun,
+    SchemaReference, Seen,
 };
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::dispatch::{serve, Handlers, ServeOptions};
 use synapse_desktop_host::families::{agent_families, first_families, next_families, Context};
+use synapse_desktop_host::harness::claude::launch::{note_tools, read_tools};
+use synapse_desktop_host::harness::opencode::launch::{
+    opencode_permission, opencode_read_permission,
+};
 use synapse_desktop_host::inject::SessionPlan;
 use synapse_desktop_host::link::{link_pair, ClientLink};
 use synapse_desktop_host::messages::{

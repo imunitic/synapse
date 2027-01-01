@@ -3,14 +3,7 @@ package body Synapse.Pipeline.Harnesses is
    use Ada.Strings.Unbounded;
 
    function Find (Name : String) return Kind_Options.Option is
-   begin
-      for Kind in Harness_Kind loop
-         if Name = Name_Of (Kind) then
-            return Kind_Options.Of_Value (Kind);
-         end if;
-      end loop;
-      return Kind_Options.None;
-   end Find;
+     (Synapse.Core.Harnesses.Find_By_Name (Name));
 
    function Default
      (V : Synapse.Ports.Variables.Variables'Class)

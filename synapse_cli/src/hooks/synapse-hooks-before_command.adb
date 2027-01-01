@@ -48,7 +48,10 @@ package body Synapse.Hooks.Before_Command is
    --  irreversible and any fragment is, or when a due intention names it. All
    --  that holds it is in one reason, so that it runs when it is sent again.
    procedure Check
-     (Env : Environment; S : Brain_Support.Session; Command : String)
+     (Env     : Environment;
+      Payload : in out Common.Payload;
+      S       : Brain_Support.Session;
+      Command : String)
    is
       Opened : constant Synapse.Brain.Store.Opened := Brain_Support.Open (S);
       R      : constant Lookups.Request :=
@@ -102,6 +105,7 @@ package body Synapse.Hooks.Before_Command is
       end if;
       Common.Emit_Denial
         (Env,
+         Payload,
          Synapse.Brain.Agents.Stop_Heading & To_String (Lines) & LF
          & (if not Holds.Found then Do_It
             elsif Opened.Base.Pins.Contains (To_String (Holds.Value.Id))
@@ -111,15 +115,15 @@ package body Synapse.Hooks.Before_Command is
 
    procedure Run
      (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
-      Payload : constant Common.Payload := Common.Read (Env);
+      Payload : Common.Payload  := Common.Read (Env, Harness);
       Command : constant String :=
-        To_String (Common.Shell_Result (Payload).Command);
+        To_String (Common.Event (Payload).Command);
       Found   : constant Brain_Support.Maybe_Session :=
-        Brain_Support.Session_Of (Env, Payload, Harness);
+        Brain_Support.Session_Of (Env, Common.Event (Payload), Harness);
    begin
       if Found.Found and then Found.Value.Settings.Stop and then Command /= ""
       then
-         Check (Env, Found.Value, Command);
+         Check (Env, Payload, Found.Value, Command);
       end if;
    exception
       when others =>

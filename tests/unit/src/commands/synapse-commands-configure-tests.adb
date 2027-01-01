@@ -214,7 +214,7 @@ package body Synapse.Commands.Configure.Tests is
    is
       pragma Unreferenced (T);
       W       : constant World := Make_World;
-      Shipped : constant String := "../../packages/synapse/harness/";
+      Shipped : constant String := "../../harness/";
 
       function Group (Command : String) return String is
         ("{""hooks"":[{""type"":""command"",""command"":""" & Command
@@ -235,7 +235,7 @@ package body Synapse.Commands.Configure.Tests is
       begin
          Put
            (Content (W) & "/harness/" & Harness & "/hooks.json",
-            Read (Shipped & Harness & "/hooks.json"));
+            Read (Shipped & Harness & "/assets/hooks.json"));
          Put (Home (W) & File, Older);
          Assert (Configure (W, Harness) = 0, Harness & " is configured");
          return Read (Home (W) & File);

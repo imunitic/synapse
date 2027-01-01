@@ -10,9 +10,8 @@ import type {
 } from '../../shared/transport.ts'
 import { isDirectory } from '../fs-checks.ts'
 import type { Environment } from '../roots.ts'
-import { claudeHistory } from './claude.ts'
-import { codexHistory } from './codex.ts'
-import { opencodeHistory } from './opencode.ts'
+import type { HarnessParts } from '../harness/parts.ts'
+import { HARNESS_PARTS } from '../harness/registry.ts'
 import { MAX_SESSIONS, MAX_WORKSPACES } from './order.ts'
 
 // What one harness remembers of the folders and sessions it was used in.
@@ -27,9 +26,12 @@ export interface HarnessHistory {
   sessions(): Promise<PastSession[]>
 }
 
-// The history of every harness.
-export function histories(environment: Environment): HarnessHistory[] {
-  return [claudeHistory(environment), codexHistory(environment), opencodeHistory(environment)]
+// The history of every harness that has one.
+export function histories(
+  environment: Environment,
+  harnesses: readonly HarnessParts[] = HARNESS_PARTS,
+): HarnessHistory[] {
+  return harnesses.flatMap(({ history }) => (history ? [history(environment)] : []))
 }
 
 // A folder that is gone is not one to start in.

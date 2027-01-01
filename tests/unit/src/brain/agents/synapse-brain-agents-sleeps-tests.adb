@@ -24,6 +24,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
 
    use Ada.Strings.Unbounded;
    use AUnit.Assertions;
+   use type Harness_Kind;
    use Synapse.Test_Scratch;
    use type Entries.Entry_Kind;
 

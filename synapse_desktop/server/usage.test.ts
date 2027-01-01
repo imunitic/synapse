@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { UsageEvent, UsageReading } from '../shared/usage.ts'
-import { createUsage, type Usage } from './usage.ts'
+import { createUsage, runProgram, systemProviders, type Usage } from './usage.ts'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -150,5 +150,26 @@ describe('the usage of the harnesses', () => {
     usage.nudge()
     await sleep(30)
     expect(fake.reads).toBe(1)
+  })
+})
+
+describe('runProgram', () => {
+  it('keeps the brain out of the program', async () => {
+    const output = await runProgram(process.execPath, ['-p', 'process.env.SYNAPSE_BRAIN'], {
+      cwd: process.cwd(),
+      timeoutMs: 10_000,
+    })
+    expect(output.stdout.trim()).toBe('off')
+  })
+})
+
+describe('the providers of this machine', () => {
+  it('skip a harness that has no usage to read', async () => {
+    const reading = claudeOk(1)
+    const providers = systemProviders({ env: {}, home: '/nowhere' }, '/nowhere/config.json', [
+      { harness: 'Codex', label: 'Codex' },
+      { harness: 'Claude', label: 'Claude Code', usage: async () => reading },
+    ])
+    expect(await Promise.all(providers.map((provider) => provider()))).toEqual([reading])
   })
 })

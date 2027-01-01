@@ -1,31 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { SessionPlan } from './inject.ts'
 import {
   createdPath,
   failureOf,
   folderSentence,
   lineSplitter,
-  NOTE_TOOLS,
   noteCommand,
   notePrompt,
   noteSchemaFrom,
-  OPENCODE_PERMISSION,
-  OPENCODE_READ_PERMISSION,
   pathsOf,
-  READ_TOOLS,
   reasonOf,
   sessionPrompt,
-  streamText,
   vaultDirOf,
 } from './note-agent.ts'
-
-const plan: SessionPlan = {
-  command: 'claude',
-  args: ['--add-dir', '/overlay', '--settings', '/settings.json'],
-  env: {},
-  loaded: true,
-  note: '',
-}
 
 describe('the prompt for a note', () => {
   it('names the skill of the kind of note and holds the description', () => {
@@ -180,94 +166,6 @@ describe('the prompt a session is given', () => {
   })
 })
 
-describe('the headless session for a note', () => {
-  it('reads the prompt from standard input, refuses what is not allowed and loads Synapse', () => {
-    const command = noteCommand('Claude', plan, 'the prompt', ['/vault'])
-    expect(command.stdin).toBe('the prompt')
-    expect(command.args).toEqual(
-      expect.arrayContaining(['-p', '--permission-mode', 'dontAsk', '--no-session-persistence']),
-    )
-    expect(command.args.slice(-4)).toEqual([
-      '--add-dir',
-      '/overlay',
-      '--settings',
-      '/settings.json',
-    ])
-    // The tools are one argument, so that no flag can be taken into them.
-    const at = command.args.indexOf('--allowedTools')
-    expect(command.args[at + 1]).toBe(NOTE_TOOLS)
-  })
-
-  it('may also read the Synapse package folder when it is loaded for the session', () => {
-    const loaded: SessionPlan = { ...plan, env: { SYNAPSE_CONTENT_ROOT: '/pkg/synapse' } }
-    const command = noteCommand('Claude', loaded, 'p', [])
-    const at = command.args.indexOf('--allowedTools')
-    expect(command.args[at + 1]).toBe(`${NOTE_TOOLS},Read(/pkg/synapse/**)`)
-  })
-
-  it('allows the skills, the Synapse program and reading the lists the skills keep, and no shell', () => {
-    const tools = NOTE_TOOLS.split(',')
-    expect(tools).toContain('Skill')
-    expect(tools).toContain('Bash(synapse *)')
-    expect(tools).toContain('Read(~/.config/synapse/**)')
-    expect(tools.some((tool) => tool === 'Bash' || tool === 'Write')).toBe(false)
-  })
-
-  it('lets a session add to the tag vocabulary and to no other list, the projects list included, and edit the files of its own folder', () => {
-    const edits = NOTE_TOOLS.split(',').filter((tool) => tool.startsWith('Edit('))
-    expect(edits).toEqual([
-      'Edit(~/.config/synapse/synapse-tag-vocabulary.conf)',
-      'Edit(~/.claude/synapse-tag-vocabulary.conf)',
-      // Relative to the session's folder, which is empty and its own.
-      'Edit(./**)',
-    ])
-    expect(edits.some((edit) => edit.includes('projects'))).toBe(false)
-    // The only pattern that reaches files is the one inside the session's own folder.
-    expect(edits.filter((edit) => edit.includes('**'))).toEqual(['Edit(./**)'])
-  })
-
-  it('holds OpenCode to the same: only the tag vocabulary may be edited', () => {
-    const allowed = Object.entries(OPENCODE_PERMISSION.edit)
-      .filter(([, action]) => action === 'allow')
-      .map(([pattern]) => pattern)
-    expect(allowed).toEqual([
-      '~/.config/synapse/synapse-tag-vocabulary.conf',
-      '~/.claude/synapse-tag-vocabulary.conf',
-    ])
-  })
-
-  it('gives Codex the prompt on standard input, its sandbox and the folders it may write in', () => {
-    const codexPlan: SessionPlan = { ...plan, command: 'codex', args: [] }
-    const command = noteCommand('Codex', codexPlan, 'the prompt', ['/vault', '/cfg'])
-    expect(command.stdin).toBe('the prompt')
-    expect(command.args.slice(0, 3)).toEqual(['exec', '--ephemeral', '--skip-git-repo-check'])
-    expect(command.args).toEqual(expect.arrayContaining(['-s', 'workspace-write']))
-    // The sandbox never asks: a request would have nobody to answer it.
-    expect(command.args).toContain('approval_policy="never"')
-    const added = command.args.flatMap((arg, i) =>
-      arg === '--add-dir' ? [command.args[i + 1]] : [],
-    )
-    expect(added).toEqual(['/vault', '/cfg'])
-    expect(command.args.at(-1)).toBe('-')
-    expect(command.args).not.toContain('danger-full-access')
-  })
-
-  it('gives OpenCode the prompt as its message and holds it to the commands that are allowed', () => {
-    const opencodePlan: SessionPlan = { ...plan, command: 'opencode', args: [] }
-    const command = noteCommand('Opencode', opencodePlan, 'the prompt', ['/vault'])
-    expect(command.stdin).toBe('')
-    expect(command.args).toEqual(['run', '--standalone', '--auto', '--archived', 'the prompt'])
-    const given = JSON.parse(command.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
-      permission: typeof OPENCODE_PERMISSION
-    }
-    expect(given.permission.bash['*']).toBe('deny')
-    expect(given.permission.bash['synapse *']).toBe('allow')
-    expect(given.permission.bash['cat *']).toBe('allow')
-    expect(given.permission.edit['*']).toBe('deny')
-    expect(given.permission.webfetch).toBe('deny')
-  })
-})
-
 describe('the vault named by the settings', () => {
   it('is the value of SYNAPSE_VAULT_DIR, and nothing when there is none or the text is not JSON', () => {
     const listing = JSON.stringify({
@@ -344,210 +242,15 @@ describe('what the session left', () => {
   })
 })
 
-describe('a read session', () => {
-  it('a read session of Claude may only read and search the vault', () => {
-    const loaded: SessionPlan = { ...plan, env: { SYNAPSE_CONTENT_ROOT: '/pkg/synapse' } }
-    const command = noteCommand('Claude', loaded, 'p', [], undefined, undefined, false, 'read')
-    const at = command.args.indexOf('--allowedTools')
-    expect(command.args[at + 1]).toBe(READ_TOOLS)
-    expect(READ_TOOLS.split(',')).toEqual([
-      'Bash(synapse vault-search-text *)',
-      'Bash(synapse vault-list)',
-      'Bash(synapse vault-list *)',
-      'Bash(synapse vault-read *)',
-    ])
-    expect(command.args.join(' ')).not.toMatch(/Skill|Read\(|Edit\(/)
-    expect(command.args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk']))
-  })
+describe('a note session', () => {
+  const plan = { command: 'x', args: [], env: {}, loaded: true, note: '' }
 
-  it('a read session of Codex is read-only with no added folders', () => {
-    const codexPlan: SessionPlan = { ...plan, command: 'codex', args: [] }
-    const command = noteCommand(
-      'Codex',
-      codexPlan,
-      'p',
-      ['/vault'],
-      undefined,
-      undefined,
-      false,
-      'read',
-    )
-    expect(command.args).toEqual(expect.arrayContaining(['-s', 'read-only']))
-    expect(command.args).not.toContain('workspace-write')
-    expect(command.args).not.toContain('--add-dir')
-  })
-
-  it('a read session of OpenCode denies edits and all other commands', () => {
-    const opencodePlan: SessionPlan = { ...plan, command: 'opencode', args: [] }
-    const command = noteCommand(
-      'Opencode',
-      opencodePlan,
-      'p',
-      [],
-      undefined,
-      undefined,
-      false,
-      'read',
-    )
-    const given = JSON.parse(command.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
-      permission: typeof OPENCODE_READ_PERMISSION
-    }
-    expect(given.permission).toEqual(OPENCODE_READ_PERMISSION)
-    expect(given.permission.bash).toEqual({
-      '*': 'deny',
-      'synapse vault-search-text *': 'allow',
-      'synapse vault-list*': 'allow',
-      'synapse vault-read *': 'allow',
-    })
-    expect(given.permission.edit).toEqual({ '*': 'deny' })
-    expect(given.permission.webfetch).toBe('deny')
-  })
-
-  it('leaves the write session args unchanged', () => {
+  it('writes when no access is named, whichever harness it is', () => {
     for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
       expect(noteCommand(harness, plan, 'p', ['/v'], 'm', undefined, false, 'write')).toEqual(
         noteCommand(harness, plan, 'p', ['/v'], 'm'),
       )
     }
-  })
-})
-
-describe('the model of a note session', () => {
-  it('is given to each harness by its own flag, before what ends the arguments', () => {
-    const claude = noteCommand('Claude', plan, 'p', ['/v'], 'sonnet').args
-    expect(claude.slice(-2)).toEqual(['--model', 'sonnet'])
-    const codex = noteCommand('Codex', plan, 'p', ['/v'], 'gpt-x').args
-    expect(codex.slice(-3)).toEqual(['-m', 'gpt-x', '-'])
-    const opencode = noteCommand('Opencode', plan, 'the prompt', ['/v'], 'prov/model').args
-    expect(opencode.slice(-3)).toEqual(['-m', 'prov/model', 'the prompt'])
-  })
-
-  it('is left to the harness when there is none', () => {
-    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
-      const args = noteCommand(harness, plan, 'p', ['/v']).args
-      expect(args).not.toContain('--model')
-      expect(args).not.toContain('-m')
-    }
-  })
-})
-
-describe('the effort of a note session', () => {
-  it('Claude is given --effort', () => {
-    const args = noteCommand('Claude', plan, 'p', ['/v'], 'sonnet', 'high').args
-    expect(args.slice(-4)).toEqual(['--model', 'sonnet', '--effort', 'high'])
-  })
-
-  it('Codex is given model_reasoning_effort', () => {
-    const args = noteCommand('Codex', plan, 'p', ['/v'], 'gpt-x', 'xhigh').args
-    expect(args.slice(-5)).toEqual(['-m', 'gpt-x', '-c', 'model_reasoning_effort="xhigh"', '-'])
-  })
-
-  it('OpenCode is given model#variant', () => {
-    const args = noteCommand('Opencode', plan, 'the prompt', ['/v'], 'prov/model', 'high').args
-    expect(args.slice(-3)).toEqual(['-m', 'prov/model#high', 'the prompt'])
-  })
-
-  it('no effort adds no argument', () => {
-    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
-      expect(noteCommand(harness, plan, 'p', ['/v'], 'm', undefined)).toEqual(
-        noteCommand(harness, plan, 'p', ['/v'], 'm'),
-      )
-      const args = noteCommand(harness, plan, 'p', ['/v'], 'm').args
-      expect(args).not.toContain('--effort')
-      expect(args.join(' ')).not.toContain('model_reasoning_effort')
-      expect(args.join(' ')).not.toContain('#')
-    }
-  })
-})
-
-describe('the stream of a Claude note session', () => {
-  it('prints stream-json events and keeps every other flag', () => {
-    const plain = noteCommand('Claude', plan, 'p', ['/v']).args
-    const streamed = noteCommand('Claude', plan, 'p', ['/v'], undefined, undefined, true).args
-    const at = streamed.indexOf('--output-format')
-    expect(streamed.slice(at, at + 3)).toEqual(['--output-format', 'stream-json', '--verbose'])
-    expect(streamed).not.toContain('text')
-    expect(streamed).toContain('--no-session-persistence')
-    const without = (args: string[]) =>
-      args.filter((arg) => !['text', 'stream-json', '--verbose'].includes(arg))
-    expect(without(streamed)).toEqual(without(plain))
-    expect(plain).toContain('text')
-    expect(plain).not.toContain('--verbose')
-  })
-
-  it('has Codex print JSON events after exec, and OpenCode with --format json, only when streaming', () => {
-    const codex = noteCommand('Codex', plan, 'p', ['/v'], undefined, undefined, true).args
-    expect(codex.slice(0, 2)).toEqual(['exec', '--json'])
-    const plainCodex = noteCommand('Codex', plan, 'p', ['/v']).args
-    expect(plainCodex).not.toContain('--json')
-    expect(codex.filter((arg) => arg !== '--json')).toEqual(plainCodex)
-
-    const opencode = noteCommand('Opencode', plan, 'p', ['/v'], undefined, undefined, true).args
-    const at = opencode.indexOf('--format')
-    expect(opencode.slice(at, at + 2)).toEqual(['--format', 'json'])
-    const plainOpencode = noteCommand('Opencode', plan, 'p', ['/v']).args
-    expect(plainOpencode).not.toContain('--format')
-    expect(opencode.filter((_, i) => i !== at && i !== at + 1)).toEqual(plainOpencode)
-  })
-})
-
-describe('the text of a stream', () => {
-  const event = (value: object) => JSON.stringify(value)
-
-  it('is the text of the last result event', () => {
-    const transcript = [
-      event({ type: 'system', subtype: 'init' }),
-      event({ type: 'assistant', message: { content: [] } }),
-      event({ type: 'result', result: 'first' }),
-      event({ type: 'result', result: 'EDITED' }),
-    ].join('\n')
-    expect(streamText('Claude', transcript)).toBe('EDITED')
-  })
-
-  it('is empty without a result event', () => {
-    expect(streamText('Claude', event({ type: 'assistant' }))).toBe('')
-    expect(streamText('Claude', '')).toBe('')
-  })
-
-  it('keeps the reason of a failed run readable', () => {
-    const transcript = `${event({ type: 'assistant' })}\n${event({ type: 'result', result: 'tried\nFAILED: no such note' })}\n`
-    expect(failureOf(streamText('Claude', transcript))).toBe('no such note')
-  })
-
-  it('skips lines that are not JSON', () => {
-    expect(streamText('Claude', `oops\n${event({ type: 'result', result: 'ok' })}\n{broken`)).toBe(
-      'ok',
-    )
-    expect(streamText('Claude', 'plain\ntext')).toBe('')
-  })
-
-  it('is, for Codex, the text of the last completed agent message', () => {
-    const transcript = [
-      event({ type: 'thread.started', thread_id: 't' }),
-      event({ type: 'item.completed', item: { id: 'i1', type: 'agent_message', text: 'first' } }),
-      event({
-        type: 'item.completed',
-        item: { id: 'i2', type: 'command_execution', command: 'ls', exit_code: 0 },
-      }),
-      event({ type: 'item.completed', item: { id: 'i3', type: 'agent_message', text: 'EDITED' } }),
-      event({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }),
-    ].join('\n')
-    expect(streamText('Codex', transcript)).toBe('EDITED')
-    expect(streamText('Codex', event({ type: 'thread.started' }))).toBe('')
-  })
-
-  it('is, for OpenCode, the text parts of the last message, joined', () => {
-    const part = (messageID: string, text: string) =>
-      event({ type: 'text', sessionID: 's', part: { messageID, text } })
-    const transcript = [
-      part('m1', 'earlier'),
-      event({ type: 'tool_use', sessionID: 's', part: { messageID: 'm2', tool: 'bash' } }),
-      part('m2', 'EDI'),
-      part('m2', 'TED'),
-      event({ type: 'step_finish', sessionID: 's', part: { messageID: 'm2' } }),
-    ].join('\n')
-    expect(streamText('Opencode', transcript)).toBe('EDITED')
-    expect(streamText('Opencode', event({ type: 'step_finish' }))).toBe('')
   })
 })
 
