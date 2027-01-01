@@ -49,7 +49,7 @@ async function findExecution(transport: Transport, id: string): Promise<LinkOutc
 }
 
 async function findNote(transport: Transport, note: string): Promise<LinkOutcome> {
-  if (/^[A-Za-z][A-Za-z0-9]*-[0-9]+$/.test(note)) {
+  if (/^[A-Za-z][A-Za-z0-9-]*-[0-9]+$/.test(note)) {
     // Without the schemas' roles the id is still looked for as `note_id` and `task_id`.
     const roles = await schemaRoles(transport).catch(() => undefined)
     const [first, ...others] = await notesWithId(transport, note, roles)

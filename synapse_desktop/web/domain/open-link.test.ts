@@ -28,6 +28,7 @@ const NOTES: FakeNote[] = [
   { path: 'tasks/twice.md', task_id: 'demo-003' },
   { path: 'work/twice.md', note_id: 'demo-003' },
   { path: 'demo-004.md' },
+  { path: 'designs/c.md', note_id: 'two-part-005' },
 ]
 
 // Answers the search only for the rule on both id fields, as the vault would.
@@ -183,6 +184,12 @@ describe('a link to a note', () => {
   it('finds it by its note_id and by its task_id', async () => {
     expect(await resolveAppLink(world(), 'synapse://note/demo-001')).toEqual(note('designs/a b.md'))
     expect(await resolveAppLink(world(), 'synapse://note/demo-002')).toEqual(note('tasks/b.md'))
+  })
+
+  it('finds it by an id whose prefix has a hyphen', async () => {
+    expect(await resolveAppLink(world(), 'synapse://note/two-part-005')).toEqual(
+      note('designs/c.md'),
+    )
   })
 
   it('finds it by its path, with and without .md', async () => {
